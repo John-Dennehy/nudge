@@ -2,7 +2,7 @@
 
 An executive-function second brain for people with ADHD and autism (AuDHD). It turns raw brain dumps into small SMART goals, offers a few next steps that fit current energy, and learns from every success and failure to pitch the next goal well.
 
-This is the shared vocabulary for the code, the docs and conversations about Nudge. The words on the left are for us. Most of them never appear in the app (see the plain-English rule below).
+What Nudge is for lives in [docs/PRODUCT.md](docs/PRODUCT.md), which wins over this file. This is the shared vocabulary for the code, the docs and conversations about Nudge. The words on the left are for us. Most of them never appear in the app (see the plain-English rule below).
 
 ## Language
 
@@ -18,9 +18,9 @@ _Avoid_: Epic, project, composite task, backlog item
 A small goal (about 2 to 15 minutes) under a bigger goal. Nudge tracks the bigger goal quietly and asks for the next step when one finishes, so the user never manages a tree.
 _Avoid_: Subtask, child ticket
 
-**Clarification Card**:
-One question about one missing part of a goal, with a few answers to pick from and a write-in. Only one is shown at a time.
-_Avoid_: Form wizard, setup questionnaire, planning modal
+**Clarification Card** (retired, ADR 9):
+Nudge used to ask one question per missing part. It now guesses every part and the user can tap to change one. Don't build new questions for the user to answer.
+_Avoid_: Form wizard, setup questionnaire, planning modal, question cards
 
 **Ready**:
 A goal whose five parts are all in place. Replaces the old idea of a confidence score: readiness is a fact about the goal, not a number.
@@ -30,12 +30,12 @@ _Avoid_: Confidence score, completion percentage
 The one goal being worked on now. Shown with its five parts and its due date as a date, never as a countdown.
 _Avoid_: In progress list, active sprint, WIP column
 
-**Adaptive Nudges**:
-A few options to choose the next goal from, chosen by the user's energy right now and by what Nudge has learned. Each says why it's there.
-_Avoid_: Fixed 3-task limit, rigid categories, Kanban columns, backlog ranking
+**Focus Cards**:
+The 3 to 5 goals on the main screen, from a tiny quick win to the frog (the important thing being avoided), plus anything urgent or important. Each shows urgency, how much it matters, what's waiting on it and why it's there. The full list sits below them (ADR 9).
+_Avoid_: Kanban columns, backlog ranking, an energy check before showing anything
 
 **Failed**:
-A goal that wasn't done by its due date, or that the user says didn't happen. Goals fail by themselves when their date passes, so nobody marks failures by hand. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+A goal that wasn't done by its due date, or that the user says didn't happen. Goals fail by themselves when their date passes, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
 _Avoid_: Shelved, dropped, abandoned, softened labels that hide it
 
 **Reflection**:

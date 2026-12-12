@@ -1,6 +1,6 @@
 # 3. One question at a time, as a hand of cards
 
-Status: accepted
+Status: superseded by [ADR 9](0009-guess-dont-ask.md)
 
 ## Context
 

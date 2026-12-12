@@ -1,5 +1,7 @@
 # Roadmap
 
+**Current plan:** the December 2026 product reset, tracked in [#32](https://github.com/John-Dennehy/nudge/issues/32) as user stories. Read [PRODUCT.md](PRODUCT.md) first. The rest of this file is history.
+
 The 2026 rebuild replaced the first version's code. This is where the original issues stand against it.
 
 ## Done in the rebuild
@@ -19,4 +21,4 @@ The 2026 rebuild replaced the first version's code. This is where the original i
 
 - [#17](https://github.com/John-Dennehy/nudge/issues/17) External API for a CLI or voice assistant: needs real accounts first (see ADR 6).
 - Voice input for brain dumps.
-- Reminders before a due date, if they can be done without becoming nagging.
+- Reminders before a due date: now core, see [#27](https://github.com/John-Dennehy/nudge/issues/27).

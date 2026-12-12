@@ -1,6 +1,6 @@
 # 4. A few nudges, chosen by energy
 
-Status: accepted
+Status: partly superseded by [ADR 9](0009-guess-dont-ask.md) (the energy question and how nudges are chosen)
 
 ## Context
 
