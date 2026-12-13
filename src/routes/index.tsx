@@ -8,12 +8,12 @@ const STEPS = [
 		text: 'Write whatever is on your mind, however messy. No forms, no categories, no deciding anything yet.',
 	},
 	{
-		title: 'Answer one small question',
-		text: 'Nudge sorts the dump into separate goals. Where something is too big or fuzzy, it asks one question at a time, with a few answers to pick from.',
+		title: 'Nudge fills in the rest',
+		text: 'Nudge sorts the dump into separate goals and guesses the first step, how long it takes and when it is due. No questions. Tap any goal to change a guess.',
 	},
 	{
 		title: 'Pick one thing',
-		text: 'Say how much energy you have, and Nudge offers a few options that fit, each with a reason. Pick one. That is the only thing on screen.',
+		text: 'Nudge offers a few options, each with a reason. Pick one. That is the only thing on screen.',
 	},
 	{
 		title: 'Learn from how it went',
@@ -49,7 +49,7 @@ function Home() {
 					Too much in your head? Dump it here, and do the next small thing.
 				</h1>
 				<p className="max-w-xl text-lg text-muted">
-					Nudge turns a messy brain dump into small, clear steps, asks one question at a time
+					Nudge turns a messy brain dump into small, clear steps, fills in the details for you
 					instead of making you fill in forms, and treats every miss as feedback rather than a
 					failure of character.
 				</p>

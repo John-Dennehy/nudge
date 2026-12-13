@@ -30,6 +30,11 @@ export const smartSchema = z.object({
 
 export const smartPatchSchema = smartSchema.partial()
 
+/** A change the person makes to a goal's parts. Parts can be changed but never emptied. */
+export const editPatchSchema = z
+	.object({ specific: text, measurable: text, minutes, relevant: text, dueAt: isoTime })
+	.partial()
+
 export const criterionSchema = z.enum(['specific', 'measurable', 'minutes', 'relevant', 'dueAt'])
 
 /** What choosing a card option does. */
@@ -135,6 +140,14 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** A fresh, better-sized try after a miss. */
 		retry: newGoalSchema.nullable(),
 	}),
+	/** The person changed one or more parts of a goal Nudge had guessed. */
+	z.object({
+		...base,
+		type: z.literal('edited'),
+		goalId: id,
+		title: text.optional(),
+		patch: editPatchSchema,
+	}),
 	z.object({ ...base, type: z.literal('removed'), goalId: id }),
 ])
 
@@ -142,6 +155,7 @@ export type NudgeEvent = z.infer<typeof eventSchema>
 export type EventType = NudgeEvent['type']
 export type Smart = z.infer<typeof smartSchema>
 export type SmartPatch = z.infer<typeof smartPatchSchema>
+export type EditPatch = z.infer<typeof editPatchSchema>
 export type Criterion = z.infer<typeof criterionSchema>
 export type NewGoal = z.infer<typeof newGoalSchema>
 export type ClarificationCard = z.infer<typeof clarificationCardSchema>

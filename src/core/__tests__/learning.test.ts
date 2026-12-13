@@ -16,7 +16,6 @@ function history(outcomes: ('done' | 'missed' | 'never')[]) {
 		s.setNow(at(i * 2))
 		s.dump(`call person${i} today`)
 		const title = `Call person${i}`
-		s.shape(title)
 		if (outcome !== 'never') s.run({ type: 'agree', goalId: s.goal(title).id })
 		if (outcome === 'done')
 			s.run({ type: 'finish', goalId: s.goal(title).id, outcome: 'succeeded' })
@@ -64,8 +63,6 @@ describe('nudges', () => {
 	function readyList() {
 		const s = session()
 		s.dump('call mum today\nwrite the report next week\ntidy the desk by Friday\nsort out my taxes')
-		for (const t of ['Call mum', 'Write the report', 'Tidy the desk']) s.shape(t)
-		s.choose('Sort out my taxes', /^Find where/)
 		return s
 	}
 

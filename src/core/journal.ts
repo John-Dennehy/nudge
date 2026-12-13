@@ -15,11 +15,17 @@ export function isComplete(smart: Smart): boolean {
 	)
 }
 
-function createGoal(goal: NewGoal, source: GoalSource, at: string, retryOf: string | null): Goal {
+function createGoal(
+	goal: NewGoal,
+	source: GoalSource,
+	at: string,
+	retryOf: string | null,
+	hasSteps: boolean,
+): Goal {
 	return {
 		id: goal.id,
 		title: goal.title,
-		status: isComplete(goal.smart) && !goal.card ? 'ready' : 'shaping',
+		status: hasSteps ? 'split' : isComplete(goal.smart) && !goal.card ? 'ready' : 'shaping',
 		parentId: goal.parentId,
 		smart: goal.smart,
 		card: goal.card,
@@ -54,12 +60,15 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 	}
 
 	const addGoals = (incoming: NewGoal[], source: GoalSource, retryOf: string | null = null) => {
+		// A bigger goal arriving with its first step in the same change is split straight away.
+		const parentIds = new Set(incoming.flatMap((g) => (g.parentId ? [g.parentId] : [])))
 		for (const goal of incoming) {
 			if (goals[goal.id]) return `A goal with id ${goal.id} already exists`
 			if (goal.parentId && !goals[goal.parentId]) return `Unknown bigger goal ${goal.parentId}`
-			if (!isComplete(goal.smart) && !goal.card)
+			const hasSteps = parentIds.has(goal.id) && !goal.card
+			if (!isComplete(goal.smart) && !goal.card && !hasSteps)
 				return `Goal ${goal.id} isn't ready and has no question`
-			goals[goal.id] = createGoal(goal, source, event.at, retryOf)
+			goals[goal.id] = createGoal(goal, source, event.at, retryOf, hasSteps)
 			order.push(goal.id)
 		}
 		return null
@@ -168,6 +177,22 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				const problem = addGoals([event.retry], 'retry', goal.id)
 				if (problem) return fail(problem)
 			}
+			break
+		}
+
+		case 'edited': {
+			const goal = goals[event.goalId]
+			if (!goal) return fail('Unknown goal')
+			if (!['shaping', 'ready', 'agreed'].includes(goal.status))
+				return fail('Only a goal that is still open can be changed')
+			if (!event.title && !Object.keys(event.patch).length) return fail('Nothing to change')
+			const smart = { ...goal.smart, ...event.patch }
+			const nowReady = goal.status === 'shaping' && isComplete(smart)
+			update(goal.id, {
+				smart,
+				...(event.title ? { title: event.title } : {}),
+				...(nowReady ? { status: 'ready', card: null } : {}),
+			})
 			break
 		}
 

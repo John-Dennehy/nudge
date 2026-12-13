@@ -11,8 +11,9 @@ import type {
 } from './types'
 
 /**
- * Clarification Cards: one small question at a time, each filling in one missing part of a
- * goal. The order goes from what makes it startable to why it matters.
+ * Clarification Cards are retired (ADR 9): Nudge guesses every part instead. What's left answers
+ * questions older goals are still waiting on, and offers the next step after a step of a bigger
+ * goal finishes.
  */
 
 export interface CardContext {
@@ -49,27 +50,6 @@ const card = (
 
 const scaled = (minutes: number, ctx: CardContext) =>
 	Math.max(2, Math.round(minutes * ctx.calibration.minutesFactor))
-
-/** For a goal too big to start: offer small first steps. */
-export function splitCard(title: string, ctx: CardContext): ClarificationCard {
-	const starters = templateFor(kindOf(title)).starters(title)
-	return card(ctx, 'split', "This sounds like a big one. What's a small first step?", [
-		...starters.map((s) =>
-			option(
-				ctx,
-				s.title,
-				{ kind: 'step', title: s.title, minutes: scaled(s.minutes, ctx) },
-				`About ${describeMinutes(scaled(s.minutes, ctx))}`,
-			),
-		),
-		option(
-			ctx,
-			"It's small enough already",
-			{ kind: 'set', patch: {} },
-			"I'll ask a couple of quick questions instead",
-		),
-	])
-}
 
 /** After a step of a bigger goal finishes: what's next, or is it done? */
 export function nextStepCard(
@@ -202,9 +182,6 @@ export function makeStep(
 
 /** Every fixed question, for the plain-English check. */
 export const CARD_QUESTIONS = [
-	"This sounds like a big one. What's a small first step?",
-	"It's small enough already",
-	"I'll ask a couple of quick questions instead",
 	"That's all of it",
 	'Mark the whole thing as done',
 	"What's the very first thing you'd physically do?",
