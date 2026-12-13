@@ -1,6 +1,6 @@
 # Nudge
 
-An executive-function second brain for people with ADHD and autism (AuDHD). It turns raw brain dumps into small SMART goals, offers a few next steps that fit current energy, and learns from every success and failure to pitch the next goal well.
+An executive-function second brain for people with ADHD and autism (AuDHD). It turns raw brain dumps into small SMART goals, offers a few focus cards from a quick win to the frog, and learns from every success and failure to pitch the next goal well.
 
 What Nudge is for lives in [docs/PRODUCT.md](docs/PRODUCT.md), which wins over this file. This is the shared vocabulary for the code, the docs and conversations about Nudge. The words on the left are for us. Most of them never appear in the app (see the plain-English rule below).
 

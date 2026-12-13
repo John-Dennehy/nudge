@@ -46,11 +46,7 @@ function Today() {
 		(g) =>
 			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
 	).reverse()
-	// No energy question any more (ADR 9): Nudge suggests from a middle setting.
-	const nudges = useMemo(
-		() => curateNudges(state, 'okay', calibration, now),
-		[state, calibration, now],
-	)
+	const nudges = useMemo(() => curateNudges(state, calibration, now), [state, calibration, now])
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
 		() => quietProgress(events, state, startOfToday),
