@@ -1,5 +1,5 @@
 import type { Calibration } from './calibration'
-import { describeDue } from './dates'
+import { describeDue, shortMinutes } from './dates'
 import { listGoals } from './journal'
 import type { Goal, NudgeState } from './types'
 
@@ -152,4 +152,35 @@ export function curateNudges(state: NudgeState, calibration: Calibration, now: D
 				reason: kind === 'quick' || kind === 'frog' ? withExtra(base, goal, now) : base,
 			}
 		})
+}
+
+/** What a focus card shows at a glance, each as a short plain phrase. */
+export interface CardDetails {
+	/** When it fails if not done. */
+	urgency: string
+	/** True when it fails within a day, so the card can show that more strongly. */
+	soon: boolean
+	/** How much it matters. */
+	impact: string
+	/** Whether other things are waiting on it. */
+	waiting: string
+	/** Its size, like "15 min". */
+	size: string
+}
+
+/**
+ * Until Nudge can be told what matters (#25) or what waits on what (#26), it guesses: a second
+ * try or something put back twice matters a lot, and a step's bigger goal is waiting on it.
+ */
+export function cardDetails(goal: Goal, state: NudgeState, now: Date): CardDetails {
+	const soon = isUrgent(goal, now)
+	const urgency = goal.smart.dueAt
+		? `Fails ${describeDue(goal.smart.dueAt, now)} if not done`
+		: 'No date yet'
+	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
+	const impact = isImportant(goal) ? 'A lot' : parent ? 'Part of something bigger' : 'A little'
+	const waiting = parent
+		? `1 thing is waiting on this: “${parent.title}”`
+		: 'Nothing else is waiting on this'
+	return { urgency, soon, impact, waiting, size: shortMinutes(minutes(goal)) }
 }

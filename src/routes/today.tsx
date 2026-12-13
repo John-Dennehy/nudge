@@ -114,8 +114,6 @@ function Today() {
 				/>
 			)}
 
-			<BrainDump onDump={onDump} ai={ai} first={isEmpty} />
-
 			{!agreed && !isEmpty && (
 				<Nudges
 					nudges={nudges}
@@ -124,6 +122,8 @@ function Today() {
 					onPick={(goalId) => dispatch({ type: 'agree', goalId })}
 				/>
 			)}
+
+			<BrainDump onDump={onDump} ai={ai} first={isEmpty} />
 
 			<QuietProgress today={progress.today} />
 

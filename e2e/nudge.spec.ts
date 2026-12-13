@@ -16,6 +16,18 @@ test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
 	await expect(page.getByText(/How much energy/)).toHaveCount(0)
 	const suggestions = page.getByRole('list', { name: 'Suggestions' })
 	await expect(suggestions.getByRole('listitem').first()).toBeVisible()
+	const first = suggestions.getByRole('listitem').first()
+	for (const detail of [
+		/Fails .* if not done/,
+		/^(A lot|A little|Part of something bigger)$/,
+		/waiting on this/,
+		/^\d+ min$/,
+		/^Why:/,
+	]) {
+		await expect(first.getByText(detail)).toBeVisible()
+	}
+	// The full list is open below the cards, with no extra tap.
+	await expect(page.getByRole('heading', { name: /^Everything \(3\)$/ })).toBeVisible()
 	await suggestions.getByRole('button', { name: 'Do this one' }).first().click()
 
 	const agreed = page.getByTestId('agreed')
@@ -52,14 +64,12 @@ test('a miss is shown plainly as feedback and leads to a fresh try', async ({ pa
 	await feedback.getByRole('group', { name: 'Did you feel overwhelmed?' }).getByText('Yes').click()
 	await feedback.getByRole('button', { name: 'Save' }).click()
 
-	await page.getByText(/See everything/).click()
 	await expect(page.getByText('Text Jo').first()).toBeVisible()
 	await expect(page.getByText(/1 lesson learned/)).toBeVisible()
 })
 
 test('each goal is one guessed sentence, and any part can be changed', async ({ page }) => {
 	await dump(page, 'call the bank')
-	await page.getByText(/See everything/).click()
 	const line = page.getByRole('button', { name: /^Call the bank · \d+ min · (today|tomorrow)$/ })
 	await expect(line).toBeVisible()
 	await line.click()
@@ -86,7 +96,6 @@ test('another device can be linked with a code', async ({ page, browser }) => {
 	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 	await other.getByRole('button', { name: 'Link this device' }).click()
 	await expect(other).toHaveURL(/\/today/)
-	await other.getByText(/See everything/).click()
 	await expect(other.getByRole('listitem').getByText('Water the plants').first()).toBeVisible()
 	await other.close()
 })
