@@ -13,7 +13,7 @@ interface Props {
 	onEdit: (goalId: string, title: string | undefined, patch: EditPatch) => string | null
 }
 
-/** The full list, folded away by default so it never becomes a wall of tasks. */
+/** The full list, open below the focus cards: scroll past them to see everything. */
 export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 	const open = listGoals(state, (g) => ['shaping', 'ready', 'split', 'agreed'].includes(g.status))
 	if (!open.length) return null
@@ -26,8 +26,10 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 	)
 
 	return (
-		<details className="panel p-5">
-			<summary className="cursor-pointer font-bold">See everything ({open.length})</summary>
+		<section aria-labelledby="everything" className="panel p-5">
+			<h2 id="everything" className="text-xl font-bold">
+				Everything ({open.length})
+			</h2>
 			<p className="mt-2 text-sm text-muted">
 				Nudge guessed the details. Tap a goal to change them.
 			</p>
@@ -45,7 +47,7 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 					</li>
 				))}
 			</ul>
-		</details>
+		</section>
 	)
 }
 
