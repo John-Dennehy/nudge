@@ -93,3 +93,25 @@ export function describeMinutes(minutes: number): string {
 	const hours = Math.round((minutes / 60) * 2) / 2
 	return `${hours} hours`
 }
+
+/** The short form for a one-line summary: "10 min", "1 hr", "1.5 hrs". */
+export function shortMinutes(minutes: number): string {
+	if (minutes < 60) return `${minutes} min`
+	const hours = Math.round((minutes / 60) * 2) / 2
+	return `${hours} hr${hours === 1 ? '' : 's'}`
+}
+
+/** A day as the yyyy-mm-dd a date box uses, in local time. */
+export function toDateInput(date: string | Date): string {
+	const d = new Date(date)
+	const pad = (n: number) => String(n).padStart(2, '0')
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** The end of the day a date box picked, or null if it isn't a real date. */
+export function fromDateInput(value: string): Date | null {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+	if (!match) return null
+	const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+	return Number.isNaN(day.getTime()) ? null : endOfDay(day)
+}

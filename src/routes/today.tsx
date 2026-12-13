@@ -11,7 +11,6 @@ import { SyncNote } from '@/components/SyncNote'
 import { listGoals } from '@/core/journal'
 import { curateNudges } from '@/core/nudges'
 import { quietProgress } from '@/core/progress'
-import { useEnergy } from '@/lib/energy'
 import { untangleDump } from '@/lib/untangleDump'
 import { useJournal } from '@/lib/useJournal'
 
@@ -32,7 +31,6 @@ function useNow(everyMs = 60_000) {
 
 function Today() {
 	const { state, events, calibration, dispatch, status, ai } = useJournal()
-	const [energy, setEnergy] = useEnergy()
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const now = useNow()
@@ -48,9 +46,10 @@ function Today() {
 		(g) =>
 			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
 	).reverse()
+	// No energy question any more (ADR 9): Nudge suggests from a middle setting.
 	const nudges = useMemo(
-		() => (energy ? curateNudges(state, energy, calibration, now) : []),
-		[state, energy, calibration, now],
+		() => curateNudges(state, 'okay', calibration, now),
+		[state, calibration, now],
 	)
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
@@ -123,8 +122,6 @@ function Today() {
 
 			{!agreed && !isEmpty && (
 				<Nudges
-					energy={energy}
-					onEnergy={setEnergy}
 					nudges={nudges}
 					state={state}
 					now={now}
@@ -139,6 +136,10 @@ function Today() {
 				now={now}
 				onPick={(goalId) => dispatch({ type: 'agree', goalId })}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
+				onEdit={(goalId, title, patch) => {
+					const result = dispatch({ type: 'edit', goalId, title, patch })
+					return result.ok ? null : result.message
+				}}
 			/>
 		</div>
 	)

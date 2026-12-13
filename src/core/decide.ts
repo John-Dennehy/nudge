@@ -1,8 +1,9 @@
 import type { Calibration } from './calibration'
-import { type CardContext, makeStep, nextCard, nextStepCard, splitCard } from './cards'
+import { type CardContext, makeStep, nextCard, nextStepCard } from './cards'
 import { endOfDay, findDue, parseMinutes } from './dates'
+import { guessSmart } from './guess'
 import { apply, isComplete, listGoals } from './journal'
-import type { Goal, NewGoal, NudgeEvent, NudgeState, Reflection } from './types'
+import type { EditPatch, Goal, NewGoal, NudgeEvent, NudgeState, Reflection } from './types'
 import type { Draft } from './untangle'
 
 /**
@@ -22,6 +23,7 @@ export type Command =
 	| { type: 'expire' }
 	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
 	| { type: 'remove'; goalId: string }
+	| { type: 'edit'; goalId: string; title?: string; patch: EditPatch }
 
 export interface DecideContext {
 	now: Date
@@ -40,22 +42,27 @@ type EventBody = NudgeEvent extends infer E
 
 const no = (message: string): Decision => ({ ok: false, message })
 
-/** Turns a draft from either engine into a goal, with its first question when it needs one. */
-export function draftToGoal(draft: Draft, ctx: CardContext): NewGoal {
-	const smart = {
-		specific: draft.big ? null : draft.specific,
-		measurable: draft.big ? null : draft.measurable,
-		minutes: draft.minutes,
-		relevant: draft.relevant,
-		dueAt: draft.dueAt,
+/**
+ * Turns a draft from either engine into goals, with every part guessed: Nudge never asks. A
+ * small draft becomes one goal that's ready to start. A big one becomes a bigger goal plus its
+ * first small step, which is ready to start.
+ */
+export function draftToGoals(draft: Draft, ctx: CardContext): NewGoal[] {
+	const smart = guessSmart(draft, ctx.now, ctx.calibration)
+	if (!draft.big) {
+		return [{ id: ctx.newId(), title: draft.title, parentId: null, smart, card: null }]
 	}
-	return {
+	const parent: NewGoal = {
 		id: ctx.newId(),
 		title: draft.title,
 		parentId: null,
-		smart,
-		card: draft.big ? splitCard(draft.title, ctx) : nextCard(draft.title, smart, ctx),
+		smart: { ...smart, specific: null, measurable: null, dueAt: draft.dueAt },
+		card: null,
 	}
+	const [first] = draft.starters
+	if (!first) return [{ ...parent, smart }]
+	const minutes = Math.max(2, Math.round(first.minutes * ctx.calibration.minutesFactor))
+	return [parent, makeStep(parent, first.title, minutes, ctx)]
 }
 
 /** A smaller, kinder second try, sized by what the miss taught. */
@@ -158,7 +165,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'dump':
 		case 'import': {
 			if (!command.drafts.length) return no('There was nothing to untangle there.')
-			const goals = command.drafts.map((d) => draftToGoal(d, ctx))
+			const goals = command.drafts.flatMap((d) => draftToGoals(d, ctx))
 			return {
 				ok: true,
 				events: [
@@ -283,6 +290,29 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 
 		case 'remove':
 			return check(state, [event({ type: 'removed', goalId: command.goalId })])
+
+		case 'edit': {
+			const goal = state.goals[command.goalId]
+			if (!goal) return no('That goal is not there any more.')
+			const patch = Object.fromEntries(
+				Object.entries(command.patch).filter(
+					([key, value]) => goal.smart[key as keyof EditPatch] !== value,
+				),
+			) as EditPatch
+			const title = command.title?.trim()
+			const newTitle = title && title !== goal.title ? title : undefined
+			if (patch.dueAt && Date.parse(patch.dueAt) <= ctx.now.getTime())
+				return no('Pick today or a later day.')
+			if (!newTitle && !Object.keys(patch).length) return { ok: true, events: [] }
+			return check(state, [
+				event({
+					type: 'edited',
+					goalId: goal.id,
+					...(newTitle ? { title: newTitle } : {}),
+					patch,
+				}),
+			])
+		}
 	}
 }
 

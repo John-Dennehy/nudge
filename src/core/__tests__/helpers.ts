@@ -48,15 +48,41 @@ export function session(start = NOW) {
 			if (!option) throw new Error(`No option ${label} on ${goal.card?.question}`)
 			return this.run({ type: 'answer', goalId: goal.id, optionId: option.id })
 		},
-		/** Answers cards with the first option until the goal is ready. */
-		shape(title: string) {
-			for (let i = 0; i < 6 && this.goal(title).card; i++) {
-				const goal = this.goal(title)
-				const first = goal.card?.options[0]
-				if (!first) break
-				this.run({ type: 'answer', goalId: goal.id, optionId: first.id })
-			}
-			return this.goal(title)
-		},
 	}
+}
+
+/** A goal from before ADR 9, still waiting on a question about why it matters. */
+export function olderGoal(): NudgeEvent {
+	return {
+		id: 'old',
+		at: NOW.toISOString(),
+		type: 'dumped',
+		text: 'call the dentist',
+		goals: [
+			{
+				id: 'g1',
+				title: 'Call the dentist',
+				parentId: null,
+				smart: {
+					specific: 'Call the dentist',
+					measurable: "I've called",
+					minutes: 10,
+					relevant: null,
+					dueAt: new Date(NOW.getTime() + 86_400_000).toISOString(),
+				},
+				card: {
+					id: 'c1',
+					about: 'relevant',
+					question: 'Why does this matter?',
+					options: [
+						{
+							id: 'o1',
+							label: 'My health matters',
+							effect: { kind: 'set', patch: { relevant: 'My health matters' } },
+						},
+					],
+				},
+			},
+		],
+	} as NudgeEvent
 }

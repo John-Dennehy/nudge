@@ -4,6 +4,7 @@ export type {
 	CardOption,
 	ClarificationCard,
 	Criterion,
+	EditPatch,
 	NewGoal,
 	NudgeEvent,
 	OptionEffect,
@@ -15,7 +16,7 @@ export type {
 /**
  * Where a goal is in its life. These names are internal: the app describes them in plain words.
  *
- * shaping   → still missing one of its five parts, so Nudge has a question for it
+ * shaping   → still missing one of its five parts (only older goals: Nudge now guesses them all)
  * split     → a bigger goal, waiting quietly behind its current step
  * ready     → all five parts in place, can be picked
  * agreed    → the one Agreed Task being worked on now

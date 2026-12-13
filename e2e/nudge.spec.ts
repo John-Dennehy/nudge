@@ -6,32 +6,14 @@ async function dump(page: Page, text: string) {
 	await page.getByRole('button', { name: 'Untangle it' }).click()
 }
 
-/** Answers every waiting question by picking the first card with the keyboard. */
-async function answerAll(page: Page) {
-	const deck = page.getByTestId('deck')
-	for (let i = 0; i < 12 && (await deck.count()); i++) {
-		const question = await deck.getByRole('heading').textContent()
-		await deck.getByRole('group').getByRole('button').first().focus()
-		await page.keyboard.press('Enter')
-		await expect(deck.getByRole('heading'))
-			.not.toHaveText(question ?? '', { timeout: 2000 })
-			.catch(() => {})
-	}
-	await expect(deck).toHaveCount(0)
-}
-
-test('the full loop: dump, answer, pick, finish and reflect', async ({ page }) => {
+test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
 	await page.goto('/')
 	await page.getByRole('link', { name: 'Start with a brain dump' }).click()
 	await dump(page, 'call the dentist by Friday\nsort out my taxes')
 
-	await expect(page.getByTestId('deck')).toBeVisible()
-	await expect(page.getByTestId('deck').getByRole('heading')).toHaveText(
-		'Why does this matter to you?',
-	)
-	await answerAll(page)
-
-	await page.locator('label', { hasText: 'Okay' }).click()
+	// Nudge guesses every part, so there are no questions and no energy check.
+	await expect(page.getByTestId('deck')).toHaveCount(0)
+	await expect(page.getByText(/How much energy/)).toHaveCount(0)
 	const suggestions = page.getByRole('list', { name: 'Suggestions' })
 	await expect(suggestions.getByRole('listitem').first()).toBeVisible()
 	await suggestions.getByRole('button', { name: 'Do this one' }).first().click()
@@ -60,8 +42,6 @@ test('the full loop: dump, answer, pick, finish and reflect', async ({ page }) =
 
 test('a miss is shown plainly as feedback and leads to a fresh try', async ({ page }) => {
 	await dump(page, 'text Jo today')
-	await answerAll(page)
-	await page.locator('label', { hasText: 'Low' }).click()
 	await page.getByRole('button', { name: 'Do this one' }).click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
 
@@ -77,25 +57,21 @@ test('a miss is shown plainly as feedback and leads to a fresh try', async ({ pa
 	await expect(page.getByText(/1 lesson learned/)).toBeVisible()
 })
 
-test('the cards work from the keyboard, and a write-in is read for the question asked', async ({
-	page,
-}) => {
+test('each goal is one guessed sentence, and any part can be changed', async ({ page }) => {
 	await dump(page, 'call the bank')
-	const deck = page.getByTestId('deck')
-	await expect(deck.getByRole('heading')).toHaveText('When should this be done by?')
-	await deck.getByPlaceholder(/write a day/).fill('whenever')
-	await deck.getByRole('button', { name: 'Use this' }).click()
-	await expect(deck.getByRole('alert')).toContainText(/catch a day/)
-	await deck.getByPlaceholder(/write a day/).fill('tomorrow')
-	await deck.getByRole('button', { name: 'Use this' }).click()
-	await expect(deck.getByRole('heading')).toHaveText('Why does this matter to you?')
+	await page.getByText(/See everything/).click()
+	const line = page.getByRole('button', { name: /^Call the bank · \d+ min · (today|tomorrow)$/ })
+	await expect(line).toBeVisible()
+	await line.click()
 
-	// Number keys pick straight away once the hand has focus.
-	await deck.getByRole('group').getByRole('button').first().focus()
-	await page.keyboard.press('ArrowRight')
-	await expect(deck.getByRole('group').getByRole('button').nth(1)).toBeFocused()
-	await page.keyboard.press('2')
-	await expect(deck).toHaveCount(0)
+	const form = page.getByRole('form', { name: 'Change this goal' })
+	await expect(form.getByLabel('Done when')).not.toHaveValue('')
+	await expect(form.getByLabel('Why it matters')).not.toHaveValue('')
+	await form.getByLabel('Minutes').fill('5')
+	await form.getByLabel('Why it matters').fill('The rent is due')
+	await form.getByRole('button', { name: 'Save' }).click()
+	await expect(form).toHaveCount(0)
+	await expect(page.getByRole('button', { name: /^Call the bank · 5 min · / })).toBeVisible()
 })
 
 test('another device can be linked with a code', async ({ page, browser }) => {
@@ -111,13 +87,13 @@ test('another device can be linked with a code', async ({ page, browser }) => {
 	await other.getByRole('button', { name: 'Link this device' }).click()
 	await expect(other).toHaveURL(/\/today/)
 	await other.getByText(/See everything/).click()
-	await expect(other.getByRole('listitem').getByText('Water the plants')).toBeVisible()
+	await expect(other.getByRole('listitem').getByText('Water the plants').first()).toBeVisible()
 	await other.close()
 })
 
 test('delete everything starts afresh', async ({ page }) => {
 	await dump(page, 'post the letter today')
-	await expect(page.getByTestId('deck')).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Do this one' })).toBeVisible()
 	await page.goto('/progress')
 	await page.getByRole('button', { name: 'Delete everything' }).click()
 	await page.getByRole('button', { name: 'Yes, delete it all' }).click()
