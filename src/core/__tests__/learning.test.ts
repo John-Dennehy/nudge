@@ -59,38 +59,88 @@ describe('learning from patterns', () => {
 	})
 })
 
-describe('nudges', () => {
+describe('focus cards', () => {
 	function readyList() {
 		const s = session()
 		s.dump('call mum today\nwrite the report next week\ntidy the desk by Friday\nsort out my taxes')
 		return s
 	}
+	const cards = (s: ReturnType<typeof session>, now = NOW) =>
+		curateNudges(s.state(), calibrate(s.state()), now)
+	const minutesOf = (s: ReturnType<typeof session>, id: string) =>
+		s.state().goals[id]?.smart.minutes ?? 0
 
-	it('keeps it to quick wins and anything due soon on low energy', () => {
+	it('runs from a quick win, through a step, to the frog, each with a plain reason', () => {
 		const s = readyList()
-		const nudges = curateNudges(s.state(), 'low', calibrate(s.state()), NOW)
-		expect(nudges.length).toBeLessThanOrEqual(2)
-		expect(nudges.map((n) => n.kind)).toEqual(['quick', 'soon'])
+		const picked = cards(s)
+		expect(picked.length).toBeGreaterThanOrEqual(3)
+		expect(picked.length).toBeLessThanOrEqual(5)
+		expect(picked[0]?.kind).toBe('quick')
+		expect(picked.at(-1)?.kind).toBe('frog')
+		expect(picked.slice(1, -1).length).toBeGreaterThanOrEqual(1)
+		expect(new Set(picked.map((n) => n.goalId)).size).toBe(picked.length)
+		const smallest = Math.min(
+			...Object.values(s.state().goals)
+				.filter((g) => g.status === 'ready')
+				.map((g) => g.smart.minutes ?? 15),
+		)
+		expect(minutesOf(s, picked[0]?.goalId ?? '')).toBe(smallest)
+		for (const n of picked) {
+			expect(n.reason.length).toBeGreaterThan(0)
+			expect(isPlainEnglish(`${n.label} ${n.reason}`)).toBe(true)
+		}
 	})
 
-	it('offers more variety with more energy, each with a reason', () => {
-		const s = readyList()
-		const nudges = curateNudges(s.state(), 'good', calibrate(s.state()), NOW)
-		expect(new Set(nudges.map((n) => n.goalId)).size).toBe(nudges.length)
-		expect(nudges.map((n) => n.kind)).toContain('bigger')
-		for (const n of nudges) expect(isPlainEnglish(`${n.label} ${n.reason}`)).toBe(true)
-	})
-
-	it('surfaces something that keeps getting put back', () => {
+	it('makes the thing that keeps getting put back the frog', () => {
 		const s = readyList()
 		const desk = s.goal('Tidy the desk')
 		s.run({ type: 'agree', goalId: desk.id })
 		s.run({ type: 'putBack', goalId: desk.id })
-		const nudges = curateNudges(s.state(), 'good', calibrate(s.state()), NOW)
-		expect(nudges.find((n) => n.kind === 'weight')).toMatchObject({
-			goalId: desk.id,
-			reason: /Put back once/,
-		})
+		expect(cards(s).at(-1)).toMatchObject({ goalId: desk.id, kind: 'frog' })
+	})
+
+	it('always shows anything urgent or important, up to five cards', () => {
+		const s = session()
+		s.dump(
+			'text Jo today\nbook the boiler service today\npay the council tax today\nwrite the report next week\nsort out my taxes\ntidy the desk by Friday',
+		)
+		const picked = cards(s)
+		expect(picked.length).toBeGreaterThan(3)
+		expect(picked.length).toBeLessThanOrEqual(5)
+		const urgent = Object.values(s.state().goals).filter(
+			(g) =>
+				g.status === 'ready' &&
+				g.smart.dueAt &&
+				Date.parse(g.smart.dueAt) - NOW.getTime() <= 86_400_000,
+		)
+		expect(urgent.length).toBe(3)
+		const shown = new Set(picked.map((n) => n.goalId))
+		expect(urgent.filter((g) => !shown.has(g.id))).toEqual([])
+		expect(picked.at(-1)?.kind).toBe('frog')
+		expect(picked.some((n) => n.kind === 'urgent' && /close to failing/.test(n.reason))).toBe(true)
+	})
+
+	it('keeps a second try on the cards because it still matters', () => {
+		const s = readyList()
+		const desk = s.goal('Tidy the desk')
+		s.run({ type: 'agree', goalId: desk.id })
+		s.run({ type: 'putBack', goalId: desk.id })
+		s.run({ type: 'agree', goalId: desk.id })
+		s.run({ type: 'putBack', goalId: desk.id })
+		const report = s.goal('Write the report')
+		s.run({ type: 'agree', goalId: report.id })
+		s.run({ type: 'putBack', goalId: report.id })
+		s.run({ type: 'agree', goalId: report.id })
+		s.run({ type: 'putBack', goalId: report.id })
+		const shown = cards(s).map((n) => n.goalId)
+		expect(shown).toContain(desk.id)
+		expect(shown).toContain(report.id)
+	})
+
+	it('shows the one thing there is when there is only one', () => {
+		const s = session()
+		s.dump('text Jo tomorrow')
+		expect(cards(s).map((n) => n.kind)).toEqual(['quick'])
 	})
 })
 

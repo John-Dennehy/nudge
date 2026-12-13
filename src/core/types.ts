@@ -68,5 +68,3 @@ export interface NudgeState {
 	order: string[]
 	agreedId: string | null
 }
-
-export type Energy = 'low' | 'okay' | 'good'
