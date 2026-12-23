@@ -12,6 +12,7 @@ Nudge needs to sync between devices, let the server check every change, count Qu
 - Commands go through `decide()`, which works out everything that needs judgement (ids, the next question, reading a write-in) and puts it in the events. Replay is then exact anywhere.
 - The browser and the server run the same `apply()` function. The server refuses any batch that doesn't replay cleanly.
 - Saving is optimistic: changes show at once, are cached locally, and are sent in order. A save names the position it expects; if another device got there first, the browser catches up and replays its unsaved changes on top, dropping any that no longer fit.
+- Tabs of one browser share its local copy (`src/lib/browserCopy.ts`). Each unsaved event is stored under its own key, so a tab can't overwrite another's, and one tab talks to the server at a time. Deleting or swapping the list marks the copy as cleared, so other open tabs let go of theirs.
 - Storage is Postgres on Neon, with `(owner_id, seq)` as the primary key so two conflicting saves can't both land. Without `DATABASE_URL` the server keeps journals in memory for local work.
 
 ## Consequences

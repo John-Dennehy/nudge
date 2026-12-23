@@ -4,7 +4,8 @@ import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
-import { clearLocalCopy, useJournal } from '@/lib/useJournal'
+import { leaveSpace } from '@/lib/browserCopy'
+import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
 export const Route = createFileRoute('/progress')({
@@ -130,9 +131,8 @@ function Devices() {
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await joinWithCode({ data: { code: entered } })
+		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }))
 		if (result.ok) {
-			clearLocalCopy()
 			window.location.assign('/today')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
@@ -140,8 +140,7 @@ function Devices() {
 	}
 
 	const remove = async () => {
-		await deleteEverything()
-		clearLocalCopy()
+		await leaveSpace(() => deleteEverything())
 		window.location.assign('/')
 	}
 

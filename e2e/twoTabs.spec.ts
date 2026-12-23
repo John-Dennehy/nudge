@@ -1,0 +1,283 @@
+import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+
+/**
+ * Two tabs of one browser share its saved copy. Each test here lost goals, or brought deleted
+ * ones back, before that copy was shared safely (#40).
+ */
+
+const SERVER_CALLS = '**/_serverFn/**'
+
+async function openToday(context: BrowserContext): Promise<Page> {
+	const page = await context.newPage()
+	await page.goto('/today')
+	await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
+	return page
+}
+
+async function add(page: Page, text: string) {
+	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+}
+
+const goal = (page: Page, title: string) =>
+	page.getByRole('button', { name: new RegExp(`^${title} · `) })
+
+const saved = (page: Page) => page.getByRole('status').filter({ hasText: /^Saved$/ })
+
+/** Makes saving fail in every tab, as if offline, until it's called off. */
+async function goOffline(context: BrowserContext) {
+	await context.route(SERVER_CALLS, (route) => route.abort())
+	return () => context.unroute(SERVER_CALLS)
+}
+
+/** What the server holds, seen by a second device with no copy of its own. */
+async function expectOnServer(context: BrowserContext, titles: string[]) {
+	const page = await context.newPage()
+	await page.goto('/progress')
+	await page.getByRole('button', { name: 'Get a linking code' }).click()
+	const code = await page.locator('strong.font-mono').textContent()
+	const device = await context.browser()?.newContext()
+	if (!device) throw new Error('No browser')
+	const other = await device.newPage()
+	await other.goto(`${new URL(page.url()).origin}/progress`)
+	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
+	await other.getByRole('button', { name: 'Link this device' }).click()
+	await expect(other).toHaveURL(/\/today/)
+	for (const title of titles) await expect(goal(other, title)).toHaveCount(1)
+	await expect(other.getByRole('heading', { name: `Everything (${titles.length})` })).toBeVisible()
+	await device.close()
+	await page.close()
+}
+
+test('a change in one tab keeps a goal another tab could not save', async ({ context }) => {
+	const older = await openToday(context)
+	const newer = await openToday(context)
+	const backOnline = await goOffline(context)
+
+	await add(newer, 'call the bank')
+	await expect(goal(newer, 'Call the bank')).toBeVisible()
+	await newer.close()
+	await add(older, 'water the plants')
+	await expect(goal(older, 'Water the plants')).toBeVisible()
+	await expect(goal(older, 'Call the bank')).toBeVisible()
+	await older.close()
+
+	await backOnline()
+	const again = await openToday(context)
+	await expect(goal(again, 'Call the bank')).toHaveCount(1)
+	await expect(goal(again, 'Water the plants')).toHaveCount(1)
+	await expectOnServer(context, ['Call the bank', 'Water the plants'])
+})
+
+test('both tabs adding goals at the same moment keeps them all', async ({ context }) => {
+	const one = await openToday(context)
+	const two = await openToday(context)
+	const backOnline = await goOffline(context)
+	const titles: string[] = []
+	for (const n of ['one', 'two', 'three', 'four']) {
+		await one.getByRole('textbox', { name: /on your mind/ }).fill(`post letter ${n}`)
+		await two.getByRole('textbox', { name: /on your mind/ }).fill(`wash shirt ${n}`)
+		await Promise.all(
+			[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+		)
+		titles.push(`Post letter ${n}`, `Wash shirt ${n}`)
+		await expect(goal(one, `Post letter ${n}`)).toBeVisible()
+		await expect(goal(two, `Wash shirt ${n}`)).toBeVisible()
+	}
+	await Promise.all([one.close(), two.close()])
+
+	await backOnline()
+	const again = await openToday(context)
+	for (const title of titles) await expect(goal(again, title)).toHaveCount(1)
+	await expectOnServer(context, titles)
+})
+
+test('both tabs saving online at the same moment keeps them all, once each', async ({
+	context,
+}) => {
+	const one = await openToday(context)
+	const two = await openToday(context)
+	await one.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
+	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
+	await Promise.all(
+		[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+	)
+	for (const page of [one, two]) {
+		await expect(goal(page, 'Call the bank')).toHaveCount(1)
+		await expect(goal(page, 'Water the plants')).toHaveCount(1)
+		await expect(saved(page)).toBeVisible()
+	}
+	await expectOnServer(context, ['Call the bank', 'Water the plants'])
+})
+
+for (const reached of [false, true]) {
+	test(`a tab closed mid-save, ${reached ? 'after' : 'before'} the server got it, loses and doubles nothing`, async ({
+		context,
+	}) => {
+		const older = await openToday(context)
+		const newer = await openToday(context)
+		let sent = () => {}
+		const sending = new Promise<void>((resolve) => {
+			sent = resolve
+		})
+		// Otherwise the older tab may save the goal first, which is right but not what's tested here.
+		await older.route(SERVER_CALLS, (route) => route.abort())
+		// The reply never comes back to this tab.
+		await newer.route(SERVER_CALLS, async (route) => {
+			if (reached) await route.fetch()
+			await route.abort()
+			sent()
+		})
+		await add(newer, 'call the bank')
+		await sending
+		await newer.close()
+		await older.unroute(SERVER_CALLS)
+
+		await add(older, 'water the plants')
+		await expect(goal(older, 'Call the bank')).toHaveCount(1)
+		await expect(saved(older)).toBeVisible()
+		await expectOnServer(context, ['Call the bank', 'Water the plants'])
+	})
+}
+
+for (const problem of ['full', 'blocked'] as const) {
+	test(`with storage ${problem}, goals still save and another tab's stay`, async ({ context }) => {
+		const older = await openToday(context)
+		const newer = await openToday(context)
+		const backOnline = await goOffline(context)
+		await add(newer, 'call the bank')
+		await expect(goal(newer, 'Call the bank')).toBeVisible()
+		await newer.close()
+
+		await older.evaluate((how) => {
+			const refuse = () => {
+				throw new DOMException('No', how === 'full' ? 'QuotaExceededError' : 'SecurityError')
+			}
+			Storage.prototype.setItem = refuse
+			if (how === 'blocked') Object.defineProperty(window, 'localStorage', { get: refuse })
+		}, problem)
+		await add(older, 'water the plants')
+		await expect(goal(older, 'Water the plants')).toBeVisible()
+		await backOnline()
+		await add(older, 'post the letter')
+		await expect(saved(older)).toBeVisible({ timeout: 15_000 })
+		await older.close()
+
+		await openToday(context)
+		await expectOnServer(context, ['Call the bank', 'Water the plants', 'Post the letter'])
+	})
+}
+
+test('delete everything stays deleted when another tab is open', async ({ context }) => {
+	const older = await openToday(context)
+	await add(older, 'call the bank')
+	await expect(saved(older)).toBeVisible()
+	// One more that never reaches the server.
+	const backOnline = await goOffline(context)
+	await add(older, 'water the plants')
+	await expect(older.getByText(/^Offline/)).toBeVisible()
+	await backOnline()
+
+	const newer = await context.newPage()
+	await newer.goto('/progress')
+	await newer.getByRole('button', { name: 'Delete everything' }).click()
+	await newer.getByRole('button', { name: 'Yes, delete it all' }).click()
+	await expect(newer).toHaveURL(/\/$/)
+
+	// The other tab lets go of them too, and what's added there afterwards is all there is.
+	await expect(goal(older, 'Call the bank')).toHaveCount(0)
+	await add(older, 'post the letter')
+	await expect(goal(older, 'Post the letter')).toBeVisible()
+	await expect(saved(older)).toBeVisible()
+	await older.reload()
+	await expect(goal(older, 'Post the letter')).toBeVisible()
+	await expect(older.getByRole('heading', { name: 'Everything (1)' })).toBeVisible()
+	const kept = await older.evaluate(() => JSON.stringify(localStorage))
+	expect(kept).not.toMatch(/call the bank|water the plants/i)
+	await expectOnServer(context, ['Post the letter'])
+})
+
+test('linking to another list moves an open tab over to it', async ({ context, browser }) => {
+	const older = await openToday(context)
+	await add(older, 'call the bank')
+	await expect(saved(older)).toBeVisible()
+
+	const device = await browser.newContext()
+	const other = await openToday(device)
+	await add(other, 'water the plants')
+	await expect(saved(other)).toBeVisible()
+	await other.goto('/progress')
+	await other.getByRole('button', { name: 'Get a linking code' }).click()
+	const code = await other.locator('strong.font-mono').textContent()
+
+	const newer = await context.newPage()
+	await newer.goto('/progress')
+	await newer.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
+	await newer.getByRole('button', { name: 'Link this device' }).click()
+	await expect(newer).toHaveURL(/\/today/)
+
+	await expect(goal(older, 'Water the plants')).toBeVisible()
+	await expect(goal(older, 'Call the bank')).toHaveCount(0)
+	await add(older, 'post the letter')
+	await expect(saved(older)).toBeVisible()
+	await expectOnServer(context, ['Water the plants', 'Post the letter'])
+	await device.close()
+})
+
+test('clearing cookies with two tabs open puts the whole list back', async ({ context }) => {
+	const older = await openToday(context)
+	await add(older, 'call the bank')
+	await expect(saved(older)).toBeVisible()
+	const newer = await openToday(context)
+	await expect(goal(newer, 'Call the bank')).toBeVisible()
+
+	await context.clearCookies()
+	await add(older, 'water the plants')
+	await add(newer, 'post the letter')
+	const all = ['Call the bank', 'Water the plants', 'Post the letter']
+	for (const page of [older, newer]) {
+		for (const title of all) await expect(goal(page, title)).toHaveCount(1)
+		await expect(saved(page)).toBeVisible()
+	}
+	await expectOnServer(context, all)
+})
+
+test('delete everything waits for a save under way in another tab', async ({ context }) => {
+	const older = await openToday(context)
+	const newer = await context.newPage()
+	await newer.goto('/progress')
+	await newer.getByRole('button', { name: 'Delete everything' }).click()
+
+	let sent = () => {}
+	const sending = new Promise<void>((resolve) => {
+		sent = resolve
+	})
+	let letGo = () => {}
+	const held = new Promise<void>((resolve) => {
+		letGo = resolve
+	})
+	await older.route(SERVER_CALLS, async (route) => {
+		sent()
+		await held
+		await route.continue()
+	})
+	// Only the older tab may save, so its save is the one under way.
+	await newer.route(SERVER_CALLS, async (route) => {
+		if (route.request().postData()?.includes('dumped')) await route.abort()
+		else await route.continue()
+	})
+	await add(older, 'call the bank')
+	await sending
+	await newer.getByRole('button', { name: 'Yes, delete it all' }).click()
+	// Long enough for a delete that didn't wait to have gone through.
+	await newer.waitForTimeout(1000)
+	letGo()
+
+	await expect(newer).toHaveURL(/\/$/)
+	await expect(goal(older, 'Call the bank')).toHaveCount(0)
+	const again = await openToday(context)
+	await expect(goal(again, 'Call the bank')).toHaveCount(0)
+	await add(again, 'post the letter')
+	await expect(saved(again)).toBeVisible()
+	await expectOnServer(context, ['Post the letter'])
+})
