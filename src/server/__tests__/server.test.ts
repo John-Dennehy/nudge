@@ -3,7 +3,7 @@ import { session } from '@/core/__tests__/helpers'
 import type { NudgeEvent } from '@/core/types'
 import { acceptBatch } from '../accept'
 import { makePairCode, normalisePairCode } from '../pairCode'
-import { memoryStore } from '../store'
+import { loadAfter, memoryStore } from '../store'
 
 const NOW = new Date(2025, 10, 5, 10)
 
@@ -42,6 +42,17 @@ describe('memoryStore', () => {
 		expect(await store.append('a', 0, s.events)).toEqual({ ok: false, conflict: true })
 		expect(await store.load('a')).toMatchObject({ seq: 1, events: s.events })
 		expect((await store.load('a', 1)).events).toEqual([])
+	})
+
+	it('gives the real end of a list that is shorter than a tab thinks', async () => {
+		const store = memoryStore()
+		await store.createOwner('a')
+		const s = session()
+		s.dump('call mum today')
+		await store.append('a', 0, s.events)
+		expect(await loadAfter(store, 'a', 5)).toEqual({ events: [], seq: 1 })
+		expect(await loadAfter(store, 'a', 1)).toEqual({ events: [], seq: 1 })
+		expect(await loadAfter(store, 'a', 0)).toEqual({ events: s.events, seq: 1 })
 	})
 
 	it('redeems a pairing code once, and not after it expires', async () => {

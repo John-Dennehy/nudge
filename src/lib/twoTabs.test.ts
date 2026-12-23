@@ -288,6 +288,123 @@ for (const cleared of [false, true]) {
 	})
 }
 
+for (const open of [true, false]) {
+	it(`keeps every goal when a tab on the version before this one writes a shorter list and cookies are cleared, ${open ? 'with this version open' : 'with no tab open'}`, async () => {
+		const old = dumps('call mum')
+		writeOldCopy(old, [])
+		await leaveSpace(async () => ({ ok: true }))
+		const server = fakeServer()
+		const { tab, close } = await openTab()
+		await add(tab, 'water the plants')
+		await add(tab, 'buy milk')
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		if (!open) close()
+		// The old tab never got those two, and has one more of its own.
+		writeOldCopy([...old, ...dumps('post the letter')], [])
+		if (open) {
+			await tellTabs()
+			close()
+		}
+		server.list = []
+		const again = await openTab()
+		const expected = ['Buy milk', 'Post the letter', 'Water the plants']
+		await waitFor(() => expect(onServer(server.list).sort()).toEqual(expected))
+		expect(titles(again.tab).sort()).toEqual(expected)
+	})
+}
+
+it('opens the list saved by the version before this one unchanged, and keeps it from being written over', async () => {
+	const list = dumps('call mum', 'buy milk')
+	const unsaved = dumps('ring the dentist')
+	writeOldCopy(list, unsaved)
+	const server = fakeServer(list)
+	server.down = true
+	const { tab, close } = await openTab()
+	expect(tab.current.events).toEqual([...list, ...unsaved])
+	close()
+	writeOldCopy([], [])
+	const again = await openTab()
+	expect(again.tab.current.events).toEqual([...list, ...unsaved])
+})
+
+it('leaves the whole list, unsaved goals too, where the version before this one looks', async () => {
+	const server = fakeServer(dumps('call mum'))
+	const { tab } = await openTab()
+	server.down = true
+	await add(tab, 'water the plants')
+	const old = JSON.parse(localStorage.getItem('nudge_journal_v2') ?? '')
+	expect(old.seq).toBe(1)
+	expect(onServer(old.confirmed)).toEqual(['Call mum'])
+	expect(onServer(old.pending)).toEqual(['Water the plants'])
+})
+
+for (const open of [true, false]) {
+	it(`lets go of the list when a tab on the version before this one deletes it, ${open ? 'with this version open' : 'with no tab open'}`, async () => {
+		const server = fakeServer(dumps('call mum'))
+		const { tab, close } = await openTab()
+		if (!open) close()
+		server.list = []
+		localStorage.removeItem('nudge_journal_v2')
+		if (open) await tellTabs()
+		const shown = open ? tab : (await openTab()).tab
+		await waitFor(() => expect(shown.current.status).toBe('saved'))
+		expect(titles(shown)).toEqual([])
+		expect(server.list).toEqual([])
+	})
+}
+
+it('puts back a list it was linked back to while the release was undone, if cookies are then cleared', async () => {
+	const old = dumps('call mum')
+	writeOldCopy(old, [])
+	const server = fakeServer()
+	await leaveSpace(async () => ({ ok: true }), { takeUnsaved: true })
+	server.list = dumps('post the letter')
+	const { tab, close } = await openTab()
+	await waitFor(() => expect(titles(tab)).toEqual(['Post the letter']))
+	close()
+	writeOldCopy(old, [])
+	server.list = []
+	await openTab()
+	await waitFor(() => expect(onServer(server.list)).toEqual(['Post the letter', 'Call mum']))
+})
+
+it('keeps a goal from a tab on the version before this one that this one has written over', async () => {
+	const server = fakeServer()
+	server.down = true
+	const { tab } = await openTab()
+	await add(tab, 'call mum')
+	const newValue = JSON.stringify({ seq: 0, confirmed: [], pending: dumps('water the plants') })
+	const wrote = new StorageEvent('storage', { key: 'nudge_journal_v2', newValue })
+	await act(async () => void window.dispatchEvent(wrote))
+	expect(titles(tab).sort()).toEqual(['Call mum', 'Water the plants'])
+})
+
+it('keeps goals the server refused only because it now holds a different list of the same length', async () => {
+	const server = fakeServer(dumps('call mum'))
+	const { tab } = await openTab()
+	server.down = true
+	await add(tab, 'water the plants')
+	// Cookies cleared, and an old tab saved its goal to the new list, which this tab has too.
+	const other = dumps('post the letter')
+	writeOldCopy(server.list, other)
+	await tellTabs()
+	server.list = other
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	vi.mocked(appendEvents).mockImplementation((async (call: {
+		data: { afterSeq: number; events: NudgeEvent[] }
+	}) => {
+		const twice = call.data.events.some((e) => server.list.some((held) => held.id === e.id))
+		if (twice && call.data.afterSeq === server.list.length)
+			return { ok: false, conflict: false, reason: 'A change was sent twice' }
+		return save?.(call)
+	}) as unknown as typeof appendEvents)
+	server.down = false
+	await add(tab, 'buy milk')
+	const expected = ['Buy milk', 'Call mum', 'Post the letter', 'Water the plants']
+	await waitFor(() => expect(onServer(server.list).sort()).toEqual(expected))
+	expect(titles(tab).sort()).toEqual(expected)
+})
+
 it('keeps an unsaved change made after a release was undone, then released again', async () => {
 	await leaveSpace(async () => ({ ok: true }))
 	const list = dumps('call mum')

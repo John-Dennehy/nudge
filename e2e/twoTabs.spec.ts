@@ -243,9 +243,9 @@ for (const [first, second] of [
 		const start = await openToday(context)
 		await add(start, 'call the bank')
 		await expect(saved(start)).toBeVisible()
-		// What a tab on that version still holds: the whole list together, with no mark.
+		// What a tab on that version still holds: the whole list together, with no sign of this version.
 		const old = await start.evaluate(() => {
-			const { mark, ...copy } = JSON.parse(localStorage.getItem('nudge_journal_v2') ?? '{}')
+			const { by, ...copy } = JSON.parse(localStorage.getItem('nudge_journal_v2') ?? '{}')
 			return copy
 		})
 		expect(old.confirmed.length).toBeGreaterThan(0)
@@ -293,6 +293,31 @@ for (const [first, second] of [
 			context,
 			second === 'link' ? ['Wash shirt', 'Water the plants'] : ['Water the plants'],
 		)
+	})
+}
+
+for (const open of [true, false]) {
+	test(`a tab on the version before this one writes a shorter list, then cookies are cleared with ${open ? 'this version open' : 'no tab open'}`, async ({
+		context,
+	}) => {
+		const page = await openToday(context)
+		for (const text of ['call the bank', 'water the plants']) await add(page, text)
+		await expect(goal(page, 'Water the plants')).toBeVisible()
+		await expect(saved(page)).toBeVisible()
+		if (!open) await page.close()
+		// That tab only ever got the first goal.
+		const writer = await context.newPage()
+		await writer.goto('/favicon.svg')
+		await writer.evaluate(() => {
+			const { confirmed } = JSON.parse(localStorage.getItem('nudge_journal_v2') ?? '{}')
+			const copy = { seq: 1, confirmed: confirmed.slice(0, 1), pending: [] }
+			localStorage.setItem('nudge_journal_v2', JSON.stringify(copy))
+		})
+		await context.clearCookies()
+		if (open) await page.close()
+		const again = await openToday(context)
+		await expect(goal(again, 'Water the plants')).toBeVisible()
+		await expectOnServer(context, ['Call the bank', 'Water the plants'])
 	})
 }
 

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { eventSchema } from '@/core/events'
 import { acceptBatch, MAX_BATCH } from './accept'
 import { makePairCode, normalisePairCode } from './pairCode'
-import { getStore } from './store'
+import { getStore, loadAfter } from './store'
 import { aiEnabled, suggestWithAi } from './untangleAi'
 
 /**
@@ -44,7 +44,7 @@ export const loadJournal = createServerFn({ method: 'GET' })
 	.validator(z.object({ afterSeq: z.number().int().min(0) }).optional())
 	.handler(async ({ data }) => {
 		const space = await currentSpace()
-		const { events, seq } = await getStore().load(space, data?.afterSeq ?? 0)
+		const { events, seq } = await loadAfter(getStore(), space, data?.afterSeq ?? 0)
 		return { events, seq, ai: aiEnabled() }
 	})
 

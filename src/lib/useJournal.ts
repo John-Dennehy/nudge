@@ -7,11 +7,14 @@ import { appendEvents, loadJournal } from '@/server/journal'
 import {
 	type Copy,
 	emptyCopy,
-	keepSaved,
+	keepCopy,
+	keepForOld,
 	keepUnsaved,
+	noticeOldTabs,
 	oneTabAtATime,
 	onOtherTab,
 	readCopy,
+	readLeft,
 	readLetGo,
 	readMark,
 } from './browserCopy'
@@ -87,6 +90,7 @@ export function useJournal() {
 	 * null if the list was deleted or swapped. This tab has then let go of all but new goals.
 	 */
 	const sync = useCallback((): NudgeEvent[] | null => {
+		noticeOldTabs()
 		const before = mark.current
 		const now = readMark()
 		if (now !== undefined) mark.current = now
@@ -101,7 +105,7 @@ export function useJournal() {
 			return null
 		}
 		const mine = ref.current
-		const stored = readCopy(mark.current ?? null)
+		const stored = readCopy()
 		const newer = stored.seq > mine.seq && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
 		const known = [...mine.pending, ...stored.pending]
@@ -113,12 +117,9 @@ export function useJournal() {
 				known.filter((e) => !refused.current.has(e.id)),
 			),
 		}
-		// A tab on a version from before unsaved events had keys may write over the ones it stored.
+		// Those from a tab on the first version need keys here, as it may write over them.
 		const here = new Set(stored.pending.map((e) => e.id))
-		keepUnsaved(
-			mark.current ?? null,
-			next.pending.filter((e) => here.has(e.id)),
-		)
+		keepUnsaved(next.pending.filter((e) => here.has(e.id)))
 		if (!sameCopy(mine, next)) show(next)
 		return known
 	}, [show])
@@ -128,13 +129,12 @@ export function useJournal() {
 		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
 			const next = { seq, confirmed, pending: unsavedOn(confirmed, pending) }
 			const waiting = new Set(next.pending.map((e) => e.id))
-			keepUnsaved(mark.current ?? null, next.pending)
-			keepSaved(
+			keepCopy(
 				mark.current ?? null,
 				next,
 				new Set(known.map((e) => e.id).filter((id) => !waiting.has(id))),
 			)
-			const stored = readCopy(mark.current ?? null).seq
+			const stored = readCopy().seq
 			stale.current = stored > seq ? stored : null
 			show(next)
 		},
@@ -153,7 +153,10 @@ export function useJournal() {
 			const { confirmed } = ref.current
 			const held = new Set([...confirmed, ...known].map((e) => e.id))
 			const lost = server.events.every((e) => held.has(e.id))
-			settle(server.seq, server.events, lost ? [...confirmed, ...unsaved] : unsaved, known)
+			const saved = new Set(server.events.map((e) => e.id))
+			const left = lost && confirmed.some((e) => !saved.has(e.id)) ? readLeft() : []
+			const pending = lost ? [...confirmed, ...unsaved, ...left] : unsaved
+			settle(server.seq, server.events, pending, known)
 		}
 		return server
 	}, [settle, sync])
@@ -165,12 +168,14 @@ export function useJournal() {
 		const { seq, confirmed, pending } = ref.current
 		const batch = pending.slice(0, 50)
 		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
-		if (!result.ok && result.conflict) {
-			// Another device saved first: catch up, then replay what's left on top.
-			await catchUp()
-			return true
-		}
 		if (!result.ok) {
+			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
+			// another tab saved to the new one). Catch up, then replay what's left on top.
+			const server = await catchUp()
+			const same =
+				server.events.length === confirmed.length &&
+				server.events.every((e, i) => e.id === confirmed[i]?.id)
+			if (result.conflict || !same) return true
 			// The server refused it. Drop that batch rather than retrying forever.
 			console.warn('Nudge could not save a change:', result.reason)
 			for (const event of batch) refused.current.add(event.id)
@@ -222,9 +227,10 @@ export function useJournal() {
 				calibration: calibrate(current),
 			})
 			if (decision.ok && decision.events.length) {
-				const pending = [...ref.current.pending, ...decision.events]
-				keepUnsaved(mark.current ?? null, pending)
-				show({ ...ref.current, pending })
+				const next = { ...ref.current, pending: [...ref.current.pending, ...decision.events] }
+				keepUnsaved(next.pending)
+				keepForOld(next)
+				show(next)
 				void flush()
 			}
 			return decision
