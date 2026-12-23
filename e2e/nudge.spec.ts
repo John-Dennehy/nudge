@@ -1,14 +1,13 @@
+import { readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
 
 async function dump(page: Page, text: string) {
-	await page.goto('/today')
+	await page.goto('/')
 	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
 	await page.getByRole('button', { name: 'Untangle it' }).click()
 }
 
 test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
-	await page.goto('/')
-	await page.getByRole('link', { name: 'Start with a brain dump' }).click()
 	await dump(page, 'call the dentist by Friday\nsort out my taxes')
 
 	// Nudge guesses every part, so there are no questions and no energy check.
@@ -50,6 +49,34 @@ test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
 	await page.getByRole('link', { name: 'Progress', exact: true }).click()
 	await expect(page.getByText('1 comfort zone stretched')).toBeVisible()
 	await expect(page.getByText('After 4 more things finish')).toBeVisible()
+})
+
+test('it opens straight into the goals, and old bookmarks still work', async ({ page }) => {
+	await dump(page, 'water the plants today')
+	for (const address of ['/', '/today']) {
+		await page.goto(address)
+		await expect(page).toHaveURL(/:\d+\/$/)
+		await expect(page.getByRole('list', { name: 'Suggestions' })).toContainText('Water the plants')
+		await expect(page.getByRole('heading', { name: /^Everything/ })).toBeVisible()
+	}
+	await expect(page.getByText(/ADHD/)).toHaveCount(0)
+	const nav = page.getByRole('navigation', { name: 'Main' })
+	await expect(nav.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
+	await nav.getByRole('link', { name: 'Progress' }).click()
+	await expect(nav.getByRole('link', { name: 'Today' })).not.toHaveAttribute('aria-current')
+})
+
+test('everything can be downloaded as a file', async ({ page }) => {
+	await page.goto('/progress')
+	const button = page.getByRole('button', { name: 'Download everything' })
+	await expect(button).toBeDisabled()
+	await dump(page, 'post the letter today')
+	await page.goto('/progress')
+	const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+	expect(download.suggestedFilename()).toMatch(/^nudge-\d{4}-\d{2}-\d{2}\.json$/)
+	const file = JSON.parse(readFileSync(await download.path(), 'utf8'))
+	expect(file.goals).toMatchObject([{ title: 'Post the letter' }])
+	expect(file.events[0]).toMatchObject({ type: 'dumped' })
 })
 
 test('a miss is shown plainly as feedback and leads to a fresh try', async ({ page }) => {
@@ -95,7 +122,7 @@ test('another device can be linked with a code', async ({ page, browser }) => {
 	await other.goto(`${new URL(page.url()).origin}/progress`)
 	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 	await other.getByRole('button', { name: 'Link this device' }).click()
-	await expect(other).toHaveURL(/\/today/)
+	await expect(other).toHaveURL(/:\d+\/$/)
 	await expect(other.getByRole('listitem').getByText('Water the plants').first()).toBeVisible()
 	await other.close()
 })
@@ -106,7 +133,6 @@ test('delete everything starts afresh', async ({ page }) => {
 	await page.goto('/progress')
 	await page.getByRole('button', { name: 'Delete everything' }).click()
 	await page.getByRole('button', { name: 'Yes, delete it all' }).click()
-	await expect(page).toHaveURL(/\/$/)
-	await page.goto('/today')
+	await expect(page).toHaveURL(/:\d+\/$/)
 	await expect(page.getByRole('textbox', { name: "What's on your mind?" })).toBeVisible()
 })

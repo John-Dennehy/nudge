@@ -2,8 +2,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useMemo, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
+import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
+import type { NudgeEvent } from '@/core/types'
+import { downloadText } from '@/lib/download'
 import { clearLocalCopy, useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
@@ -116,12 +119,12 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices />
+			<Devices events={events} />
 		</div>
 	)
 }
 
-function Devices() {
+function Devices({ events }: { events: NudgeEvent[] }) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
@@ -133,7 +136,7 @@ function Devices() {
 		const result = await joinWithCode({ data: { code: entered } })
 		if (result.ok) {
 			clearLocalCopy()
-			window.location.assign('/today')
+			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
 		}
@@ -143,6 +146,11 @@ function Devices() {
 		await deleteEverything()
 		clearLocalCopy()
 		window.location.assign('/')
+	}
+
+	const download = () => {
+		const now = new Date()
+		downloadText(exportFileName(now), JSON.stringify(exportJournal(events, now), null, 2))
 	}
 
 	return (
@@ -202,6 +210,23 @@ function Devices() {
 					</p>
 				)}
 			</form>
+
+			<div className="space-y-2">
+				<h3 className="text-lg font-bold">Keep a copy</h3>
+				<p className="text-sm text-muted">
+					{events.length
+						? 'Saves a file with all your goals and everything that happened to them. It’s private, so keep it somewhere safe.'
+						: 'There’s nothing to download yet.'}
+				</p>
+				<button
+					type="button"
+					className="btn-quiet"
+					disabled={events.length === 0}
+					onClick={download}
+				>
+					Download everything
+				</button>
+			</div>
 
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Delete everything</h3>
