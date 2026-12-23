@@ -1,0 +1,18 @@
+import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
+import { checkLogin } from '@/server/login'
+
+const login = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
+	const isServerFn = handlerType === 'serverFn'
+	const reply = await checkLogin(request, pathname, isServerFn)
+	if (!reply) return next()
+	// Thrown, so the browser's call fails with this reply instead of taking it as an answer.
+	if (isServerFn) throw reply
+	return reply
+})
+
+/** Having this file turns off the built-in check for calls from other sites, so it's added here. */
+const sameSite = createCsrfMiddleware({
+	filter: ({ request, handlerType }) => handlerType === 'serverFn' || request.method === 'POST',
+})
+
+export const startInstance = createStart(() => ({ requestMiddleware: [sameSite, login] }))

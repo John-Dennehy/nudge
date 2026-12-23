@@ -2,6 +2,8 @@
 
 Status: proposed (waiting on John's choice)
 
+> Updated December 2026 (#30, ADR 8): a single password, `NUDGE_PASSWORD`, now sits in front of the whole site when it's set. Spaces and linking codes work as below once you're past it. There are still no accounts.
+
 ## Context
 
 What Nudge stores is personal: what someone is avoiding, how overwhelmed they felt. A public deployment with server storage must keep each person's data separate. A sign-up form, though, is exactly the kind of barrier Nudge exists to remove.

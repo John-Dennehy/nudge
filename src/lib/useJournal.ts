@@ -5,6 +5,7 @@ import { apply, emptyState, replay } from '@/core/journal'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { appendEvents, loadJournal } from '@/server/journal'
 import { legacyDrafts } from './legacy'
+import { goToLogin, needsLogin } from './needsLogin'
 
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
@@ -117,7 +118,8 @@ export function useJournal() {
 				}
 			}
 			setStatus('saved')
-		} catch {
+		} catch (error) {
+			if (needsLogin(error)) return goToLogin()
 			setStatus('offline')
 			clearTimeout(retryTimer.current)
 			retryTimer.current = setTimeout(() => void flush(), 10_000)
@@ -174,8 +176,10 @@ export function useJournal() {
 				}
 				setStatus('saved')
 				void flush()
-			} catch {
-				if (!cancelled) setStatus('offline')
+			} catch (error) {
+				if (cancelled) return
+				if (needsLogin(error)) return goToLogin()
+				setStatus('offline')
 			}
 		})()
 		return () => {

@@ -1,4 +1,11 @@
-import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/react-router'
+import {
+	createRootRoute,
+	HeadContent,
+	Link,
+	Outlet,
+	Scripts,
+	useLocation,
+} from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import appCss from '../styles.css?url'
 
@@ -47,6 +54,8 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 function RootLayout() {
+	// Its links would open this browser's copy of the list without asking the server first.
+	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
 	return (
 		<div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-4">
 			<a
@@ -55,7 +64,7 @@ function RootLayout() {
 			>
 				Skip to the main part
 			</a>
-			<header className="flex items-center justify-between py-5">
+			<header hidden={onLogin} className="flex items-center justify-between py-5">
 				<Link to="/" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
 					<img src="/favicon.svg" alt="" className="size-8" />
 					Nudge

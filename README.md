@@ -52,6 +52,7 @@ pnpm dev          # http://localhost:3000
 
 With no environment variables, journals are kept in server memory and brain dumps are untangled by the built-in rules. Copy `.env.example` to `.env` to add:
 - `DATABASE_URL`: a Neon Postgres database. Run `pnpm db:migrate` once.
+- `NUDGE_PASSWORD`: turns on the login (see Deploying).
 - `GEMINI_API_KEY`: turns on the AI engine. The app tells users when it's on.
 
 | Script                         | What it does                                     |
@@ -65,3 +66,10 @@ With no environment variables, journals are kept in server memory and brain dump
 ## Deploying
 
 The app deploys to Vercel as is. Add a Neon database through the Vercel integration so `DATABASE_URL` is set, and `vercel.json` runs the migrations before each build.
+
+### The login
+
+Nudge has one user, so it has one password and no accounts. Set `NUDGE_PASSWORD` (12 characters or more; four random words is good) in the Vercel project for Production and Preview, then redeploy: Vercel only gives new settings to new deployments.
+- **Until it's set**, the site has no login and works as it did before. The server log says so.
+- **Once it's set**, every page and server call needs it. Each device asks once and remembers for 400 days. Saved goals aren't touched: the login sits in front of each browser's space and never changes it.
+- **Forgotten it, or lost a device?** Set a new one and redeploy. Every device is logged out and no goals are lost.
