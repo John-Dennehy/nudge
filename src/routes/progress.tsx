@@ -4,6 +4,7 @@ import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
+import { orLogin } from '@/lib/needsLogin'
 import { clearLocalCopy, useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
@@ -130,7 +131,7 @@ function Devices() {
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await joinWithCode({ data: { code: entered } })
+		const result = await orLogin(joinWithCode({ data: { code: entered } }))
 		if (result.ok) {
 			clearLocalCopy()
 			window.location.assign('/today')
@@ -140,7 +141,7 @@ function Devices() {
 	}
 
 	const remove = async () => {
-		await deleteEverything()
+		await orLogin(deleteEverything())
 		clearLocalCopy()
 		window.location.assign('/')
 	}
@@ -168,7 +169,7 @@ function Devices() {
 					<button
 						type="button"
 						className="btn-quiet"
-						onClick={async () => setCode(await createPairCode())}
+						onClick={async () => setCode(await orLogin(createPairCode()))}
 					>
 						Get a linking code
 					</button>

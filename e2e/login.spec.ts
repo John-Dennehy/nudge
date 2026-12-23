@@ -80,3 +80,43 @@ test('a change made as the login runs out is kept and saved', async ({ page, con
 	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeVisible()
 	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
 })
+
+test('the Progress buttons go to the login page once the login runs out', async ({
+	page,
+	context,
+}) => {
+	await page.goto('/')
+	await logIn(page)
+	await dump(page, 'water the plants today')
+	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+	const space = await spaceOf(page)
+
+	const presses = [
+		() => page.getByRole('button', { name: 'Get a linking code' }).click(),
+		async () => {
+			await page.getByRole('textbox', { name: /code from another device/ }).fill('fox-owl-42')
+			await page.getByRole('button', { name: 'Link this device' }).click()
+		},
+		async () => {
+			await page.getByRole('button', { name: 'Delete everything' }).click()
+			await page.getByRole('button', { name: 'Yes, delete it all' }).click()
+		},
+	]
+	for (const press of presses) {
+		const loaded = page.waitForResponse(/_serverFn/)
+		await page.goto('/progress')
+		await loaded
+		await context.clearCookies({ name: 'nudge_login' })
+		await press()
+		await expect(page).toHaveURL(/\/login$/)
+		await logIn(page)
+		await expect(page).toHaveURL(/:\d+\/$/)
+	}
+
+	// The delete was refused, so nothing went: not on the server, and not in this browser.
+	expect(await page.evaluate(() => localStorage.getItem('nudge_journal_v2'))).toContain('plants')
+	await page.evaluate(() => localStorage.clear())
+	await page.goto('/today')
+	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+	expect(await spaceOf(page)).toBe(space)
+})
