@@ -103,7 +103,11 @@ test('the Progress buttons go to the login page once the login runs out', async 
 		},
 	]
 	for (const press of presses) {
-		const loaded = page.waitForResponse(/_serverFn/)
+		// Wait for this page's own first call, so only the press can be what's refused.
+		const loaded = page.waitForResponse(
+			(r) =>
+				r.url().includes('_serverFn') && !!r.request().headers().referer?.endsWith('/progress'),
+		)
 		await page.goto('/progress')
 		await loaded
 		await context.clearCookies({ name: 'nudge_login' })
