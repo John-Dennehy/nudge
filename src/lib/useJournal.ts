@@ -12,6 +12,7 @@ import {
 	oneTabAtATime,
 	onOtherTab,
 	readCopy,
+	readLetGo,
 	readMark,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
@@ -71,6 +72,8 @@ export function useJournal() {
 	const ref = useRef(cache)
 	const mark = useRef<string | null | undefined>(undefined)
 	const refused = useRef(new Set<string>())
+	// Where the stored copy had got to when it couldn't be written over, so it's out of date.
+	const stale = useRef<number | null>(null)
 	const flushing = useRef(false)
 	const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -81,7 +84,7 @@ export function useJournal() {
 
 	/**
 	 * Takes in what other tabs have done. Returns every unsaved event this browser knows of, or
-	 * null if the list was deleted or swapped, in which case this tab has let go of its own.
+	 * null if the list was deleted or swapped. This tab has then let go of all but new goals.
 	 */
 	const sync = useCallback((): NudgeEvent[] | null => {
 		const before = mark.current
@@ -89,14 +92,18 @@ export function useJournal() {
 		if (now !== undefined) mark.current = now
 		// Only a new mark means it was cleared. Storage going missing is no reason to let go.
 		if (now && before !== undefined && now !== before) {
-			show(emptyCopy())
+			const letGo = readLetGo()
+			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
+			show({ ...emptyCopy(), pending: unsavedOn([], added) })
+			stale.current = null
 			setStatus('loading')
 			setRound((n) => n + 1)
 			return null
 		}
 		const mine = ref.current
 		const stored = readCopy(mark.current ?? null)
-		const { seq, confirmed } = stored.seq > mine.seq ? stored : mine
+		const newer = stored.seq > mine.seq && stored.seq !== stale.current
+		const { seq, confirmed } = newer ? stored : mine
 		const known = [...mine.pending, ...stored.pending]
 		const next = {
 			seq,
@@ -121,6 +128,8 @@ export function useJournal() {
 				next,
 				new Set(known.map((e) => e.id).filter((id) => !waiting.has(id))),
 			)
+			const stored = readCopy(mark.current ?? null).seq
+			stale.current = stored > seq ? stored : null
 			show(next)
 		},
 		[show],
@@ -131,10 +140,14 @@ export function useJournal() {
 		const server = await loadJournal({ data: { afterSeq: 0 } })
 		const known = sync()
 		if (known) {
-			const { confirmed, pending } = ref.current
-			// A fresh server space but a local copy: put the local copy back (say, after clearing cookies).
-			const lost = server.seq === 0 && confirmed.length > 0
-			settle(server.seq, server.events, lost ? [...confirmed, ...pending] : pending, known)
+			// Every unsaved event, even ones that didn't fit on the copy here: they may fit on this one.
+			const unsaved = known.filter((e) => !refused.current.has(e.id))
+			// A fresh server space but a local copy: put the local copy back (say, after clearing
+			// cookies). Another tab may have started to, so the server can hold part of it already.
+			const { confirmed } = ref.current
+			const held = new Set([...confirmed, ...known].map((e) => e.id))
+			const lost = server.events.every((e) => held.has(e.id))
+			settle(server.seq, server.events, lost ? [...confirmed, ...unsaved] : unsaved, known)
 		}
 		return server
 	}, [settle, sync])

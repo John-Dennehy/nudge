@@ -7,13 +7,17 @@ import type { NudgeEvent } from '@/core/types'
  * tab wrote it last. Each unsaved event has a key of its own, because this may be the only place
  * it exists. A tab only ever adds its own, so two tabs writing at once can't drop each other's.
  *
- * Clearing the copy leaves a new mark behind. Everything is stamped with the mark it was written
- * under, so an old tab can't bring back what was deleted, and can tell that it should let go.
+ * Clearing the copy leaves a new mark behind, and the ids of what was let go. Everything is stamped
+ * with the mark it was written under, so an old tab can tell that it should let go. An unsaved
+ * event under another mark is still kept unless its id was let go: it may have been added since, by
+ * a tab that hadn't noticed or that runs a version from before marks. If in doubt, keep it. A
+ * deleted goal coming back does less harm than a new one being lost.
  */
 
 const COPY_KEY = 'nudge_journal_v2'
 const UNSAVED_PREFIX = 'nudge_unsaved_v1:'
 const MARK_KEY = 'nudge_cleared_v1'
+const LET_GO_KEY = 'nudge_let_go_v1'
 const LOCK = 'nudge_save'
 const LOCK_WAIT_MS = 10_000
 
@@ -50,20 +54,34 @@ const remove = (key: string) => attempt(() => localStorage.removeItem(key), unde
 export const readMark = () =>
 	attempt<string | null | undefined>(() => localStorage.getItem(MARK_KEY), undefined)
 
+/** The ids of everything let go when the copy was last cleared. */
+export const readLetGo = () =>
+	attempt(
+		() => new Set<string>(JSON.parse(localStorage.getItem(LET_GO_KEY) ?? '[]')),
+		new Set<string>(),
+	)
+
 function readMain(mark: string | null): Copy {
 	return attempt(() => {
 		const raw = localStorage.getItem(COPY_KEY)
 		const main = raw ? (JSON.parse(raw) as Copy & { mark?: string | null }) : null
-		return main && (main.mark ?? null) === mark ? main : emptyCopy()
+		if (!main) return emptyCopy()
+		if ((main.mark ?? null) === mark) return main
+		// Its saved events belong to the list from before, but the server may not have the others.
+		const letGo = readLetGo()
+		return { ...emptyCopy(), pending: main.pending.filter((event) => !letGo.has(event.id)) }
 	}, emptyCopy())
 }
 
 function readUnsaved(mark: string | null): Unsaved[] {
+	let letGo: Set<string> | undefined
 	return unsavedKeys()
 		.flatMap((key) => {
 			const entry = attempt(() => JSON.parse(localStorage.getItem(key) ?? '') as Unsaved, null)
 			if (entry?.mark === mark) return [entry]
-			// Written by a tab that hadn't noticed the copy was cleared.
+			letGo ??= readLetGo()
+			if (entry && !letGo.has(entry.event.id)) return [entry]
+			// Put back by a tab that hadn't noticed the copy was cleared.
 			remove(key)
 			return []
 		})
@@ -72,16 +90,14 @@ function readUnsaved(mark: string | null): Unsaved[] {
 
 export function readCopy(mark: string | null): Copy {
 	const main = readMain(mark)
-	// Unsaved events were kept in the main copy before they had keys of their own.
+	// The main copy holds unsaved events from before they had keys of their own, or with no room for one.
 	return { ...main, pending: [...main.pending, ...readUnsaved(mark).map((entry) => entry.event)] }
 }
 
-/** Adds any unsaved events this browser doesn't hold yet. Never removes any. */
+/** Gives any unsaved event without a key of its own one. Never removes any. */
 export function keepUnsaved(mark: string | null, pending: NudgeEvent[]) {
 	const held = readUnsaved(mark)
-	const ids = new Set(
-		[...readMain(mark).pending, ...held.map((entry) => entry.event)].map((e) => e.id),
-	)
+	const ids = new Set(held.map((entry) => entry.event.id))
 	let n = held.at(-1)?.n ?? 0
 	for (const event of pending) {
 		if (ids.has(event.id)) continue
@@ -93,15 +109,11 @@ export function keepUnsaved(mark: string | null, pending: NudgeEvent[]) {
 
 /**
  * Records where the server has got to, and lets go of `settled` events: ones it has saved, or
- * that it never will.
+ * that it never will. Unsaved events there was no room to give a key stay in the main copy.
  */
 export function keepSaved(mark: string | null, copy: Copy, settled: ReadonlySet<string>) {
-	const main = {
-		mark,
-		seq: copy.seq,
-		confirmed: copy.confirmed,
-		pending: readMain(mark).pending.filter((event) => !settled.has(event.id)),
-	}
+	const keyed = new Set(readUnsaved(mark).map((entry) => entry.event.id))
+	const main = { ...copy, mark, pending: copy.pending.filter((event) => !keyed.has(event.id)) }
 	attempt(() => localStorage.setItem(COPY_KEY, JSON.stringify(main)), undefined)
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
 }
@@ -140,15 +152,33 @@ export async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
 
 /**
  * Deletes this browser's space or swaps it for another, then clears the copy in every tab. Waits
- * for saves under way in other tabs, so none can land afterwards.
+ * for saves under way in other tabs, so none can land afterwards. Unsaved events go too if they
+ * were here when this was called, unless `takeUnsaved` takes them along. Later ones always stay.
  */
-export function leaveSpace<T extends { ok: boolean }>(leave: () => Promise<T>): Promise<T> {
+export function leaveSpace<T extends { ok: boolean }>(
+	leave: () => Promise<T>,
+	{ takeUnsaved = false } = {},
+): Promise<T> {
+	const before = readCopy(readMark() ?? null)
+	const going = takeUnsaved ? [] : [...before.confirmed, ...before.pending].map((e) => e.id)
 	return oneTabAtATime(async () => {
 		const result = await leave()
-		if (result.ok) {
-			for (const key of [COPY_KEY, ...unsavedKeys()]) remove(key)
-			attempt(() => localStorage.setItem(MARK_KEY, crypto.randomUUID()), undefined)
-		}
+		if (result.ok) clearCopy(new Set(going))
 		return result
 	})
+}
+
+function clearCopy(going: ReadonlySet<string>) {
+	const { confirmed, pending } = readCopy(readMark() ?? null)
+	const staying = pending.filter((event) => !going.has(event.id))
+	const letGo = new Set([...going, ...confirmed.map((event) => event.id)])
+	for (const event of staying) letGo.delete(event.id)
+
+	remove(COPY_KEY)
+	for (const id of going) remove(UNSAVED_PREFIX + id)
+	const mark = crypto.randomUUID()
+	// Before the mark, so that a tab that sees the new mark knows what went.
+	attempt(() => localStorage.setItem(LET_GO_KEY, JSON.stringify([...letGo])), undefined)
+	attempt(() => localStorage.setItem(MARK_KEY, mark), undefined)
+	keepUnsaved(mark, staying)
 }

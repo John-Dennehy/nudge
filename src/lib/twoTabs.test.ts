@@ -1,10 +1,11 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
-import { listGoals } from '@/core/journal'
+import { listGoals, replay } from '@/core/journal'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { appendEvents, loadJournal } from '@/server/journal'
+import { leaveSpace } from './browserCopy'
 import { useJournal } from './useJournal'
 
 vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
@@ -12,12 +13,59 @@ vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn()
 const saved = (events: NudgeEvent[]) => ({ events, seq: events.length, ai: false })
 type Tab = { current: ReturnType<typeof useJournal> }
 
+/** Tells every open tab that another one changed the copy, as the browser would. */
+const tellTabs = () =>
+	act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
+
+/** A server that behaves: one list, saved in order. Set `list` to swap it, `down` to stop it. */
+function fakeServer(list: NudgeEvent[] = []) {
+	const server = { list, down: false, saves: Number.POSITIVE_INFINITY }
+	vi.mocked(loadJournal).mockImplementation((async () => {
+		if (server.down) throw new Error('offline')
+		return saved([...server.list])
+	}) as unknown as typeof loadJournal)
+	vi.mocked(appendEvents).mockImplementation((async ({
+		data,
+	}: {
+		data: { afterSeq: number; events: NudgeEvent[] }
+	}) => {
+		if (server.down || server.saves < 1) throw new Error('offline')
+		if (data.afterSeq !== server.list.length)
+			return { ok: false, conflict: true, seq: server.list.length }
+		server.saves -= 1
+		server.list = [...server.list, ...data.events]
+		return { ok: true, seq: server.list.length }
+	}) as unknown as typeof appendEvents)
+	return server
+}
+
+/** Dumps with ids of their own, so lists made apart don't clash. */
+function dumps(...texts: string[]): NudgeEvent[] {
+	return texts.flatMap((text) => {
+		const s = session(new Date())
+		s.dump(text)
+		return JSON.parse(JSON.stringify(s.events).replace(/"e(\d+)"/g, `"${text}-$1"`))
+	})
+}
+
+const onServer = (list: NudgeEvent[]) => listGoals(replay(list)).map((g) => g.title)
+
+/** The copy as the version before this one writes it: all together, and with no mark. */
+const writeOldCopy = (confirmed: NudgeEvent[], pending: NudgeEvent[]) =>
+	localStorage.setItem(
+		'nudge_journal_v2',
+		JSON.stringify({ seq: confirmed.length, confirmed, pending }),
+	)
+
 beforeEach(() => {
 	localStorage.clear()
 	vi.resetAllMocks()
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+	cleanup()
+	vi.restoreAllMocks()
+})
 
 /** Each open hook stands in for a tab: they share this browser's storage and nothing else. */
 async function openTab() {
@@ -87,3 +135,106 @@ it('keeps unsaved goals on screen if storage is blocked part-way, even after an 
 	await add(tab, 'water the plants')
 	expect(titles(tab)).toEqual(['Call mum', 'Water the plants'])
 })
+
+for (const how of ['deleted', 'linked'] as const) {
+	it(`keeps a goal added in a tab on the version before this one, after the list was ${how}`, async () => {
+		const old = dumps('call mum', 'buy milk')
+		const unsaved = dumps('ring the dentist')
+		const added = dumps('water the plants')
+		writeOldCopy(old, unsaved)
+		await leaveSpace(async () => ({ ok: true }), { takeUnsaved: how === 'linked' })
+		// The old tab never heard, so it writes all it has over the top.
+		writeOldCopy(old, [...unsaved, ...added])
+
+		const server = fakeServer(how === 'linked' ? dumps('post the letter') : [])
+		const { tab } = await openTab()
+		const expected =
+			how === 'linked'
+				? ['Post the letter', 'Ring the dentist', 'Water the plants']
+				: ['Water the plants']
+		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		expect(titles(tab)).toEqual(expected)
+	})
+}
+
+it('keeps an unsaved change made after a release was undone, then released again', async () => {
+	await leaveSpace(async () => ({ ok: true }))
+	const list = dumps('call mum')
+	const goalId = listGoals(replay(list))[0]?.id ?? ''
+	const edit = {
+		id: 'edit',
+		at: new Date().toISOString(),
+		type: 'edited',
+		goalId,
+		title: 'Call mum tonight',
+		patch: {},
+	} as NudgeEvent
+	writeOldCopy(list, [edit])
+	const server = fakeServer(list)
+	await openTab()
+	await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
+})
+
+it('takes goals not yet saved along when linking to another list', async () => {
+	const server = fakeServer(dumps('call mum'))
+	const { tab } = await openTab()
+	server.down = true
+	await add(tab, 'water the plants')
+	await leaveSpace(
+		async () => {
+			server.list = dumps('post the letter')
+			server.down = false
+			return { ok: true }
+		},
+		{ takeUnsaved: true },
+	)
+	await tellTabs()
+	await waitFor(() =>
+		expect(onServer(server.list)).toEqual(['Post the letter', 'Water the plants']),
+	)
+	expect(titles(tab)).toEqual(['Post the letter', 'Water the plants'])
+})
+
+it('deletes what was there when asked, but not a goal added while it was deleting', async () => {
+	const server = fakeServer(dumps('call mum'))
+	const { tab } = await openTab()
+	server.down = true
+	await add(tab, 'buy milk')
+	await leaveSpace(async () => {
+		await add(tab, 'water the plants')
+		server.list = []
+		server.down = false
+		return { ok: true }
+	})
+	await tellTabs()
+	await waitFor(() => expect(onServer(server.list)).toEqual(['Water the plants']))
+	expect(titles(tab)).toEqual(['Water the plants'])
+})
+
+for (const storage of ['working', 'full'] as const) {
+	it(`finishes putting back a long list after cookies are cleared, storage ${storage}`, async () => {
+		const names = Array.from({ length: 120 }, (_, i) => `phone shop ${i + 1}`)
+		const server = fakeServer(dumps(...names))
+		const one = await openTab()
+		const two = await openTab()
+		if (storage === 'full')
+			vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+				throw new DOMException('No', 'QuotaExceededError')
+			})
+		// Cookies cleared: a new, empty space. The first tab gets one batch back, then closes.
+		server.list = []
+		server.saves = 1
+		await add(one.tab, 'call mum')
+		await waitFor(() => expect(server.list).toHaveLength(50))
+		await waitFor(() => expect(one.tab.current.status).toBe('offline'))
+		one.close()
+
+		server.saves = Number.POSITIVE_INFINITY
+		await add(two.tab, 'water the plants')
+		await waitFor(() => expect(two.tab.current.status).toBe('saved'))
+		const all = names.map((n) => `Phone${n.slice(5)}`)
+		// With storage full, a goal only the closed tab held had nowhere to go.
+		if (storage === 'working') all.push('Call mum')
+		expect(onServer(server.list).sort()).toEqual([...all, 'Water the plants'].sort())
+	})
+}

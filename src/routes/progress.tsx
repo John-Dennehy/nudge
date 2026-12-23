@@ -131,7 +131,9 @@ function Devices() {
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }))
+		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }), {
+			takeUnsaved: true,
+		})
 		if (result.ok) {
 			window.location.assign('/today')
 		} else {

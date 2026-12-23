@@ -177,6 +177,8 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 	await add(older, 'water the plants')
 	await expect(older.getByText(/^Offline/)).toBeVisible()
 	await backOnline()
+	const box = older.getByRole('textbox', { name: /on your mind/ })
+	await box.fill('half typed')
 
 	const newer = await context.newPage()
 	await newer.goto('/progress')
@@ -186,6 +188,8 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 
 	// The other tab lets go of them too, and what's added there afterwards is all there is.
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
+	await expect(saved(older)).toBeVisible()
+	await expect(box).toHaveValue('half typed')
 	await add(older, 'post the letter')
 	await expect(goal(older, 'Post the letter')).toBeVisible()
 	await expect(saved(older)).toBeVisible()
@@ -210,6 +214,8 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 	await other.getByRole('button', { name: 'Get a linking code' }).click()
 	const code = await other.locator('strong.font-mono').textContent()
 
+	const box = older.getByRole('textbox', { name: /on your mind/ })
+	await box.fill('half typed')
 	const newer = await context.newPage()
 	await newer.goto('/progress')
 	await newer.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
@@ -218,6 +224,7 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 
 	await expect(goal(older, 'Water the plants')).toBeVisible()
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
+	await expect(box).toHaveValue('half typed')
 	await add(older, 'post the letter')
 	await expect(saved(older)).toBeVisible()
 	await expectOnServer(context, ['Water the plants', 'Post the letter'])
