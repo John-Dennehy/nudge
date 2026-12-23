@@ -172,6 +172,55 @@ for (const how of ['deleted', 'linked'] as const) {
 	})
 }
 
+for (const [first, second] of [
+	['linked', 'linked'],
+	['deleted', 'linked'],
+	['linked', 'deleted'],
+] as const) {
+	it(`does not bring back saved goals from a tab on the version before this one, after the list was ${first}, then ${second}`, async () => {
+		const old = dumps('call mum', 'buy milk')
+		writeOldCopy(old, [])
+		const server = fakeServer(old)
+		for (const [how, goal] of [
+			[first, 'post the letter'],
+			[second, 'ring the dentist'],
+		] as const) {
+			await leaveSpace(async () => ({ ok: true }), { takeUnsaved: how === 'linked' })
+			server.list = how === 'linked' ? dumps(goal) : []
+			const { tab, close } = await openTab()
+			await waitFor(() => expect(tab.current.status).toBe('saved'))
+			close()
+		}
+		// The old tab never heard about either, so it still has its first list.
+		writeOldCopy([...old, ...dumps('water the plants')], [])
+		const { tab } = await openTab()
+		const expected =
+			second === 'linked' ? ['Ring the dentist', 'Water the plants'] : ['Water the plants']
+		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		expect(titles(tab)).toEqual(expected)
+	})
+}
+
+it('puts back the goals of an earlier list it was linked back to, if cookies are then cleared', async () => {
+	const old = dumps('call mum', 'buy milk')
+	writeOldCopy(old, [])
+	const server = fakeServer()
+	for (const list of [dumps('post the letter'), old]) {
+		await leaveSpace(async () => ({ ok: true }), { takeUnsaved: true })
+		server.list = list
+		const { tab, close } = await openTab()
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		close()
+	}
+	// The old tab adds one and writes this browser's copy last. Then the cookies go.
+	writeOldCopy([...old, ...dumps('water the plants')], [])
+	server.list = []
+	const { tab } = await openTab()
+	const expected = ['Call mum', 'Buy milk', 'Water the plants']
+	await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+	expect(titles(tab)).toEqual(expected)
+})
+
 it('puts back a saved goal and its unsaved change in order, even if closed part-way', async () => {
 	const server = fakeServer()
 	await leaveSpace(async () => ({ ok: true }))

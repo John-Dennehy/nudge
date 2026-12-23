@@ -7,12 +7,13 @@ import type { NudgeEvent } from '@/core/types'
  * tab wrote it last. Each unsaved event has a key of its own, because this may be the only place
  * it exists. A tab only ever adds its own, so two tabs writing at once can't drop each other's.
  *
- * Clearing the copy leaves a new mark behind, and the ids of what was let go. Everything is stamped
- * with the mark it was written under, so an old tab can tell that it should let go. An unsaved
- * event under another mark is still kept unless its id was let go: it may have been added since, by
- * a tab that hadn't noticed or that runs a version from before marks. So are the saved events of a
- * copy under another mark, as this may be the only place left that has them (say, after clearing
- * cookies). If in doubt, keep it. A deleted goal coming back does less harm than a new one being lost.
+ * Clearing the copy leaves a new mark behind, and the ids of everything let go, then or before.
+ * Everything is stamped with the mark it was written under, so an old tab can tell that it should
+ * let go. An unsaved event under another mark is still kept unless its id was let go: it may have
+ * been added since, by a tab that hadn't noticed or that runs a version from before marks. So are
+ * the saved events of a copy under another mark, as this may be the only place left that has them
+ * (say, after clearing cookies). If in doubt, keep it. A deleted goal coming back does less harm
+ * than a new one being lost.
  */
 
 const COPY_KEY = 'nudge_journal_v2'
@@ -55,12 +56,15 @@ const remove = (key: string) => attempt(() => localStorage.removeItem(key), unde
 export const readMark = () =>
 	attempt<string | null | undefined>(() => localStorage.getItem(MARK_KEY), undefined)
 
-/** The ids of everything let go when the copy was last cleared. */
+/** The ids of everything let go each time the copy was cleared, less any that are back on the list. */
 export const readLetGo = () =>
 	attempt(
 		() => new Set<string>(JSON.parse(localStorage.getItem(LET_GO_KEY) ?? '[]')),
 		new Set<string>(),
 	)
+
+const writeLetGo = (ids: ReadonlySet<string>) =>
+	attempt(() => localStorage.setItem(LET_GO_KEY, JSON.stringify([...ids])), undefined)
 
 /** The main copy just as it was written, whatever its mark. */
 const readStored = () =>
@@ -128,6 +132,10 @@ export function keepSaved(mark: string | null, copy: Copy, settled: ReadonlySet<
 	const main = { ...copy, mark, pending: copy.pending.filter((event) => !keyed.has(event.id)) }
 	attempt(() => localStorage.setItem(COPY_KEY, JSON.stringify(main)), undefined)
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
+	// Linking back to an earlier list brings back what was let go with it.
+	const letGo = readLetGo()
+	const back = copy.confirmed.filter((event) => letGo.delete(event.id))
+	if (back.length) writeLetGo(letGo)
 }
 
 /** Calls back when another tab changes the copy. Returns a way to stop. */
@@ -186,14 +194,15 @@ export function leaveSpace<T extends { ok: boolean }>(
 function clearCopy(going: ReadonlySet<string>) {
 	const { confirmed, pending } = readCopy(readMark() ?? null)
 	const staying = pending.filter((event) => !going.has(event.id))
-	const letGo = new Set([...going, ...confirmed.map((event) => event.id)])
+	// Added to what earlier clears let go: a tab from before them may still write that back.
+	const letGo = new Set([...readLetGo(), ...going, ...confirmed.map((event) => event.id)])
 	for (const event of staying) letGo.delete(event.id)
 
 	remove(COPY_KEY)
 	for (const id of going) remove(UNSAVED_PREFIX + id)
 	const mark = crypto.randomUUID()
 	// Before the mark, so that a tab that sees the new mark knows what went.
-	attempt(() => localStorage.setItem(LET_GO_KEY, JSON.stringify([...letGo])), undefined)
+	writeLetGo(letGo)
 	attempt(() => localStorage.setItem(MARK_KEY, mark), undefined)
 	keepUnsaved(mark, staying)
 }

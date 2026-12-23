@@ -231,6 +231,71 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 	await device.close()
 })
 
+for (const [first, second] of [
+	['link', 'link'],
+	['delete', 'link'],
+	['link', 'delete'],
+] as const) {
+	test(`${first} then ${second}: a tab on the version before this one brings nothing back`, async ({
+		context,
+		browser,
+	}) => {
+		const start = await openToday(context)
+		await add(start, 'call the bank')
+		await expect(saved(start)).toBeVisible()
+		// What a tab on that version still holds: the whole list together, with no mark.
+		const old = await start.evaluate(() => {
+			const { mark, ...copy } = JSON.parse(localStorage.getItem('nudge_journal_v2') ?? '{}')
+			return copy
+		})
+		expect(old.confirmed.length).toBeGreaterThan(0)
+		await start.close()
+
+		const page = await context.newPage()
+		const leave = async (how: 'link' | 'delete', text: string) => {
+			await page.goto('/progress')
+			if (how === 'delete') {
+				await page.getByRole('button', { name: 'Delete everything' }).click()
+				await page.getByRole('button', { name: 'Yes, delete it all' }).click()
+				await expect(page).toHaveURL(/\/$/)
+				await page.goto('/today')
+			} else {
+				const device = await browser.newContext()
+				const other = await openToday(device)
+				await add(other, text)
+				await expect(saved(other)).toBeVisible()
+				await other.goto('/progress')
+				await other.getByRole('button', { name: 'Get a linking code' }).click()
+				const code = await other.locator('strong.font-mono').textContent()
+				await device.close()
+				await page.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
+				await page.getByRole('button', { name: 'Link this device' }).click()
+				await expect(page).toHaveURL(/\/today/)
+				await expect(goal(page, text)).toBeVisible()
+			}
+			await expect(saved(page)).toBeVisible()
+		}
+		await leave(first, 'Post letter')
+		await leave(second, 'Wash shirt')
+
+		// That tab writes its copy over the top, while this one is open.
+		const writer = await context.newPage()
+		await writer.goto('/favicon.svg')
+		await writer.evaluate(
+			(copy) => localStorage.setItem('nudge_journal_v2', JSON.stringify(copy)),
+			old,
+		)
+		await add(page, 'water the plants')
+		await expect(goal(page, 'Water the plants')).toBeVisible()
+		await expect(saved(page)).toBeVisible()
+		await expect(goal(page, 'Call the bank')).toHaveCount(0)
+		await expectOnServer(
+			context,
+			second === 'link' ? ['Wash shirt', 'Water the plants'] : ['Water the plants'],
+		)
+	})
+}
+
 test('clearing cookies with two tabs open puts the whole list back', async ({ context }) => {
 	const older = await openToday(context)
 	await add(older, 'call the bank')
