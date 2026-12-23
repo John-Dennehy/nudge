@@ -22,6 +22,11 @@ describe('exportJournal', () => {
 		expect(exportJournal([odd], NOW)).toMatchObject({ goals: [], events: [odd] })
 	})
 
+	it('holds the first version’s tasks as they were', () => {
+		const old = [{ title: 'Post the parcel', state: 'Done' }]
+		expect(exportJournal([], NOW, old).firstVersionTasks).toEqual(old)
+	})
+
 	it('names the file by day', () => {
 		expect(exportFileName(NOW)).toBe('nudge-2025-11-05.json')
 	})

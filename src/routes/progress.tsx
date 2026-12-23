@@ -5,8 +5,8 @@ import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
-import type { NudgeEvent } from '@/core/types'
 import { downloadText } from '@/lib/download'
+import { firstVersionTasks } from '@/lib/legacy'
 import { clearLocalCopy, useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
@@ -17,7 +17,7 @@ export const Route = createFileRoute('/progress')({
 })
 
 function ProgressPage() {
-	const { state, events, calibration } = useJournal()
+	const { state, events, calibration, gatherAll } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -119,16 +119,18 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices events={events} />
+			<Devices gatherAll={gatherAll} />
 		</div>
 	)
 }
 
-function Devices({ events }: { events: NudgeEvent[] }) {
+function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
 	const [confirming, setConfirming] = useState(false)
+	const [copying, setCopying] = useState(false)
+	const [copyNote, setCopyNote] = useState('')
 	const inputId = useId()
 
 	const join = async (e: FormEvent) => {
@@ -148,9 +150,32 @@ function Devices({ events }: { events: NudgeEvent[] }) {
 		window.location.assign('/')
 	}
 
-	const download = () => {
-		const now = new Date()
-		downloadText(exportFileName(now), JSON.stringify(exportJournal(events, now), null, 2))
+	const download = async () => {
+		if (copying) return
+		setCopying(true)
+		setCopyNote('')
+		const all = await gatherAll()
+		setCopying(false)
+		if (!all) return
+		const old = firstVersionTasks()
+		if (all.events.length || old.length) {
+			const now = new Date()
+			downloadText(
+				exportFileName(now),
+				JSON.stringify(exportJournal(all.events, now, old), null, 2),
+			)
+			if (!all.complete) {
+				setCopyNote(
+					'Nudge couldn’t get to your saved goals, so this file only has what’s in this browser. It may be missing changes from your other devices. Try again before you delete anything.',
+				)
+			}
+		} else {
+			setCopyNote(
+				all.complete
+					? 'There’s nothing to download yet.'
+					: 'Nudge couldn’t get to your saved goals, so nothing was downloaded. Try again in a bit.',
+			)
+		}
 	}
 
 	return (
@@ -214,18 +239,15 @@ function Devices({ events }: { events: NudgeEvent[] }) {
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Keep a copy</h3>
 				<p className="text-sm text-muted">
-					{events.length
-						? 'Saves a file with all your goals and everything that happened to them. It’s private, so keep it somewhere safe.'
-						: 'There’s nothing to download yet.'}
+					Saves a file with all your goals and everything that happened to them. It’s private, so
+					keep it somewhere safe.
 				</p>
-				<button
-					type="button"
-					className="btn-quiet"
-					disabled={events.length === 0}
-					onClick={download}
-				>
-					Download everything
+				<button type="button" className="btn-quiet" aria-disabled={copying} onClick={download}>
+					{copying ? 'Getting everything…' : 'Download everything'}
 				</button>
+				<p role="status" className="text-sm text-apricot">
+					{copyNote}
+				</p>
 			</div>
 
 			<div className="space-y-2">

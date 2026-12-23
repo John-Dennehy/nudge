@@ -9,15 +9,22 @@ export interface JournalExport {
 	goals: Goal[]
 	/** The whole journal, exactly as saved. Replaying it rebuilds everything. */
 	events: NudgeEvent[]
+	/** Tasks from the first version of Nudge, as it saved them, finished ones included. */
+	firstVersionTasks: unknown[]
 }
 
-export function exportJournal(events: readonly NudgeEvent[], now: Date): JournalExport {
+export function exportJournal(
+	events: readonly NudgeEvent[],
+	now: Date,
+	firstVersionTasks: unknown[] = [],
+): JournalExport {
 	return {
 		app: 'nudge',
 		version: 1,
 		exportedAt: now.toISOString(),
 		goals: readableGoals(events),
 		events: [...events],
+		firstVersionTasks,
 	}
 }
 

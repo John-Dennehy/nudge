@@ -9,6 +9,23 @@ const LEGACY_KEY = 'nudge_tasks_v1'
 const DONE_KEY = 'nudge_tasks_v1_imported'
 const OPEN_STATES = new Set(['Ideas', 'Defined', 'Active', 'Paused'])
 
+/**
+ * The first version's own list, exactly as it was saved, for "Download everything". Only its
+ * unfinished tasks were brought over, so its finished ones are nowhere else.
+ */
+export function firstVersionTasks(): unknown[] {
+	return [DONE_KEY, LEGACY_KEY].flatMap((key) => {
+		let raw: string | null = null
+		try {
+			raw = localStorage.getItem(key)
+			return raw ? (JSON.parse(raw) as unknown) : []
+		} catch {
+			// Unreadable, but still theirs: keep the text as it is.
+			return raw ?? []
+		}
+	})
+}
+
 export function legacyDrafts(now: Date): Draft[] | null {
 	try {
 		const raw = localStorage.getItem(LEGACY_KEY)

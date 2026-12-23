@@ -5,6 +5,7 @@ import { apply, emptyState, replay } from '@/core/journal'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { appendEvents, loadJournal } from '@/server/journal'
 import { legacyDrafts } from './legacy'
+import { goToLogin, needsLogin } from './needsLogin'
 
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
@@ -15,6 +16,7 @@ import { legacyDrafts } from './legacy'
 
 const CACHE_KEY = 'nudge_journal_v2'
 const EXPIRE_EVERY_MS = 60_000
+const COPY_WAIT_MS = 15_000
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
 
@@ -66,6 +68,20 @@ function safeReplay(events: NudgeEvent[]): NudgeState {
 		return replay(events)
 	} catch {
 		return emptyState()
+	}
+}
+
+/**
+ * Everything saved on the server plus whatever only this browser has. If the saved part no longer
+ * fits together, nothing is dropped: a copy should hold too much rather than too little.
+ */
+function withLocal(saved: NudgeEvent[], local: NudgeEvent[]): NudgeEvent[] {
+	const ids = new Set(saved.map((e) => e.id))
+	const extra = local.filter((e) => !ids.has(e.id))
+	try {
+		return [...saved, ...rebase(replay(saved), extra)]
+	} catch {
+		return [...saved, ...extra]
 	}
 }
 
@@ -147,6 +163,29 @@ export function useJournal() {
 		[commit, flush],
 	)
 
+	/**
+	 * Every event for a copy to keep, fetched afresh because another device may have saved since
+	 * this page opened. `complete` is false when the server couldn't be reached, so only this
+	 * browser's copy is in it. Null when the login has run out and the login page is opening.
+	 */
+	const gatherAll = useCallback(async (): Promise<{
+		events: NudgeEvent[]
+		complete: boolean
+	} | null> => {
+		const local = () => [...ref.current.confirmed, ...ref.current.pending]
+		try {
+			const signal = AbortSignal.timeout(COPY_WAIT_MS)
+			const server = await loadJournal({ data: { afterSeq: 0 }, signal })
+			return { events: withLocal(server.events, local()), complete: true }
+		} catch (error) {
+			if (needsLogin(error)) {
+				goToLogin()
+				return null
+			}
+			return { events: local(), complete: false }
+		}
+	}, [])
+
 	// Load: show the local copy at once, then catch up with the server.
 	useEffect(() => {
 		const local = readCache()
@@ -197,5 +236,5 @@ export function useJournal() {
 		}
 	}, [status, dispatch])
 
-	return { state, events, calibration, dispatch, status, ai }
+	return { state, events, calibration, dispatch, gatherAll, status, ai }
 }
