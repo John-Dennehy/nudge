@@ -113,6 +113,12 @@ export function useJournal() {
 				known.filter((e) => !refused.current.has(e.id)),
 			),
 		}
+		// A tab on a version from before unsaved events had keys may write over the ones it stored.
+		const here = new Set(stored.pending.map((e) => e.id))
+		keepUnsaved(
+			mark.current ?? null,
+			next.pending.filter((e) => here.has(e.id)),
+		)
 		if (!sameCopy(mine, next)) show(next)
 		return known
 	}, [show])

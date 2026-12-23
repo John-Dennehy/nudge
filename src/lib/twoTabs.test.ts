@@ -157,6 +157,88 @@ for (const how of ['deleted', 'linked'] as const) {
 	})
 }
 
+for (const how of ['deleted', 'linked'] as const) {
+	it(`puts back goals saved by the version before this one, if cookies are cleared after the list was ${how}`, async () => {
+		const old = dumps('call mum')
+		writeOldCopy(old, [])
+		await leaveSpace(async () => ({ ok: true }), { takeUnsaved: how === 'linked' })
+		// The old tab saved two more, then the cookies went, so the server has nothing.
+		writeOldCopy([...old, ...dumps('water the plants', 'buy milk')], dumps('ring the dentist'))
+		const server = fakeServer()
+		const { tab } = await openTab()
+		const expected = ['Water the plants', 'Buy milk', 'Ring the dentist']
+		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		expect(titles(tab)).toEqual(expected)
+	})
+}
+
+it('puts back a saved goal and its unsaved change in order, even if closed part-way', async () => {
+	const server = fakeServer()
+	await leaveSpace(async () => ({ ok: true }))
+	server.list = dumps('call mum')
+	const first = await openTab()
+	server.down = true
+	const goalId = listGoals(first.tab.current.state)[0]?.id ?? ''
+	await act(async () => {
+		const edit = { type: 'edit', goalId, title: 'Call mum tonight', patch: {} } as const
+		first.tab.current.dispatch(edit)
+	})
+	first.close()
+	writeOldCopy(server.list, [])
+	server.list = []
+	server.down = false
+	server.saves = 0
+	const second = await openTab()
+	second.close()
+	server.saves = Number.POSITIVE_INFINITY
+	await openTab()
+	await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
+})
+
+it('keeps a goal it shows from one tab on the version before this one when another writes over it', async () => {
+	const server = fakeServer()
+	server.down = true
+	const { tab, close } = await openTab()
+	writeOldCopy([], dumps('call mum'))
+	await tellTabs()
+	expect(titles(tab)).toEqual(['Call mum'])
+	writeOldCopy([], dumps('water the plants'))
+	await tellTabs()
+	close()
+	server.down = false
+	await openTab()
+	await waitFor(() =>
+		expect(onServer(server.list).sort()).toEqual(['Call mum', 'Water the plants']),
+	)
+})
+
+for (const cleared of [false, true]) {
+	it(`leaves goals the version before this one has saved when linking${cleared ? ', after an earlier delete' : ''}`, async () => {
+		if (cleared) await leaveSpace(async () => ({ ok: true }))
+		const server = fakeServer()
+		server.down = true
+		const { tab } = await openTab()
+		const goal = dumps('call mum')
+		// Seen here unsaved, then saved by the old tab.
+		writeOldCopy([], goal)
+		await tellTabs()
+		writeOldCopy(goal, [])
+		await tellTabs()
+		await leaveSpace(
+			async () => {
+				server.list = dumps('post the letter')
+				server.down = false
+				return { ok: true }
+			},
+			{ takeUnsaved: true },
+		)
+		await tellTabs()
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		expect(titles(tab)).toEqual(['Post the letter'])
+		expect(onServer(server.list)).toEqual(['Post the letter'])
+	})
+}
+
 it('keeps an unsaved change made after a release was undone, then released again', async () => {
 	await leaveSpace(async () => ({ ok: true }))
 	const list = dumps('call mum')

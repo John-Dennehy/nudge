@@ -10,8 +10,9 @@ import type { NudgeEvent } from '@/core/types'
  * Clearing the copy leaves a new mark behind, and the ids of what was let go. Everything is stamped
  * with the mark it was written under, so an old tab can tell that it should let go. An unsaved
  * event under another mark is still kept unless its id was let go: it may have been added since, by
- * a tab that hadn't noticed or that runs a version from before marks. If in doubt, keep it. A
- * deleted goal coming back does less harm than a new one being lost.
+ * a tab that hadn't noticed or that runs a version from before marks. So are the saved events of a
+ * copy under another mark, as this may be the only place left that has them (say, after clearing
+ * cookies). If in doubt, keep it. A deleted goal coming back does less harm than a new one being lost.
  */
 
 const COPY_KEY = 'nudge_journal_v2'
@@ -61,15 +62,26 @@ export const readLetGo = () =>
 		new Set<string>(),
 	)
 
+/** The main copy just as it was written, whatever its mark. */
+const readStored = () =>
+	attempt(
+		() =>
+			JSON.parse(localStorage.getItem(COPY_KEY) ?? 'null') as
+				| (Copy & { mark?: string | null })
+				| null,
+		null,
+	)
+
 function readMain(mark: string | null): Copy {
 	return attempt(() => {
-		const raw = localStorage.getItem(COPY_KEY)
-		const main = raw ? (JSON.parse(raw) as Copy & { mark?: string | null }) : null
+		const main = readStored()
 		if (!main) return emptyCopy()
 		if ((main.mark ?? null) === mark) return main
-		// Its saved events belong to the list from before, but the server may not have the others.
+		// Its saved events may be on a list that can't be reached any more, so none count as saved.
+		// Any the server does have are matched by id.
 		const letGo = readLetGo()
-		return { ...emptyCopy(), pending: main.pending.filter((event) => !letGo.has(event.id)) }
+		const kept = [...main.confirmed, ...main.pending].filter((event) => !letGo.has(event.id))
+		return { ...emptyCopy(), pending: kept }
 	}, emptyCopy())
 }
 
@@ -153,14 +165,17 @@ export async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
 /**
  * Deletes this browser's space or swaps it for another, then clears the copy in every tab. Waits
  * for saves under way in other tabs, so none can land afterwards. Unsaved events go too if they
- * were here when this was called, unless `takeUnsaved` takes them along. Later ones always stay.
+ * were here when this was called, unless `takeUnsaved` takes them along: then only those a tab
+ * has recorded as saved stay behind. Later ones always stay in this browser.
  */
 export function leaveSpace<T extends { ok: boolean }>(
 	leave: () => Promise<T>,
 	{ takeUnsaved = false } = {},
 ): Promise<T> {
 	const before = readCopy(readMark() ?? null)
-	const going = takeUnsaved ? [] : [...before.confirmed, ...before.pending].map((e) => e.id)
+	const going = (
+		takeUnsaved ? (readStored()?.confirmed ?? []) : [...before.confirmed, ...before.pending]
+	).map((e) => e.id)
 	return oneTabAtATime(async () => {
 		const result = await leave()
 		if (result.ok) clearCopy(new Set(going))
