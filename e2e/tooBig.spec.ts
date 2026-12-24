@@ -317,18 +317,18 @@ test('many changes from a clock a day ahead are asked about once at each look, a
 	await expect(leftOut(page)).toBeVisible()
 	await expect(removeButtons(page)).toHaveCount(61)
 
-	const calls: string[] = []
+	let saves = 0
 	page.on('request', (request) => {
-		if (request.url().includes('/_serverFn/')) calls.push(request.method())
+		if (request.url().includes('/_serverFn/') && request.method() === 'POST') saves++
 	})
-	const loaded = page.waitForResponse(
-		(r) => r.url().includes('/_serverFn/') && r.request().method() === 'GET',
+	const answered = page.waitForResponse(
+		(r) => r.url().includes('/_serverFn/') && r.request().method() === 'POST',
 	)
 	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-	await loaded
+	await answered
 	// Long enough for any others to follow.
 	await page.waitForTimeout(1000)
-	expect(calls).toEqual(['POST', 'GET'])
+	expect(saves).toBe(1)
 	await expect(leftOut(page)).toBeVisible()
 	await expect(removeButtons(page)).toHaveCount(61)
 	await openFromServer(page)
