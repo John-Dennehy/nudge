@@ -70,7 +70,6 @@ The app deploys to Vercel as is. Add a Neon database through the Vercel integrat
 ### The login
 
 Nudge has one user, so it has one password and no accounts: `NUDGE_PASSWORD`, 12 characters or more. To turn it on for the first time, in this order:
-
 1. On every device, go online, open Nudge and wait for "Saved". Then close or reload every open Nudge tab.
 2. Merge #38 with **"Create a merge commit"**, not "Squash and merge". Wait until it's live.
 3. On every device, reload Nudge and wait for "Saved" again. Then open Progress and press "Download everything", so you have a copy.
