@@ -61,6 +61,10 @@
 	html:has([data-quick-add]) {
 		scroll-padding-top: 7rem;
 	}
+	/* With words in it, the box can grow to 40dvh. */
+	html:has([data-quick-add] textarea:not(:placeholder-shown)) {
+		scroll-padding-top: calc(40dvh + 6rem);
+	}
 	h1,
 	h2,
 	h3 {

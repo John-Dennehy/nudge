@@ -54,20 +54,16 @@ function Goals() {
 	)
 	const isEmpty = state.order.length === 0
 
-	const onDump = async (typed: string, leaving: AbortSignal) => {
-		const added: string[] = []
-		for (const { text, drafts } of await untangleDump(typed, calibration, ai, leaving)) {
-			const result = dispatch({ type: 'dump', text, drafts })
-			if (!result.ok) throw new Error(result.message)
-			for (const event of result.events) {
-				if (event.type !== 'dumped') continue
-				const things = event.goals.filter((g) => !g.parentId)
-				added.push(...things.map((g) => goalLine(g, new Date())))
-			}
-		}
-		return added.length === 1
-			? `Added: ${added[0]}`
-			: `Untangled into ${added.length} separate things.`
+	const onDump = async (typed: string, askAi: boolean, leaving: AbortSignal) => {
+		const dumps = await untangleDump(typed, calibration, ai && askAi, leaving)
+		const result = dispatch({ type: 'dump', dumps })
+		if (!result.ok) throw new Error(result.message)
+		const [only, ...more] = result.events
+			.flatMap((event) => (event.type === 'dumped' ? event.goals : []))
+			.filter((goal) => !goal.parentId)
+		return only && !more.length
+			? `Added: ${goalLine(only, new Date())}`
+			: `Untangled into ${more.length + 1} separate things.`
 	}
 
 	// Only before the first list shows. If another tab swaps the list later, whatever is half typed

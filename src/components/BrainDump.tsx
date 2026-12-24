@@ -3,8 +3,11 @@ import { keepWords } from '@/lib/needsLogin'
 import { type HeldWords, holdWords } from '@/lib/typedWords'
 
 interface Props {
-	/** Adds the words as goals and says what was added. `leaving` fires if the page is closing. */
-	onDump: (text: string, leaving: AbortSignal) => Promise<string>
+	/**
+	 * Adds all the words as goals and says what was added, or adds none and fails. `leaving` fires
+	 * if the page is closing.
+	 */
+	onDump: (text: string, askAi: boolean, leaving: AbortSignal) => Promise<string>
 	ai: boolean
 	/** Shown big while the list is empty. */
 	first: boolean
@@ -17,7 +20,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 	const [text, setText] = useState('')
 	const [adding, setAdding] = useState(0)
 	const [note, setNote] = useState('')
-	const [putBack, setPutBack] = useState(0)
+	const [failed, setFailed] = useState(false)
 	const box = useRef<HTMLTextAreaElement>(null)
 	const held = useRef<HeldWords | null>(null)
 	const latest = useRef(text)
@@ -47,7 +50,6 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 
 	// Only into an empty box, so nothing typed since is lost.
 	const empty = !text
-	// biome-ignore lint/correctness/useExhaustiveDependencies: words put back need taking up again
 	useEffect(() => {
 		if (!loggedIn || !empty) return
 		let gone = false
@@ -59,10 +61,9 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 		return () => {
 			gone = true
 		}
-	}, [loggedIn, empty, putBack])
+	}, [loggedIn, empty])
 
-	const submit = async (e?: FormEvent) => {
-		e?.preventDefault()
+	const add = async (askAi: boolean) => {
 		const words = text.trim()
 		if (!words) return
 		// Kept apart from the box, which is free for the next thing straight away.
@@ -73,15 +74,22 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 		onTheirWay.current.add(leaving)
 		setText('')
 		setNote('')
+		setFailed(false)
 		setAdding((n) => n + 1)
 		box.current?.focus()
 		try {
-			setNote(await onDump(words, leaving.signal))
+			setNote(await onDump(words, askAi, leaving.signal))
 			mine.done()
 		} catch (error) {
 			console.error(error)
-			mine.letGo()
-			setPutBack((n) => n + 1)
+			// Gone to another page: the next box takes them over.
+			if (!box.current) return mine.letGo()
+			const withWords = (typed: string) => (typed ? `${words}\n${typed}` : words)
+			mine.done()
+			latest.current = withWords(latest.current)
+			held.current?.keep(latest.current)
+			setText(withWords)
+			setFailed(true)
 		} finally {
 			stopKeeping()
 			onTheirWay.current.delete(leaving)
@@ -94,13 +102,18 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 		e.preventDefault()
 		// This Enter only picks a word, in languages typed that way. Safari needs the second check.
 		if (e.nativeEvent.isComposing || e.keyCode === 229) return
-		void submit()
+		// Each AI call costs money. A dump typed a line at a time would make one per line, so one line
+		// and Enter is left to the rules. The button, or several lines at once, asks the AI once.
+		void add(text.trim().includes('\n'))
 	}
 
 	return (
 		<>
 			<form
-				onSubmit={submit}
+				onSubmit={(e: FormEvent) => {
+					e.preventDefault()
+					void add(true)
+				}}
 				data-quick-add
 				className={`panel sticky top-2 z-10 ${first ? 'p-5 sm:p-6' : 'p-3'}`}
 			>
@@ -118,6 +131,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 						onChange={(e) => {
 							setText(e.target.value)
 							setNote('')
+							if (!e.target.value) setFailed(false)
 						}}
 						onKeyDown={onKeyDown}
 						enterKeyHint="done"
@@ -130,8 +144,15 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 						Add
 					</button>
 				</div>
-				<p role="status" className={note || adding ? 'mt-2 px-1 text-sm text-muted' : 'sr-only'}>
-					{adding ? 'Untangling…' : note}
+				<p
+					role="status"
+					className={failed || note || adding ? 'mt-2 px-1 text-sm text-muted' : 'sr-only'}
+				>
+					{failed
+						? 'That couldn’t be added. Your words are back in the box, so you can try again.'
+						: adding
+							? 'Untangling…'
+							: note}
 				</p>
 			</form>
 			<p id={`${id}-ai`} className="-mt-3 px-1 text-sm text-muted">

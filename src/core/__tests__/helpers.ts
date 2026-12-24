@@ -32,7 +32,7 @@ export function session(start = NOW) {
 			return result.events
 		},
 		dump(text: string) {
-			return this.run({ type: 'dump', text, drafts: untangle(text, { now }) })
+			return this.run({ type: 'dump', dumps: [{ text, drafts: untangle(text, { now }) }] })
 		},
 		goal(title: string) {
 			const goal = Object.values(state().goals).find((g) => g.title === title)

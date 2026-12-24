@@ -119,3 +119,158 @@ test('a very long paste is all kept, and saves', async ({ page }) => {
 	for (const word of ['number 0', 'number 69', 'Word0 ', 'word150 ', 'word299'])
 		expect(list).toContain(word)
 })
+
+/** Makes the browser fail while making goals: the `after`th new id from now, and every later one. */
+const breakAdding = (page: Page, after: number) =>
+	page.evaluate((after) => {
+		const working = crypto.randomUUID.bind(crypto)
+		let made = 0
+		crypto.randomUUID = () => {
+			made += 1
+			if (made > after) throw new Error('Made to fail')
+			return working()
+		}
+		Object.assign(window, {
+			mend: () => {
+				crypto.randomUUID = working
+			},
+		})
+	}, after)
+const mend = (page: Page) => page.evaluate(() => (window as unknown as { mend(): void }).mend())
+const keptWords = (page: Page) =>
+	page.evaluate(() =>
+		Object.keys(localStorage)
+			.filter((key) => key.startsWith('nudge_typed_v1:'))
+			.map((key) => JSON.parse(localStorage.getItem(key) ?? '').text),
+	)
+const sorry = (page: Page) => page.getByText(/^That couldn’t be added/)
+
+test('after a failed add the words are back in the box, with a message, and go in once', async ({
+	context,
+}) => {
+	const page = await open(context)
+	expect(await page.evaluate(() => 'locks' in navigator)).toBe(true)
+	// The first id is for keeping the words. The next is for the goal.
+	await breakAdding(page, 1)
+	await box(page).fill('ring the vet')
+	await box(page).press('Enter')
+	await expect(sorry(page)).toBeVisible()
+	await expect(box(page)).toHaveValue('ring the vet')
+	await expect(goal(page, 'Ring the vet')).toHaveCount(0)
+	expect(await keptWords(page)).toEqual(['ring the vet'])
+
+	await page.reload()
+	await expect(box(page)).toHaveValue('ring the vet')
+	await box(page).press('Enter')
+	await expect(goal(page, 'Ring the vet')).toHaveCount(1)
+	await expect(sorry(page)).toHaveCount(0)
+	await expect(saved(page)).toBeVisible()
+	await page.reload()
+	await expect(goal(page, 'Ring the vet')).toHaveCount(1)
+	await expect(saved(page)).toBeVisible()
+	await expect(box(page)).toHaveValue('')
+	expect(await keptWords(page)).toEqual([])
+})
+
+test('a long dump that fails part way adds nothing, so trying again adds it once', async ({
+	context,
+}) => {
+	const page = await open(context)
+	const text = Array.from({ length: 20 }, (_, i) => `post letter number ${i}`).join('\n')
+	// Saved as 15 goals and then 5, so this fails in the second part.
+	await breakAdding(page, 18)
+	await box(page).fill(text)
+	await box(page).press('Enter')
+	await expect(sorry(page)).toBeVisible()
+	await expect(box(page)).toHaveValue(text)
+	await expect(goal(page, 'Post letter number 0')).toHaveCount(0)
+	await mend(page)
+	await box(page).press('Enter')
+	await expect(page.getByRole('heading', { name: 'Everything (20)' })).toBeVisible()
+	await expect(saved(page)).toBeVisible()
+	await page.reload()
+	await expect(page.getByRole('heading', { name: 'Everything (20)' })).toBeVisible()
+	await expect(box(page)).toHaveValue('')
+})
+
+/** Tells the page the AI is on. Its server has none, so each call is counted, then fails. */
+async function pretendAi(context: BrowserContext) {
+	const asked: string[] = []
+	await context.route(/_serverFn/, async (route) => {
+		const request = route.request()
+		if (request.method() === 'GET') {
+			const response = await route.fetch()
+			const body = await response.text()
+			// How the server writes false and true.
+			const on = body.replace('{"t":2,"s":3}', '{"t":2,"s":2}')
+			expect(on).not.toBe(body)
+			return route.fulfill({ response, body: on })
+		}
+		const body = request.postData() ?? ''
+		if (body.includes('"events"')) return route.continue()
+		asked.push(body)
+		return route.abort()
+	})
+	return asked
+}
+
+test('a dump typed a line at a time makes no AI calls, and the button makes one', async ({
+	context,
+}) => {
+	const asked = await pretendAi(context)
+	const page = await open(context)
+	await expect(page.getByText(/sent to Google/)).toBeVisible()
+	const lines = ['ring the vet', 'post the letter', 'pay the gas bill', 'email Sam', 'buy milk']
+	await box(page).click()
+	for (const line of lines) {
+		await page.keyboard.type(line)
+		await page.keyboard.press('Enter')
+	}
+	await expect(page.getByRole('heading', { name: 'Everything (5)' })).toBeVisible()
+	expect(asked).toHaveLength(0)
+
+	await box(page).fill('water the plants\nwash the car')
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
+	await expect(page.getByRole('heading', { name: 'Everything (7)' })).toBeVisible()
+	expect(asked).toHaveLength(1)
+	expect(asked[0]).toContain('wash the car')
+})
+
+test('with the AI on, adding works without AbortSignal.any, as in older Safari', async ({
+	context,
+}) => {
+	await context.addInitScript(() => {
+		Object.assign(AbortSignal, { any: undefined })
+	})
+	const asked = await pretendAi(context)
+	const page = await open(context)
+	await box(page).fill('ring the vet')
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
+	await expect(goal(page, 'Ring the vet')).toHaveCount(1)
+	expect(asked).toHaveLength(1)
+})
+
+test('going back up the list, a long dump in the box never covers what the keyboard is on', async ({
+	page,
+}) => {
+	await page.goto('/')
+	await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
+	await box(page).press('Enter')
+	await expect(page.getByRole('heading', { name: 'Everything (12)' })).toBeVisible()
+	await box(page).fill(Array.from({ length: 12 }, (_, i) => `half typed ${i}`).join('\n'))
+	await page.getByRole('button', { name: /^Post letter 11 · / }).focus()
+	const covered: string[] = []
+	for (let i = 0; i < 40; i++) {
+		await page.keyboard.press('Shift+Tab')
+		const stop = await page.evaluate(() => {
+			const now = document.activeElement
+			const form = document.querySelector('[data-quick-add]')
+			if (!now || !form || form.contains(now)) return null
+			const hidden = now.getBoundingClientRect().bottom <= form.getBoundingClientRect().bottom
+			return { name: now.textContent ?? '', hidden: hidden && !now.closest('header, nav') }
+		})
+		if (!stop) break
+		if (stop.hidden) covered.push(stop.name)
+	}
+	expect(covered).toEqual([])
+})

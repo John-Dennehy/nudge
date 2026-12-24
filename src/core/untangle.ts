@@ -21,6 +21,12 @@ export interface Draft {
 	starters: { title: string; minutes: number }[]
 }
 
+/** Drafts that fit in one saved change, and the words they came from. */
+export interface Dump {
+	text: string
+	drafts: Draft[]
+}
+
 /** Verbs that usually start an action. Used to split "call mum and book the dentist". */
 const VERBS = [
 	'apply',

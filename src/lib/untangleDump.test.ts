@@ -4,9 +4,9 @@ import { calibrate } from '@/core/calibration'
 import { decide } from '@/core/decide'
 import { eventSchema } from '@/core/events'
 import { emptyState } from '@/core/journal'
-import type { Suggestion } from '@/core/untangle'
+import type { Dump, Suggestion } from '@/core/untangle'
 import { suggestGoals } from '@/server/journal'
-import { type Dump, untangleDump } from './untangleDump'
+import { untangleDump } from './untangleDump'
 
 vi.mock('@/server/journal', () => ({ suggestGoals: vi.fn() }))
 
@@ -43,6 +43,13 @@ it('falls back to the rules when the AI has no answer or cannot be reached', asy
 	expect(titles(await run('ring bank'))).toEqual(['Ring bank'])
 	vi.mocked(suggestGoals).mockRejectedValue(new Error('offline'))
 	expect(titles(await run('ring bank'))).toEqual(['Ring bank'])
+})
+
+it('works in browsers without AbortSignal.any, such as Safari before 17.4', async () => {
+	vi.stubGlobal('AbortSignal', { timeout: AbortSignal.timeout })
+	answer([suggestion('Ring the bank')])
+	expect(titles(await run('ring bank'))).toEqual(['Ring the bank'])
+	vi.unstubAllGlobals()
 })
 
 it('waits two seconds at most for one thing, and longer for a dump', async () => {
@@ -83,12 +90,10 @@ it('only makes changes the server can take, with every word in them', async () =
 		const slow = { ...calibration, minutesFactor: 1.5 }
 		const dumps = await untangleDump(text, slow, true, staying)
 		expect(dumps.length).toBeGreaterThan(0)
-		for (const dump of dumps) {
-			const result = decide(emptyState(), { type: 'dump', ...dump }, context())
-			if (!result.ok) throw new Error(result.message)
-			for (const event of result.events) expect(eventSchema.safeParse(event).error).toBeUndefined()
-			expect(JSON.stringify(result.events)).not.toContain('\\u0000')
-		}
+		const result = decide(emptyState(), { type: 'dump', dumps }, context())
+		if (!result.ok) throw new Error(result.message)
+		for (const event of result.events) expect(eventSchema.safeParse(event).error).toBeUndefined()
+		expect(JSON.stringify(result.events)).not.toContain('\\u0000')
 	}
 	const all = titles(await run(words.join(' '), false))
 		.join(' ')

@@ -1,5 +1,12 @@
 import type { Calibration } from '@/core/calibration'
-import { cutText, type Draft, draftFromSuggestion, splitIdeas, untangle } from '@/core/untangle'
+import {
+	cutText,
+	type Draft,
+	type Dump,
+	draftFromSuggestion,
+	splitIdeas,
+	untangle,
+} from '@/core/untangle'
 import { suggestGoals } from '@/server/journal'
 
 /** The most text one saved change, or one question to the AI, can hold. */
@@ -10,11 +17,6 @@ const MAX_DRAFTS = 15
 const QUICK_WAIT_MS = 2000
 /** The server gives up on the AI after 8 seconds. This covers the way there and back. */
 const DUMP_WAIT_MS = 10_000
-
-export interface Dump {
-	text: string
-	drafts: Draft[]
-}
 
 /** Clearly one short thing, rather than a dump the AI might split better than the rules do. */
 function isOneThing(text: string): boolean {
@@ -27,12 +29,15 @@ async function askAi(
 	leaving: AbortSignal,
 	toDraft: (s: Parameters<typeof draftFromSuggestion>[0]) => Draft,
 ): Promise<Draft[] | null> {
-	const wait = AbortSignal.timeout(isOneThing(text) ? QUICK_WAIT_MS : DUMP_WAIT_MS)
-	const signal = AbortSignal.any([leaving, wait])
 	try {
+		// Not AbortSignal.any, which Safari only has from 17.4.
+		const giveUp = new AbortController()
+		const { signal } = giveUp
 		const givenUp = new Promise<null>((resolve) => {
 			signal.addEventListener('abort', () => resolve(null))
 		})
+		leaving.addEventListener('abort', () => giveUp.abort())
+		setTimeout(() => giveUp.abort(), isOneThing(text) ? QUICK_WAIT_MS : DUMP_WAIT_MS)
 		const answer = await Promise.race([suggestGoals({ data: { text }, signal }), givenUp])
 		return answer?.suggestions?.length ? answer.suggestions.map(toDraft) : null
 	} catch {

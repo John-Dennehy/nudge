@@ -92,8 +92,7 @@ const add = (tab: Tab, text: string) =>
 		async () =>
 			void tab.current.dispatch({
 				type: 'dump',
-				text,
-				drafts: untangle(text, { now: new Date() }),
+				dumps: [{ text, drafts: untangle(text, { now: new Date() }) }],
 			}),
 	)
 
