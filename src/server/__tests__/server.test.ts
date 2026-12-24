@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import type { NudgeEvent } from '@/core/types'
-import { acceptBatch } from '../accept'
+import { acceptBatch, storable } from '../accept'
 import { makePairCode, normalisePairCode } from '../pairCode'
 import { memoryStore } from '../store'
 
@@ -29,6 +29,17 @@ describe('acceptBatch', () => {
 		const s = session()
 		s.dump('call mum today')
 		expect(acceptBatch(s.events, s.events, NOW)).toMatchObject({ ok: false })
+	})
+})
+
+describe('storable', () => {
+	it('takes out what the database cannot hold, and nothing that only looks like it', () => {
+		const s = session()
+		s.dump('call mum')
+		const [event] = s.events
+		const odd = { ...event, text: 'a\0b \ud83d c \ud83d\ude00 \\u0000 "' } as NudgeEvent
+		expect(storable([odd])).toEqual([{ ...event, text: 'ab  c \ud83d\ude00 \\u0000 "' }])
+		expect(storable(s.events)).toBe(s.events)
 	})
 })
 

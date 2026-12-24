@@ -1,4 +1,3 @@
-import { fitEvent } from '@/core/fit'
 import type { NudgeEvent } from '@/core/types'
 
 /**
@@ -113,8 +112,7 @@ function readUnsaved(): Unsaved[] {
 export function readCopy(): Copy {
 	const { seq, confirmed } = readSaved()
 	const pending = [...newIn(read(OLD_KEY)), ...readUnsaved().map((entry) => entry.event)]
-	// Any too big for the server were left waiting by a version that didn't check.
-	return { seq, confirmed, pending: pending.flatMap(fitEvent) }
+	return { seq, confirmed, pending }
 }
 
 /**
@@ -142,12 +140,8 @@ export function keepUnsaved(pending: NudgeEvent[]) {
 	let n = held.at(-1)?.n ?? 0
 	for (const event of pending) {
 		if (ids.has(event.id)) continue
-		// The rest of a change that was too big goes right after it: later ones may need it first.
-		const whole = held.find((entry) => event.id.startsWith(`${entry.event.id}:`))
-		const part = whole && Number(event.id.slice(whole.event.id.length + 1))
-		if (!part) n += 1
-		const place = part ? whole.n + part / 1000 : n
-		write(UNSAVED_PREFIX + event.id, { n: place, event } satisfies Unsaved)
+		n += 1
+		write(UNSAVED_PREFIX + event.id, { n, event } satisfies Unsaved)
 	}
 }
 

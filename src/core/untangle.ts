@@ -131,36 +131,14 @@ const JOINER_BEFORE_VERB = new RegExp(
 	'i',
 )
 
-/** New lines, semicolons and sentences, but not the full stop in "Dr. Smith". */
-const BETWEEN_IDEAS = /\r?\n|;|(?<=[.!?])(?<!\b(?:[Dd]r|[Mm]rs?|[Mm]s|[Ss]t|[Pp]rof)\.)\s+(?=[A-Z])/
-
-/** A goal's title can be 200 characters. This leaves room to use it inside a suggestion. */
-const MAX_IDEA = 160
-
-/** Cuts text into pieces that fit, at a new line or a space where it can. No words are dropped. */
-export function cutText(text: string, max: number): string[] {
-	const pieces: string[] = []
-	let rest = text.trim()
-	while (rest.length > max) {
-		const start = rest.slice(0, max + 1)
-		const gap = Math.max(start.lastIndexOf('\n'), 0) || start.search(/\s\S*$/)
-		// With no gap, cut the word itself, but never through the middle of an emoji.
-		const at = gap > 0 ? gap : /[\uD800-\uDBFF]/.test(rest.charAt(max - 1)) ? max - 1 : max
-		pieces.push(rest.slice(0, at).trim())
-		rest = rest.slice(at).trim()
-	}
-	return rest ? [...pieces, rest] : pieces
-}
-
-/** Breaks a brain dump into separate ideas. Anything with a letter, number or emoji is kept. */
+/** Breaks a brain dump into separate ideas. */
 export function splitIdeas(text: string): string[] {
 	return text
-		.split(BETWEEN_IDEAS)
-		.map((line) => line.replace(/^\s*(?:[-*•·–]\s*|\d+[.)]\s+)/, '').trim())
+		.split(/\r?\n|;|(?<=[.!?])\s+(?=[A-Z])/)
+		.map((line) => line.replace(/^\s*(?:[-*•·–]|\d+[.)])\s*/, '').trim())
 		.flatMap((line) => line.split(JOINER_BEFORE_VERB))
 		.map(cleanIdea)
-		.filter((idea) => /[^\s\p{P}]/u.test(idea))
-		.flatMap((idea) => cutText(idea, MAX_IDEA))
+		.filter((idea) => idea.length >= 2)
 }
 
 /** Strips "I need to", trailing punctuation and so on, and capitalises the first letter. */
@@ -190,9 +168,6 @@ export function sizeUp(title: string, comfortMinutes = 20): { minutes: number; b
 	return { minutes, big: minutes > comfortMinutes }
 }
 
-/** Within what a goal can hold. The server refuses anything else, for good. */
-const fitMinutes = (minutes: number) => Math.min(600, Math.max(2, Math.round(minutes)))
-
 export interface UntangleOptions {
 	now: Date
 	/** Multiplies size guesses, learned from how long things really took. */
@@ -204,14 +179,12 @@ export interface UntangleOptions {
 /** The offline engine: brain dump in, drafts out. */
 export function untangle(text: string, options: UntangleOptions): Draft[] {
 	const { now, minutesFactor = 1, comfortMinutes = 20 } = options
-	const ideas = splitIdeas(text)
-	// Whatever was typed becomes something, even if it's only "?".
-	return (ideas.length ? ideas : cutText(text, MAX_IDEA)).map((idea) => {
+	return splitIdeas(text).map((idea) => {
 		const due = findDue(idea, now)
 		const title = due ? cleanIdea(idea.replace(due.phrase, ' ')) || idea : idea
 		const kind = kindOf(title)
 		const size = sizeUp(title, comfortMinutes)
-		const minutes = fitMinutes(size.minutes * minutesFactor)
+		const minutes = Math.max(2, Math.round(size.minutes * minutesFactor))
 		const template = templateFor(kind)
 		const verb = firstVerb(title)
 		return {
@@ -250,7 +223,7 @@ export function draftFromSuggestion(s: Suggestion, options: UntangleOptions): Dr
 		title: s.title,
 		kind,
 		big,
-		minutes: fitMinutes(s.minutes * (options.minutesFactor ?? 1)),
+		minutes: Math.max(2, Math.round(s.minutes * (options.minutesFactor ?? 1))),
 		specific: big ? null : s.specific,
 		measurable: big ? null : s.measurable,
 		relevant: s.relevant,

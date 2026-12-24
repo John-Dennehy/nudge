@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import { listGoals, replay } from '@/core/journal'
+import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { appendEvents, loadJournal } from '@/server/journal'
@@ -156,39 +157,25 @@ it('saves everything around a change the server refuses, which stays on the list
 	expect(replay(server.list).agreedId).toBe(goalId)
 })
 
-for (const saves of [1, 2]) {
-	it(`saves a dump that was too big in order and once, even if closed after ${saves} of its parts`, async () => {
-		const typed = Array.from({ length: 40 }, (_, i) => `sort the garage shelf ${i}`).join('\n')
-		const s = session(new Date())
-		s.dump(typed)
-		s.run({ type: 'remove', goalId: s.goal('Sort the garage shelf 39').id })
-		const list: NudgeEvent[] = JSON.parse(
-			JSON.stringify(s.events).replace(/"e(\d+)"/g, '"garage-$1"'),
-		)
-		// As main left it: each change under a key of its own, the first too big to save.
-		for (const [i, event] of list.entries())
-			localStorage.setItem(`nudge_unsaved_v1:${event.id}`, JSON.stringify({ n: i + 1, event }))
+it('saves a lot of waiting changes in several goes, none bigger than the server takes', async () => {
+	const server = fakeServer()
+	server.down = true
+	const first = await openTab()
+	// As many goals as the box can make from ordinary letters, three times.
+	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
+	const shown = titles(first.tab)
+	expect(shown).toHaveLength(3 * 2666)
+	first.close()
 
-		const server = fakeServer()
-		const save = vi.mocked(appendEvents).getMockImplementation()
-		// One change at a time, so that it can be closed between two parts.
-		vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
-			call.data.events.length > 1
-				? { ok: false, conflict: false, reason: 'One at a time' }
-				: save?.(call as never)) as unknown as typeof appendEvents)
-		server.saves = saves
-		const first = await openTab()
-		await waitFor(() => expect(first.tab.current.status).toBe('offline'))
-		first.close()
-		server.saves = Number.POSITIVE_INFINITY
-		const { tab } = await openTab()
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
-
-		const goals = (events: NudgeEvent[]) =>
-			listGoals(replay(events)).map(({ id, title, status }) => ({ id, title, status }))
-		expect(goals(server.list)).toEqual(goals(list))
-	})
-}
+	server.down = false
+	vi.mocked(appendEvents).mockClear()
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(onServer(server.list)).toEqual(shown)
+	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
+	expect(sizes.length).toBeGreaterThan(1)
+	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
+})
 
 it('keeps unsaved goals on screen if storage is blocked part-way, even after an earlier delete', async () => {
 	localStorage.setItem('nudge_cleared_v1', 'an earlier delete')
