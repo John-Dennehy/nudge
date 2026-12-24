@@ -14,6 +14,9 @@ export const Route = createFileRoute('/progress')({
 	component: ProgressPage,
 })
 
+/** For when the server can't be reached, or a web page answered in its place. */
+const FAILED = 'That didn’t work. Try again.'
+
 function ProgressPage() {
 	const { state, events, calibration } = useJournal()
 	const now = useMemo(() => new Date(), [])
@@ -27,7 +30,7 @@ function ProgressPage() {
 	const lines = progressLines(progress.allTime)
 
 	return (
-		<div className="space-y-10 pt-4">
+		<div className="@container space-y-10 pt-4">
 			<section className="space-y-3">
 				<h1 className="text-4xl font-bold">Progress</h1>
 				<p className="text-lg text-muted">
@@ -128,6 +131,13 @@ function Devices() {
 	const [message, setMessage] = useState<string | null>(null)
 	const [confirming, setConfirming] = useState(false)
 	const inputId = useId()
+	const [failed, setFailed] = useState<'code' | 'delete' | null>(null)
+
+	const getCode = async () => {
+		const answer = await createPairCode()
+		if (typeof answer?.code !== 'string') throw answer
+		setCode(answer)
+	}
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
@@ -147,7 +157,10 @@ function Devices() {
 	}
 
 	return (
-		<section aria-labelledby="devices" className="panel space-y-6 p-6">
+		<section
+			aria-labelledby="devices"
+			className="panel space-y-6 p-6 @max-[18rem]:-mx-2 @max-[18rem]:p-3 @max-[18rem]:wrap-anywhere @max-[18rem]:[&_button]:px-3"
+		>
 			<div>
 				<h2 id="devices" className="text-2xl font-bold">
 					Your space
@@ -169,14 +182,28 @@ function Devices() {
 					<button
 						type="button"
 						className="btn-quiet"
-						onClick={async () => setCode(await createPairCode())}
+						onClick={() => {
+							setFailed(null)
+							getCode().catch(() => setFailed('code'))
+						}}
 					>
 						Get a linking code
 					</button>
 				)}
+				{failed === 'code' && (
+					<p role="alert" className="text-sm text-apricot">
+						{FAILED}
+					</p>
+				)}
 			</div>
 
-			<form onSubmit={join} className="space-y-2">
+			<form
+				onSubmit={(e) => {
+					setMessage(null)
+					join(e).catch(() => setMessage(FAILED))
+				}}
+				className="space-y-2"
+			>
 				<label htmlFor={inputId} className="block text-lg font-bold">
 					Have a code from another device?
 				</label>
@@ -209,10 +236,24 @@ function Devices() {
 				{confirming ? (
 					<div className="flex flex-wrap items-center gap-3">
 						<p>This can’t be undone. All goals, reflections and progress will go.</p>
-						<button type="button" className="btn bg-apricot text-surface" onClick={remove}>
+						<button
+							type="button"
+							className="btn bg-apricot text-surface"
+							onClick={() => {
+								setFailed(null)
+								remove().catch(() => setFailed('delete'))
+							}}
+						>
 							Yes, delete it all
 						</button>
-						<button type="button" className="btn-ghost" onClick={() => setConfirming(false)}>
+						<button
+							type="button"
+							className="btn-ghost"
+							onClick={() => {
+								setFailed(null)
+								setConfirming(false)
+							}}
+						>
 							Keep it
 						</button>
 					</div>
@@ -220,6 +261,11 @@ function Devices() {
 					<button type="button" className="btn-quiet" onClick={() => setConfirming(true)}>
 						Delete everything
 					</button>
+				)}
+				{failed === 'delete' && (
+					<p role="alert" className="text-sm text-apricot">
+						{FAILED}
+					</p>
 				)}
 			</div>
 		</section>

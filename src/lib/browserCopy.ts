@@ -227,6 +227,9 @@ export async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
  * for saves under way in other tabs, so none can land afterwards. Unsaved events go too if they
  * were here when this was called, unless `takeUnsaved` takes them along: then only those a tab
  * has recorded as saved stay behind. Later ones always stay in this browser.
+ *
+ * Something else can answer in the server's place, such as a Wi-Fi sign-in page, and a page's own
+ * `ok` is true. That fails instead, and is thrown as it came, so a refusal still looks like one.
  */
 export function leaveSpace<T extends { ok: boolean }>(
 	leave: () => Promise<T>,
@@ -237,6 +240,7 @@ export function leaveSpace<T extends { ok: boolean }>(
 	const going = new Set((takeUnsaved ? recorded : eventsIn(before)).map((event) => event.id))
 	return oneTabAtATime(async () => {
 		const result = await leave()
+		if (result instanceof Response || typeof result?.ok !== 'boolean') throw result
 		if (result.ok) clearCopy(going, takeUnsaved ? 'left' : 'deleted')
 		return result
 	})
