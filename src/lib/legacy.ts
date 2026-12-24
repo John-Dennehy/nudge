@@ -20,7 +20,7 @@ export function legacyDrafts(now: Date): Draft[] | null {
 			.filter((t) => typeof t.title === 'string' && OPEN_STATES.has(String(t.state)) && !t.parentId)
 			.map((t) => String(t.title))
 			.slice(0, 200)
-		return titles.flatMap((title) => untangle(title, { now }).slice(0, 1))
+		return titles.flatMap((title) => untangle(title, { now }))
 	} catch {
 		return null
 	}

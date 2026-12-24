@@ -115,26 +115,80 @@ it('keeps unsaved goals stored by the version before this one', async () => {
 	expect(titles(again.tab)).toEqual(['Call mum', 'Water the plants'])
 })
 
-it('does not bring back a change the server refused, from this tab or another', async () => {
-	vi.mocked(loadJournal).mockResolvedValue(saved([]))
-	vi.mocked(appendEvents).mockRejectedValue(new Error('offline'))
-	const one = await openTab()
-	await add(one.tab, 'call mum')
-	const two = await openTab()
-	expect(titles(two.tab)).toEqual(['Call mum'])
-
-	vi.mocked(appendEvents).mockResolvedValue({ ok: false, conflict: false, reason: 'No' })
+it('saves everything around a change the server refuses, which stays on the list in every tab', async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {})
-	await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
+	const server = fakeServer()
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	let refusing = true
+	vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
+		refusing && JSON.stringify(call.data.events).includes('Call mum')
+			? { ok: false, conflict: false, reason: 'No' }
+			: save?.(call as never)) as unknown as typeof appendEvents)
+	server.down = true
+	const one = await openTab()
+	for (const text of ['buy milk', 'call mum', 'water the plants']) await add(one.tab, text)
+	const goalId = listGoals(one.tab.current.state)[1]?.id ?? ''
+	await act(async () => void one.tab.current.dispatch({ type: 'agree', goalId }))
+	const two = await openTab()
+
+	server.down = false
+	await tellTabs()
 	for (const { tab } of [one, two]) {
 		await waitFor(() => expect(tab.current.status).toBe('problem'))
-		expect(titles(tab)).toEqual([])
+		expect(titles(tab).sort()).toEqual(['Buy milk', 'Call mum', 'Water the plants'])
+		expect(tab.current.state.agreedId).toBe(goalId)
 	}
-	expect(Object.keys(localStorage).filter((k) => k.startsWith('nudge_unsaved'))).toEqual([])
-	vi.mocked(appendEvents).mockRejectedValue(new Error('offline'))
-	await add(one.tab, 'water the plants')
-	expect(titles(one.tab)).toEqual(['Water the plants'])
+	expect(onServer(server.list)).toEqual(['Buy milk', 'Water the plants'])
+	await add(one.tab, 'post the letter')
+	await waitFor(() => expect(onServer(server.list)).toContain('Post the letter'))
+
+	one.close()
+	two.close()
+	refusing = false
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(onServer(server.list)).toEqual([
+		'Buy milk',
+		'Water the plants',
+		'Post the letter',
+		'Call mum',
+	])
+	expect(replay(server.list).agreedId).toBe(goalId)
 })
+
+for (const saves of [1, 2]) {
+	it(`saves a dump that was too big in order and once, even if closed after ${saves} of its parts`, async () => {
+		const typed = Array.from({ length: 40 }, (_, i) => `sort the garage shelf ${i}`).join('\n')
+		const s = session(new Date())
+		s.dump(typed)
+		s.run({ type: 'remove', goalId: s.goal('Sort the garage shelf 39').id })
+		const list: NudgeEvent[] = JSON.parse(
+			JSON.stringify(s.events).replace(/"e(\d+)"/g, '"garage-$1"'),
+		)
+		// As main left it: each change under a key of its own, the first too big to save.
+		for (const [i, event] of list.entries())
+			localStorage.setItem(`nudge_unsaved_v1:${event.id}`, JSON.stringify({ n: i + 1, event }))
+
+		const server = fakeServer()
+		const save = vi.mocked(appendEvents).getMockImplementation()
+		// One change at a time, so that it can be closed between two parts.
+		vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
+			call.data.events.length > 1
+				? { ok: false, conflict: false, reason: 'One at a time' }
+				: save?.(call as never)) as unknown as typeof appendEvents)
+		server.saves = saves
+		const first = await openTab()
+		await waitFor(() => expect(first.tab.current.status).toBe('offline'))
+		first.close()
+		server.saves = Number.POSITIVE_INFINITY
+		const { tab } = await openTab()
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+
+		const goals = (events: NudgeEvent[]) =>
+			listGoals(replay(events)).map(({ id, title, status }) => ({ id, title, status }))
+		expect(goals(server.list)).toEqual(goals(list))
+	})
+}
 
 it('keeps unsaved goals on screen if storage is blocked part-way, even after an earlier delete', async () => {
 	localStorage.setItem('nudge_cleared_v1', 'an earlier delete')
