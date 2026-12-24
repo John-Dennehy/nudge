@@ -60,6 +60,15 @@ function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[]
 	return fresh.length ? rebase(safeReplay(confirmed), fresh) : []
 }
 
+/**
+ * Something else can answer in the server's place, such as a Wi-Fi sign-in page. Fails the call
+ * then, as if there had been no connection. Thrown as it came, so a refusal still looks like one.
+ */
+function ours<T>(answer: T, isOurs: (answer: T) => boolean): T {
+	if (!isOurs(answer)) throw answer
+	return answer
+}
+
 const sameCopy = (a: Copy, b: Copy) =>
 	a.seq === b.seq &&
 	a.confirmed.length === b.confirmed.length &&
@@ -146,7 +155,9 @@ export function useJournal() {
 
 	/** Loads the whole journal and puts unsaved changes on top. */
 	const catchUp = useCallback(async () => {
-		const server = await loadJournal({ data: { afterSeq: 0 } })
+		const server = ours(await loadJournal({ data: { afterSeq: 0 } }), (a) =>
+			Array.isArray(a.events),
+		)
 		const known = sync()
 		if (known) {
 			// Every unsaved event, even ones that didn't fit on the copy here: they may fit on this one.
@@ -170,7 +181,10 @@ export function useJournal() {
 		if (!sync() || !ref.current.pending.length) return true
 		const { seq, confirmed, pending } = ref.current
 		const batch = pending.slice(0, 50)
-		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
+		const result = ours(await appendEvents({ data: { afterSeq: seq, events: batch } }), (a) =>
+			// A web page comes back as a Response, which has an `ok` of its own.
+			a.ok ? 'seq' in a : 'conflict' in a,
+		)
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
 			// another tab saved to the new one). Catch up, then replay what's left on top.
