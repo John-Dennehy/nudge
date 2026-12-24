@@ -336,6 +336,18 @@ test('a change the browser cannot keep holds its tab open, hidden, until it is s
 	await expectOneLine(newTab)
 	if (size) await page.setViewportSize(size)
 
+	// A Wi-Fi sign-in page answers every call. That's not Nudge saying they're logged in.
+	await page.route(/_serverFn/, (route) =>
+		route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to the Wi-Fi</h1>' }),
+	)
+	const answered = page.waitForResponse(/_serverFn/)
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+	await answered
+	await page.waitForTimeout(500)
+	await expect(page.getByRole('heading', { name: 'Not saved yet' })).toBeVisible()
+	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeHidden()
+	await page.unroute(/_serverFn/)
+
 	const opening = context.waitForEvent('page')
 	await newTab.click()
 	const other = await opening

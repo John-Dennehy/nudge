@@ -130,7 +130,8 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 				>
 					{first ? 'On your mind?' : 'Anything else on your mind?'}
 				</label>
-				<div className="flex items-end gap-2">
+				{/* Add drops underneath when both don't fit, as on a phone with large text. */}
+				<div className="flex flex-wrap items-end justify-end gap-2">
 					<textarea
 						ref={box}
 						id={id}
@@ -145,7 +146,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 						aria-describedby={`${id}-ai`}
 						rows={first ? 3 : Math.min(text.split('\n').length, 6)}
 						placeholder={first ? 'Call the dentist' : 'Anything else?'}
-						className={`field-sizing-content max-h-[40dvh] w-full min-w-0 flex-1 resize-none rounded-2xl border border-edge bg-paper px-4 py-2 text-lg ${first ? 'min-h-24' : 'min-h-11'}`}
+						className={`field-sizing-content max-h-[40dvh] min-w-0 flex-[1_1_9rem] resize-none rounded-2xl border border-edge bg-paper px-4 py-2 text-lg ${first ? 'min-h-24' : 'min-h-11'}`}
 					/>
 					<button type="submit" className="btn-primary" disabled={!text.trim()}>
 						Add

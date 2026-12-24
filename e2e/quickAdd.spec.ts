@@ -240,6 +240,56 @@ test('with nothing left to pick, saying so takes one line on a small phone', asy
 	await expectOneLine(page.getByText('Nothing ready. Add one above.'))
 })
 
+for (const width of [320, 390]) {
+	test(`with text at 200% on a ${width} wide phone, the box has room and Add is under it`, async ({
+		page,
+		context,
+	}) => {
+		await page.setViewportSize({ width, height: 740 })
+		const browser = await context.newCDPSession(page)
+		await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+		await page.goto('/')
+		await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
+		await box(page).press('Enter')
+		await expect(page.getByRole('heading', { name: 'Everything (12)' })).toBeVisible()
+		await box(page).fill('call the dentist tomorrow')
+		await box(page).press('Enter')
+		await expect(page.getByText(/^Added: Call the dentist/)).toBeVisible()
+
+		// Up the list by keyboard, with Add and what was added both under the box.
+		await page.getByRole('button', { name: /^Post letter 11 · / }).focus()
+		const covered: string[] = []
+		for (let i = 0; i < 20; i++) {
+			await page.keyboard.press('Shift+Tab')
+			const hidden = await page.evaluate(() => {
+				const now = document.activeElement
+				const form = document.querySelector('[data-quick-add]')
+				if (!now || !form || form.contains(now)) throw new Error('Not in the list')
+				const under = now.getBoundingClientRect().bottom <= form.getBoundingClientRect().bottom
+				return under ? now.textContent : null
+			})
+			if (hidden !== null) covered.push(hidden)
+		}
+		expect(covered).toEqual([])
+
+		await box(page).fill('ring the vet')
+		const room = await box(page).evaluate((field) => {
+			const style = getComputedStyle(field)
+			const sides = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight)
+			return { inside: field.clientWidth - sides, letter: Number.parseFloat(style.fontSize) }
+		})
+		expect(room.letter).toBe(36)
+		expect(room.inside).toBeGreaterThan(width - 200)
+		const field = await box(page).boundingBox()
+		const add = await page.getByRole('button', { name: 'Add', exact: true }).boundingBox()
+		const panel = await page.locator('[data-quick-add]').boundingBox()
+		if (!field || !add || !panel) throw new Error('Nothing to look at')
+		expect(add.y).toBeGreaterThanOrEqual(field.y + field.height)
+		expect(add.x + add.width).toBeLessThanOrEqual(panel.x + panel.width)
+		expect(panel.x + panel.width).toBeLessThanOrEqual(width)
+	})
+}
+
 /** Tells the page the AI is on. Its server has none, so each call is counted, then fails. */
 async function pretendAi(context: BrowserContext) {
 	const asked: string[] = []
