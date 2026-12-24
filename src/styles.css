@@ -57,6 +57,10 @@
 		@apply bg-paper font-sans text-ink antialiased;
 		min-height: 100dvh;
 	}
+	/* So the box that stays at the top never covers what the keyboard moves to. */
+	html:has([data-quick-add]) {
+		scroll-padding-top: 7rem;
+	}
 	h1,
 	h2,
 	h3 {

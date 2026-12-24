@@ -6,7 +6,7 @@ Nudge turns a messy brain dump into small SMART goals without ever showing a for
 
 ## How it works
 
-1. **Dump it.** Write anything, however messy. Nudge splits it into separate goals, strips the "I really need to", spots dates like "by Friday" and guesses sizes.
+1. **Dump it.** The box stays at the top of the screen. Type one thing and press Enter, or write anything, however messy. Nudge splits it into separate goals, strips the "I really need to", spots dates like "by Friday" and guesses sizes.
 2. **Answer one question at a time.** Each goal needs five parts before it can start: the first physical action, what done looks like, a size, a due date and why it matters. Nudge asks for whatever it couldn't guess, one card at a time. Big goals get small first steps instead, and Nudge asks for the next step when each one is done.
 3. **Pick one thing.** Say how much energy you have, and Nudge offers two to four options (due soon, a quick win, something weighing on you, a step towards something bigger), each with a reason.
 4. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.

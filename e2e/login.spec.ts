@@ -15,7 +15,7 @@ async function logIn(page: Page, password = TEST_PASSWORD) {
 async function dump(page: Page, text: string) {
 	await page.goto('/')
 	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
 const spaceOf = async (page: Page) =>
@@ -72,7 +72,7 @@ test('a change made as the login runs out is kept and saved', async ({ page, con
 
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 	await expect(page).toHaveURL(/\/login$/)
 	await logIn(page)
 	await expect(page).toHaveURL(/:\d+\/$/)
@@ -218,7 +218,7 @@ test('a tab open since before there was a password hides the goals once there is
 	try {
 		await page.goto(`http://localhost:${(site.address() as AddressInfo).port}/`)
 		await page.getByRole('textbox', { name: /on your mind/ }).fill('water the plants today')
-		await page.getByRole('button', { name: 'Untangle it' }).click()
+		await page.getByRole('button', { name: 'Add', exact: true }).click()
 		await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 		const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
 		const asked = page.waitForResponse(/_serverFn/)
@@ -243,7 +243,12 @@ test('words typed but not added come back after logging in, and not before', asy
 }) => {
 	const typed = 'ring the vet about\nthe cat'
 	const box = page.getByRole('textbox', { name: /on your mind/ })
-	const kept = () => page.evaluate(() => sessionStorage.getItem('nudge_typed_v1'))
+	const kept = () =>
+		page.evaluate(() =>
+			Object.keys(localStorage)
+				.filter((key) => key.startsWith('nudge_typed_v1:'))
+				.map((key) => JSON.parse(localStorage.getItem(key) ?? '').text),
+		)
 	await page.goto('/')
 	await logIn(page)
 	// With a goal in this browser's copy, the box shows before the server answers.
@@ -253,7 +258,7 @@ test('words typed but not added come back after logging in, and not before', asy
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
 	await expect(page).toHaveURL(/\/login$/)
-	expect(await kept()).toContain('ring the vet')
+	expect(await kept()).toEqual([typed])
 	await expect(page.getByLabel('Password')).toBeVisible()
 	expect(await page.content()).not.toContain('ring the vet')
 
@@ -269,7 +274,7 @@ test('words typed but not added come back after logging in, and not before', asy
 	await logIn(page)
 	await expect(box).toBeVisible()
 	await expect(box).toHaveValue('')
-	expect(await kept()).toContain('ring the vet')
+	expect(await kept()).toEqual([typed])
 	await context.clearCookies({ name: 'nudge_login' })
 	answer()
 	await expect(page).toHaveURL(/\/login$/)
@@ -277,7 +282,10 @@ test('words typed but not added come back after logging in, and not before', asy
 
 	await logIn(page)
 	await expect(box).toHaveValue(typed)
-	expect(await kept()).toBeNull()
+	expect(await kept()).toEqual([typed])
+	await box.press('Enter')
+	await expect(box).toHaveValue('')
+	expect(await kept()).toEqual([])
 })
 
 test('a change the browser cannot keep holds its tab open, hidden, until it is saved', async ({
@@ -294,7 +302,7 @@ test('a change the browser cannot keep holds its tab open, hidden, until it is s
 	})
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 	await expect(page.getByRole('alert')).toContainText('Log in again to save your last change')
 	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeHidden()
 	await expect(page.getByRole('navigation')).toBeHidden()

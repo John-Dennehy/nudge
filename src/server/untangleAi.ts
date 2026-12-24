@@ -86,8 +86,8 @@ export async function suggestWithAi(text: string): Promise<Suggestion[] | null> 
 		if (!raw) return null
 		const parsed = replySchema.safeParse(JSON.parse(raw))
 		if (!parsed.success) return null
-		const goals = parsed.data.goals.filter(plain)
-		return goals.length ? goals : null
+		// All or nothing: leaving out only the ones that fail would lose what the person wrote.
+		return parsed.data.goals.every(plain) ? parsed.data.goals : null
 	} catch {
 		return null
 	}

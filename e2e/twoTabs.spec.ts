@@ -17,7 +17,7 @@ async function openToday(context: BrowserContext): Promise<Page> {
 
 async function add(page: Page, text: string) {
 	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
 const goal = (page: Page, title: string) =>
@@ -79,7 +79,7 @@ test('both tabs adding goals at the same moment keeps them all', async ({ contex
 		await one.getByRole('textbox', { name: /on your mind/ }).fill(`post letter ${n}`)
 		await two.getByRole('textbox', { name: /on your mind/ }).fill(`wash shirt ${n}`)
 		await Promise.all(
-			[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+			[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 		)
 		titles.push(`Post letter ${n}`, `Wash shirt ${n}`)
 		await expect(goal(one, `Post letter ${n}`)).toBeVisible()
@@ -101,7 +101,7 @@ test('both tabs saving online at the same moment keeps them all, once each', asy
 	await one.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
 	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
 	await Promise.all(
-		[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+		[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 	)
 	for (const page of [one, two]) {
 		await expect(goal(page, 'Call the bank')).toHaveCount(1)

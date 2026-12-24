@@ -17,7 +17,7 @@ export function Nudges({ nudges, state, now, onPick }: Props) {
 			</h2>
 			{nudges.length === 0 && (
 				<p className="rounded-3xl bg-sage-soft p-5">
-					Nothing is ready to pick yet. Dump a thought below to get something ready.
+					Nothing is ready to pick yet. Dump a thought above to get something ready.
 				</p>
 			)}
 

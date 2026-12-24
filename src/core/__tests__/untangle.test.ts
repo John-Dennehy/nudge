@@ -13,6 +13,15 @@ describe('splitIdeas', () => {
 		expect(splitIdeas('buy salt and pepper')).toEqual(['Buy salt and pepper'])
 	})
 
+	it('keeps names, times and single characters whole', () => {
+		expect(splitIdeas('call Dr. Smith. Then email Mrs. Jones')).toEqual([
+			'Call Dr. Smith',
+			'Email Mrs. Jones',
+		])
+		expect(splitIdeas('10.30 call the dentist')).toEqual(['10.30 call the dentist'])
+		expect(splitIdeas('1. call mum\n2) milk\nX')).toEqual(['Call mum', 'Milk', 'X'])
+	})
+
 	it('drops filler words', () => {
 		expect(cleanIdea('ugh I really need to text Jo!!')).toBe('Text Jo')
 		expect(cleanIdea("don't forget to water the plants")).toBe('Water the plants')

@@ -8,6 +8,7 @@ import { Feedback } from '@/components/Feedback'
 import { Nudges } from '@/components/Nudges'
 import { QuietProgress } from '@/components/QuietProgress'
 import { SyncNote } from '@/components/SyncNote'
+import { goalLine } from '@/core/guess'
 import { listGoals } from '@/core/journal'
 import { curateNudges } from '@/core/nudges'
 import { quietProgress } from '@/core/progress'
@@ -31,7 +32,6 @@ function useNow(everyMs = 60_000) {
 function Goals() {
 	const { state, events, calibration, dispatch, status, ai, loggedIn } = useJournal()
 	const [later, setLater] = useState<string[]>([])
-	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
 	const now = useNow()
 
@@ -54,16 +54,20 @@ function Goals() {
 	)
 	const isEmpty = state.order.length === 0
 
-	const onDump = async (text: string) => {
-		const drafts = await untangleDump(text, calibration, ai)
-		const result = dispatch({ type: 'dump', text, drafts })
-		if (result.ok) {
-			setAnnouncement(
-				drafts.length === 1
-					? 'Got it: one thing.'
-					: `Untangled into ${drafts.length} separate things.`,
-			)
+	const onDump = async (typed: string, leaving: AbortSignal) => {
+		const added: string[] = []
+		for (const { text, drafts } of await untangleDump(typed, calibration, ai, leaving)) {
+			const result = dispatch({ type: 'dump', text, drafts })
+			if (!result.ok) throw new Error(result.message)
+			for (const event of result.events) {
+				if (event.type !== 'dumped') continue
+				const things = event.goals.filter((g) => !g.parentId)
+				added.push(...things.map((g) => goalLine(g, new Date())))
+			}
 		}
+		return added.length === 1
+			? `Added: ${added[0]}`
+			: `Untangled into ${added.length} separate things.`
 	}
 
 	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
@@ -77,9 +81,7 @@ function Goals() {
 	return (
 		<div className="space-y-6">
 			<SyncNote status={status} />
-			<p className="sr-only" role="status" aria-live="polite">
-				{announcement}
-			</p>
+			<BrainDump onDump={onDump} ai={ai} first={isEmpty} loggedIn={loggedIn} />
 
 			{unreflected[0] && (
 				<Feedback
@@ -126,8 +128,6 @@ function Goals() {
 					onPick={(goalId) => dispatch({ type: 'agree', goalId })}
 				/>
 			)}
-
-			<BrainDump onDump={onDump} ai={ai} first={isEmpty} loggedIn={loggedIn} />
 
 			<QuietProgress today={progress.today} />
 

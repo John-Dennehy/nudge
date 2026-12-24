@@ -4,7 +4,7 @@ import { type Browser, expect, type Page, test } from '@playwright/test'
 async function dump(page: Page, text: string) {
 	await page.goto('/')
 	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
 test('the full loop: dump, pick, finish and reflect', async ({ page }) => {

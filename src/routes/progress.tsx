@@ -9,6 +9,7 @@ import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
 import { firstVersionTasks } from '@/lib/legacy'
 import { orLogin } from '@/lib/needsLogin'
+import { forgetWords } from '@/lib/typedWords'
 import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
@@ -149,6 +150,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 
 	const remove = async () => {
 		await orLogin(leaveSpace(() => deleteEverything()))
+		await forgetWords()
 		window.location.assign('/')
 	}
 
