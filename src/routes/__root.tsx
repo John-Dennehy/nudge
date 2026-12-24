@@ -2,8 +2,7 @@ import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/r
 import type { ReactNode } from 'react'
 import appCss from '../styles.css?url'
 
-const description =
-	'A gentle second brain for ADHD and autistic minds. Dump what is on your mind, and Nudge turns it into small, doable next steps.'
+const description = 'Dump what is on your mind, and Nudge turns it into small, doable next steps.'
 
 export const Route = createRootRoute({
 	head: () => ({
@@ -61,7 +60,7 @@ function RootLayout() {
 					Nudge
 				</Link>
 				<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
-					<Link to="/today" className="btn-ghost [&.active]:text-sage">
+					<Link to="/" activeOptions={{ exact: true }} className="btn-ghost [&.active]:text-sage">
 						Today
 					</Link>
 					<Link to="/progress" className="btn-ghost [&.active]:text-sage">
@@ -91,7 +90,7 @@ function NotFound() {
 		<div className="py-24 text-center">
 			<h1 className="text-3xl">Nothing here</h1>
 			<p className="mt-3 text-muted">That page doesn't exist. No harm done.</p>
-			<Link to="/today" className="btn-primary mt-8">
+			<Link to="/" className="btn-primary mt-8">
 				Go to today
 			</Link>
 		</div>
