@@ -31,6 +31,7 @@ beforeEach(() => {
 		data: { afterSeq: number; events: NudgeEvent[] }
 	}) =>
 		answer(() => {
+			if (!Number.isInteger(call.data.afterSeq)) throw new Error('Expected a number')
 			if (call.data.afterSeq !== list.length) return { ok: false, conflict: true, seq: list.length }
 			list = [...list, ...call.data.events]
 			return { ok: true, seq: list.length }
@@ -57,6 +58,9 @@ it.each([
 	['data from something else', () => ({ error: 'Sign in first' })],
 	['data that only says ok', () => ({ ok: true })],
 	['nothing', () => null],
+	['a save with no position', () => ({ ok: true, seq: null })],
+	['a save with text for its position', () => ({ ok: true, seq: '9' })],
+	['a save that got no further', () => ({ ok: true, seq: 0 })],
 ])('waits before sending a save again if %s answers it, and loses nothing', async (_, other) => {
 	const { result: tab } = renderHook(() => useJournal())
 	await waitFor(() => expect(tab.current.status).toBe('saved'))
@@ -89,4 +93,15 @@ it('counts a web page as a failure when opening the list, and keeps what is on s
 	const { result: tab } = renderHook(() => useJournal())
 	await waitFor(() => expect(tab.current.status).toBe('offline'))
 	expect(listGoals(tab.current.state).map((g) => g.title)).toEqual(['Call the bank'])
+})
+
+it('counts a list with no position as a failure, and saves once real answers come back', async () => {
+	instead = () => ({ events: [], ai: false })
+	const { result: tab } = renderHook(() => useJournal())
+	await waitFor(() => expect(tab.current.status).toBe('offline'))
+	instead = null
+	await addGoal(tab)
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(listGoals(tab.current.state).map((g) => g.title)).toEqual(['Call the bank'])
+	expect(list).toHaveLength(1)
 })
