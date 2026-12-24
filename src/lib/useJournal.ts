@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calibrate } from '@/core/calibration'
 import { type Command, type Decision, decide } from '@/core/decide'
 import { apply, emptyState, replay } from '@/core/journal'
+import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { appendEvents, loadJournal } from '@/server/journal'
 import {
@@ -60,6 +61,74 @@ function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[]
 	return fresh.length ? rebase(safeReplay(confirmed), fresh) : []
 }
 
+/**
+ * Which of the changes sent didn't pass the server's checks (core/events.ts), from its error: a
+ * list of what's wrong and where. Nothing if it failed for any other reason, such as no connection.
+ */
+function failedChecks(error: unknown): number[] {
+	try {
+		const issues = JSON.parse((error as Error).message) as { path: [string, number?] }[]
+		return issues.flatMap(({ path: [key, at] }) => (key === 'events' ? [at ?? 0] : []))
+	} catch {
+		return []
+	}
+}
+
+/**
+ * Unsaved changes that can go now: not those the server refused, nor later ones to the same goals,
+ * so that a goal's changes stay in order.
+ */
+function canSend({ confirmed, pending }: Copy, refused: ReadonlySet<string>): NudgeEvent[] {
+	if (!pending.some((e) => refused.has(e.id))) return pending
+	const stuck = new Set<string>()
+	let state = safeReplay(confirmed)
+	return pending.filter((event) => {
+		const goals = 'goals' in event ? event.goals.map((goal) => goal.id) : [event.goalId]
+		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
+		const result = waits ? null : apply(state, event)
+		if (result?.ok) state = result.state
+		else for (const id of goals) stuck.add(id)
+		return result?.ok
+	})
+}
+
+/** As many of these as fit in one save, and always at least one. */
+function oneSave(events: NudgeEvent[], most: number): NudgeEvent[] {
+	let size = 0
+	const over = events.slice(0, most).findIndex((event, i) => {
+		size += sizeOf(event) + 2
+		return i > 0 && size > MAX_SAVE_BYTES
+	})
+	return events.slice(0, over < 0 ? most : over)
+}
+
+/**
+ * Lets go of a "Doing now" the server wouldn't take, once a newer one is saved. It would otherwise
+ * go on top of the newer one and win. Kept if the goal was finished since, as that may need it.
+ */
+function dropOldPicks(
+	confirmed: NudgeEvent[],
+	pending: NudgeEvent[],
+	refused: ReadonlySet<string>,
+): NudgeEvent[] {
+	const newest = confirmed.filter((e) => e.type === 'agreed').at(-1)
+	if (!refused.size || !newest) return pending
+	const waiting = new Set(
+		pending.flatMap((e) =>
+			!refused.has(e.id) ? [] : 'goals' in e ? e.goals.map((goal) => goal.id) : [e.goalId],
+		),
+	)
+	for (const e of pending) if (e.type === 'finished') waiting.delete(e.goalId)
+	return pending.filter(
+		(e) =>
+			!(
+				(e.type === 'agreed' || e.type === 'putBack') &&
+				waiting.has(e.goalId) &&
+				Date.parse(e.at) < Date.parse(newest.at)
+			),
+	)
+}
+
 const sameCopy = (a: Copy, b: Copy) =>
 	a.seq === b.seq &&
 	a.confirmed.length === b.confirmed.length &&
@@ -74,7 +143,11 @@ export function useJournal() {
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
 	const mark = useRef<string | null | undefined>(undefined)
+	// Changes the server wouldn't take. They stay on the list here, and are tried again next time
+	// Nudge is opened or come back to.
 	const refused = useRef(new Set<string>())
+	const oneAtATime = useRef(false)
+	const sent = useRef<NudgeEvent[]>([])
 	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
 	// of date, so it's only taken again once another tab has moved it on.
 	const stale = useRef<number | null>(null)
@@ -116,10 +189,7 @@ export function useJournal() {
 		const next = {
 			seq,
 			confirmed,
-			pending: unsavedOn(
-				confirmed,
-				known.filter((e) => !refused.current.has(e.id)),
-			),
+			pending: unsavedOn(confirmed, dropOldPicks(confirmed, known, refused.current)),
 		}
 		// Those from a tab on the first version need keys here, as it may write over them.
 		const here = new Set(stored.pending.map((e) => e.id))
@@ -131,7 +201,8 @@ export function useJournal() {
 	/** Takes the server's word for what's saved. Unsaved events that no longer fit are dropped. */
 	const settle = useCallback(
 		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
-			const next = { seq, confirmed, pending: unsavedOn(confirmed, pending) }
+			const kept = dropOldPicks(confirmed, pending, refused.current)
+			const next = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
 			const waiting = new Set(next.pending.map((e) => e.id))
 			keepCopy(
 				mark.current ?? null,
@@ -149,8 +220,7 @@ export function useJournal() {
 		const server = await loadJournal({ data: { afterSeq: 0 } })
 		const known = sync()
 		if (known) {
-			// Every unsaved event, even ones that didn't fit on the copy here: they may fit on this one.
-			const unsaved = known.filter((e) => !refused.current.has(e.id))
+			// All of `known`, even ones that didn't fit on the copy here: they may fit on this one.
 			// A fresh server space but a local copy: put the local copy back (say, after clearing
 			// cookies). Another tab may have started to, so the server can hold part of it already.
 			const { confirmed } = ref.current
@@ -158,7 +228,7 @@ export function useJournal() {
 			const lost = server.events.every((e) => held.has(e.id))
 			const saved = new Set(server.events.map((e) => e.id))
 			const left = lost && confirmed.some((e) => !saved.has(e.id)) ? readLeft() : []
-			const pending = lost ? [...confirmed, ...unsaved, ...left] : unsaved
+			const pending = lost ? [...confirmed, ...known, ...left] : known
 			settle(server.seq, server.events, pending, known)
 		}
 		return server
@@ -167,9 +237,11 @@ export function useJournal() {
 	/** Sends the next few unsaved changes. Returns false if the server refused them. */
 	const sendNext = useCallback(async (): Promise<boolean> => {
 		// Another tab may have sent them while this one waited its turn.
-		if (!sync() || !ref.current.pending.length) return true
-		const { seq, confirmed, pending } = ref.current
-		const batch = pending.slice(0, 50)
+		if (!sync()) return true
+		const { seq, confirmed } = ref.current
+		const batch = oneSave(canSend(ref.current, refused.current), oneAtATime.current ? 1 : 50)
+		if (!batch.length) return true
+		sent.current = batch
 		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
@@ -179,32 +251,50 @@ export function useJournal() {
 				server.events.length === confirmed.length &&
 				server.events.every((e, i) => e.id === confirmed[i]?.id)
 			if (result.conflict || !same) return true
-			// The server refused it. Drop that batch rather than retrying forever.
 			console.warn('Nudge could not save a change:', result.reason)
-			for (const event of batch) refused.current.add(event.id)
+			return false
 		}
 		const known = sync()
 		if (known) {
 			const now = ref.current
-			if (result.ok && now.seq < result.seq) {
+			if (now.seq < result.seq) {
 				settle(result.seq, [...confirmed, ...batch], now.pending, known)
 			} else {
 				settle(now.seq, now.confirmed, now.pending, known)
 			}
 		}
-		return result.ok
+		return true
 	}, [catchUp, settle, sync])
+
+	/** Sends the next few. Any the server refuses are set aside, so that the rest can go. */
+	const sendWhatFits = useCallback(async () => {
+		const setAside = (events: NudgeEvent[]) => {
+			for (const event of events) refused.current.add(event.id)
+		}
+		try {
+			if (await sendNext()) return
+			// It doesn't say which of them was the problem.
+			if (sent.current.length > 1) oneAtATime.current = true
+			else setAside(sent.current)
+		} catch (error) {
+			const failed = failedChecks(error).flatMap((at) => sent.current[at] ?? [])
+			if (!failed.length) throw error
+			console.warn('Nudge could not save a change:', error)
+			setAside(failed)
+		}
+	}, [sendNext])
 
 	const flush = useCallback(async () => {
 		if (flushing.current) return
 		flushing.current = true
 		try {
-			while (ref.current.pending.length) {
+			while (canSend(ref.current, refused.current).length) {
 				setStatus('saving')
-				if (!(await oneTabAtATime(sendNext))) {
-					setStatus('problem')
-					return
-				}
+				await oneTabAtATime(sendWhatFits)
+			}
+			if (ref.current.pending.length) {
+				setStatus('problem')
+				return
 			}
 			setStatus('saved')
 		} catch {
@@ -213,8 +303,9 @@ export function useJournal() {
 			retryTimer.current = setTimeout(() => void flush(), 10_000)
 		} finally {
 			flushing.current = false
+			oneAtATime.current = false
 		}
-	}, [sendNext])
+	}, [sendWhatFits])
 
 	const state = useMemo(() => safeReplay([...cache.confirmed, ...cache.pending]), [cache])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
@@ -274,6 +365,17 @@ export function useJournal() {
 			}),
 		[flush, sync],
 	)
+
+	// Coming back to Nudge tries again what was refused: a change from a fast clock is fine by then.
+	useEffect(() => {
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible' || !refused.current.size) return
+			refused.current.clear()
+			void flush()
+		}
+		document.addEventListener('visibilitychange', onVisible)
+		return () => document.removeEventListener('visibilitychange', onVisible)
+	}, [flush])
 
 	// Deadlines: goals fail by themselves once their date passes.
 	useEffect(() => {
