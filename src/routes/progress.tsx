@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { listGoals } from '@/core/journal'
@@ -16,6 +16,8 @@ export const Route = createFileRoute('/progress')({
 
 /** For when the server can't be reached, or a web page answered in its place. */
 const FAILED = 'That didn’t work. Try again.'
+/** A call can go unanswered for good, so after this long another press tries again. */
+const WAIT_MS = 15_000
 
 function ProgressPage() {
 	const { state, events, calibration } = useJournal()
@@ -32,7 +34,7 @@ function ProgressPage() {
 	return (
 		<div className="@container space-y-10 pt-4">
 			<section className="space-y-3">
-				<h1 className="text-4xl font-bold">Progress</h1>
+				<h1 className="text-4xl font-bold @max-[8.5rem]:-ml-2">Progress</h1>
 				<p className="text-lg text-muted">
 					The work that’s easy to miss. Wins and misses both count: every miss is something learned.
 				</p>
@@ -132,6 +134,26 @@ function Devices() {
 	const [confirming, setConfirming] = useState(false)
 	const inputId = useId()
 	const [failed, setFailed] = useState<'code' | 'delete' | null>(null)
+	const waitUntil = useRef({ code: 0, delete: 0 })
+
+	/** Pressing again while waiting does nothing. A failure never shows once a try has worked. */
+	const press = (what: 'code' | 'delete', work: () => Promise<void>) => {
+		if (performance.now() < waitUntil.current[what]) return
+		const until = performance.now() + WAIT_MS
+		waitUntil.current[what] = until
+		setFailed(null)
+		work().then(
+			() => {
+				waitUntil.current[what] = performance.now() + WAIT_MS
+				setFailed((now) => (now === what ? null : now))
+			},
+			() => {
+				if (waitUntil.current[what] !== until) return
+				waitUntil.current[what] = 0
+				setFailed(what)
+			},
+		)
+	}
 
 	const getCode = async () => {
 		const answer = await createPairCode()
@@ -179,14 +201,7 @@ function Devices() {
 						minutes.
 					</p>
 				) : (
-					<button
-						type="button"
-						className="btn-quiet"
-						onClick={() => {
-							setFailed(null)
-							getCode().catch(() => setFailed('code'))
-						}}
-					>
+					<button type="button" className="btn-quiet" onClick={() => press('code', getCode)}>
 						Get a linking code
 					</button>
 				)}
@@ -239,10 +254,7 @@ function Devices() {
 						<button
 							type="button"
 							className="btn bg-apricot text-surface"
-							onClick={() => {
-								setFailed(null)
-								remove().catch(() => setFailed('delete'))
-							}}
+							onClick={() => press('delete', remove)}
 						>
 							Yes, delete it all
 						</button>

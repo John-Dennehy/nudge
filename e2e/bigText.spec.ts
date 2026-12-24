@@ -50,6 +50,29 @@ test('at normal text size on a small phone, the name and the menu share one line
 	expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(5)
 })
 
+for (const width of [320, 330, 335, 360]) {
+	test(`with text at 200%, the "Progress" heading fits the screen at ${width} wide`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 740 })
+		await doubleText(page)
+		await page.goto('/progress')
+		const heading = page.getByRole('heading', { name: 'Progress', exact: true })
+		await expect(heading).toBeVisible()
+		const { left, right, loaded } = await heading.evaluate(async (h1) => {
+			await document.fonts.ready
+			const range = document.createRange()
+			range.selectNodeContents(h1)
+			const { left, right } = range.getBoundingClientRect()
+			return { left, right, loaded: [...document.fonts].some((f) => f.status === 'loaded') }
+		})
+		// Other lettering can be wider than Nudge's own.
+		test.skip(!loaded, 'Nudge’s own lettering did not load')
+		expect(left).toBeGreaterThanOrEqual(0)
+		expect(right).toBeLessThanOrEqual(width)
+	})
+}
+
 for (const width of [320, 340, 355, 390]) {
 	test(`with text at 200%, nothing pokes out of "Your space" at ${width} wide`, async ({
 		page,

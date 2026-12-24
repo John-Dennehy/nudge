@@ -111,3 +111,117 @@ for (const [when, answer] of Object.entries(INSTEAD)) {
 		await expect(page.locator('strong.font-mono')).toHaveText(/\w+-\w+-\d+/)
 	})
 }
+
+/** Holds each call to Nudge until told how it ends. */
+async function holdCalls(page: Page) {
+	const calls: Route[] = []
+	await page.route('**/_serverFn/**', async (route) => {
+		if (route.request().method() === 'GET') await route.continue()
+		else calls.push(route)
+	})
+	/** A second try may wait up to ten seconds for the first one. */
+	const sent = (count: number) => expect.poll(() => calls.length, { timeout: 15_000 }).toBe(count)
+	return { calls, sent }
+}
+
+const linkingCode = (page: Page) => page.locator('strong.font-mono')
+const sorry = (page: Page) => page.getByRole('alert').filter({ hasText: FAILED })
+
+test('pressing "Get a linking code" twice asks once, and trying again after a failure works', async ({
+	page,
+}) => {
+	await page.goto('/progress')
+	const getCode = page.getByRole('button', { name: 'Get a linking code' })
+	await expect(getCode).toBeVisible()
+	const { calls, sent } = await holdCalls(page)
+	await getCode.dblclick()
+	await sent(1)
+	await calls[0]?.abort()
+	await expect(sorry(page)).toBeVisible()
+	expect(calls).toHaveLength(1)
+
+	await getCode.dblclick()
+	await sent(2)
+	await calls[1]?.continue()
+	await expect(linkingCode(page)).toHaveText(/\w+-\w+-\d+/)
+	await expect(sorry(page)).toHaveCount(0)
+	expect(calls).toHaveLength(2)
+})
+
+for (const works of ['first', 'second']) {
+	for (const endsFirst of ['first', 'second']) {
+		test(`a code never sits beside the failure: two tries, the ${works} works, the ${endsFirst} ends first`, async ({
+			page,
+		}) => {
+			await page.clock.install()
+			await page.goto('/progress')
+			const getCode = page.getByRole('button', { name: 'Get a linking code' })
+			await expect(getCode).toBeVisible()
+			const { calls, sent } = await holdCalls(page)
+			await getCode.click()
+			await sent(1)
+			// The first try has gone quiet, so another is let through.
+			await page.clock.fastForward(16_000)
+			await getCode.click()
+			await sent(2)
+
+			for (const which of endsFirst === 'first' ? ['first', 'second'] : ['second', 'first']) {
+				const call = calls[which === 'first' ? 0 : 1]
+				const ended =
+					which === works
+						? page.waitForEvent('requestfinished')
+						: page.waitForEvent('requestfailed')
+				if (which === works) await call?.continue()
+				else await call?.abort()
+				await ended
+			}
+			await expect(linkingCode(page)).toHaveText(/\w+-\w+-\d+/)
+			await page.waitForTimeout(300)
+			await expect(sorry(page)).toHaveCount(0)
+		})
+	}
+}
+
+for (const works of ['first', 'second']) {
+	test(`deleting never says it failed once it has worked: two tries, the ${works} works`, async ({
+		page,
+	}) => {
+		await page.clock.install()
+		await page.goto('/progress')
+		await page.getByRole('button', { name: 'Delete everything' }).click()
+		const yes = page.getByRole('button', { name: 'Yes, delete it all' })
+		const { calls, sent } = await holdCalls(page)
+		// The front page never comes, so this one stays up after the delete has worked.
+		await page.evaluate(() => {
+			const { navigation } = window as unknown as { navigation: EventTarget }
+			navigation.addEventListener('navigate', (leaving) => {
+				leaving.preventDefault()
+				document.title = 'Leaving'
+			})
+		})
+		await yes.dblclick()
+		await sent(1)
+		await page.waitForTimeout(300)
+		expect(calls).toHaveLength(1)
+		await page.clock.fastForward(16_000)
+		await yes.click()
+		await sent(2)
+
+		if (works === 'first') {
+			await calls[0]?.continue()
+			await expect(page).toHaveTitle('Leaving')
+			await calls[1]?.abort()
+		} else {
+			await calls[0]?.abort()
+			await calls[1]?.continue()
+			await expect(page).toHaveTitle('Leaving')
+		}
+		await page.waitForTimeout(300)
+		await expect(sorry(page)).toHaveCount(0)
+		// Nor does pressing again while the page is on its way.
+		await yes.click()
+		await page.waitForTimeout(300)
+		expect(calls).toHaveLength(2)
+		await expect(sorry(page)).toHaveCount(0)
+	})
+}
