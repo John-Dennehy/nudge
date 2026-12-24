@@ -285,16 +285,18 @@ test('once the login is refused, it does not open offline until logged in again'
 	await expect(goal(other, 'Water the plants')).toBeVisible()
 
 	// Refused, and the connection goes before even the login page can open.
-	await context.clearCookies({ name: 'nudge_login' })
 	await context.route(/\/login$/, (route) => route.abort())
-	await page.route(/_serverFn/, async (route) => {
+	await context.route(/_serverFn/, async (route) => {
 		const reply = await route.fetch()
-		site.connection = 'off'
+		if (reply.status() === 401) site.connection = 'off'
 		await route.fulfill({ response: reply })
 	})
-	await comeBack(page)
+	await context.clearCookies({ name: 'nudge_login' })
+	// Either tab may have asked by itself already, and be on its way.
+	await comeBack(page).catch(() => {})
 	await expect.poll(() => site.connection).toBe('off')
 	await context.unroute(/\/login$/)
+	await context.unroute(/_serverFn/)
 	const offline = await context.newPage()
 	for (const address of ['', 'progress', 'today', 'login']) {
 		await expect(async () => {
