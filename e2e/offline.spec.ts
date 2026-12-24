@@ -489,6 +489,9 @@ test('a page asked to log in throws away what is kept, even with no page of Nudg
 	await expect(page.getByText(/plants/i)).toHaveCount(0)
 
 	await page.setViewportSize(SMALL_PHONE)
+	// This page uses the device's own lettering. Arial is about as wide as a phone's, while a test
+	// machine may only have something much wider.
+	await page.addStyleTag({ content: 'body { font-family: Arial, "Liberation Sans" }' })
 	await expectOneLine(page.getByRole('heading', { name: 'No connection' }))
 	await expectOneLine(page.getByText('Go online. Nothing is deleted.'))
 	await expectOneLine(page.getByRole('link', { name: 'Try again' }))
