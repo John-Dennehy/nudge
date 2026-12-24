@@ -148,36 +148,91 @@ test('pressing "Get a linking code" twice asks once, and trying again after a fa
 	expect(calls).toHaveLength(2)
 })
 
-for (const works of ['first', 'second']) {
+/** Checks that the code on screen moves another device over to this list. */
+async function expectLinks(page: Page, goal: RegExp) {
+	const code = (await linkingCode(page).textContent()) ?? ''
+	const device = await page.context().browser()?.newContext()
+	if (!device) throw new Error('No browser')
+	const other = await device.newPage()
+	await other.goto(`${new URL(page.url()).origin}/progress`)
+	await other.getByRole('textbox', { name: /code from another device/ }).fill(code)
+	await other.getByRole('button', { name: 'Link this device' }).click()
+	await expect(other).not.toHaveURL(/\/progress$/)
+	await expect(other.getByRole('button', { name: goal })).toHaveCount(1)
+	await device.close()
+}
+
+/** How a try can go. Nudge keeps only the last code it made, even if its reply is lost. */
+const TRIES = {
+	works: async (route: Route) => {
+		const response = await route.fetch()
+		return () => route.fulfill({ response })
+	},
+	'never reaches Nudge': async (route: Route) => () => route.abort(),
+	'loses its reply': async (route: Route) => {
+		await route.fetch()
+		return () => route.abort()
+	},
+}
+
+for (const [first, second] of [
+	['works', 'works'],
+	['works', 'never reaches Nudge'],
+	['works', 'loses its reply'],
+	['never reaches Nudge', 'works'],
+	['loses its reply', 'works'],
+] as const) {
 	for (const endsFirst of ['first', 'second']) {
-		test(`a code never sits beside the failure: two tries, the ${works} works, the ${endsFirst} ends first`, async ({
+		test(`only the newest press for a code counts: the first ${first}, the second ${second}, the ${endsFirst} ends first`, async ({
 			page,
 		}) => {
 			await page.clock.install()
+			await page.goto('/today')
+			await page.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
+			await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+			await expect(page.getByRole('button', { name: /^Call the bank · / })).toHaveCount(1)
+			await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
 			await page.goto('/progress')
 			const getCode = page.getByRole('button', { name: 'Get a linking code' })
 			await expect(getCode).toBeVisible()
 			const { calls, sent } = await holdCalls(page)
 			await getCode.click()
 			await sent(1)
+			const endFirst = await TRIES[first](calls[0] as Route)
 			// The first try has gone quiet, so another is let through.
 			await page.clock.fastForward(16_000)
 			await getCode.click()
 			await sent(2)
+			const endSecond = await TRIES[second](calls[1] as Route)
 
-			for (const which of endsFirst === 'first' ? ['first', 'second'] : ['second', 'first']) {
-				const call = calls[which === 'first' ? 0 : 1]
-				const ended =
-					which === works
-						? page.waitForEvent('requestfinished')
-						: page.waitForEvent('requestfailed')
-				if (which === works) await call?.continue()
-				else await call?.abort()
-				await ended
+			const expectSecondShown = async () => {
+				await expect(linkingCode(page)).toHaveCount(second === 'works' ? 1 : 0)
+				await expect(sorry(page)).toHaveCount(second === 'works' ? 0 : 1)
 			}
-			await expect(linkingCode(page)).toHaveText(/\w+-\w+-\d+/)
-			await page.waitForTimeout(300)
-			await expect(sorry(page)).toHaveCount(0)
+			if (endsFirst === 'first') {
+				await endFirst()
+				await page.waitForTimeout(300)
+				await expect(linkingCode(page)).toHaveCount(0)
+				await expect(sorry(page)).toHaveCount(0)
+				await endSecond()
+				await expectSecondShown()
+			} else {
+				await endSecond()
+				await expectSecondShown()
+				const shown = await page.locator('main').innerText()
+				await endFirst()
+				await page.waitForTimeout(300)
+				expect(await page.locator('main').innerText()).toBe(shown)
+				await expectSecondShown()
+			}
+
+			if (second !== 'works') {
+				await page.unroute('**/_serverFn/**')
+				await getCode.click()
+				await expect(linkingCode(page)).toHaveText(/\w+-\w+-\d+/)
+				await expect(sorry(page)).toHaveCount(0)
+			}
+			await expectLinks(page, /^Call the bank · /)
 		})
 	}
 }

@@ -136,7 +136,10 @@ function Devices() {
 	const [failed, setFailed] = useState<'code' | 'delete' | null>(null)
 	const waitUntil = useRef({ code: 0, delete: 0 })
 
-	/** Pressing again while waiting does nothing. A failure never shows once a try has worked. */
+	/**
+	 * Pressing again while waiting does nothing. Only the newest press can show a failure, and never
+	 * once a try has worked.
+	 */
 	const press = (what: 'code' | 'delete', work: () => Promise<void>) => {
 		if (performance.now() < waitUntil.current[what]) return
 		const until = performance.now() + WAIT_MS
@@ -155,9 +158,11 @@ function Devices() {
 		)
 	}
 
+	/** Nudge keeps only the newest code, so once another press is sent, this one's reply is ignored. */
 	const getCode = async () => {
+		const pressed = waitUntil.current.code
 		const answer = await createPairCode()
-		if (typeof answer?.code !== 'string') throw answer
+		if (typeof answer?.code !== 'string' || waitUntil.current.code !== pressed) throw answer
 		setCode(answer)
 	}
 
