@@ -8,6 +8,7 @@ import {
 	untangle,
 } from '@/core/untangle'
 import { suggestGoals } from '@/server/journal'
+import { goToLogin, needsLogin } from './needsLogin'
 
 /** The most text one saved change, or one question to the AI, can hold. */
 const MAX_TEXT = 4000
@@ -40,7 +41,9 @@ async function askAi(
 		setTimeout(() => giveUp.abort(), isOneThing(text) ? QUICK_WAIT_MS : DUMP_WAIT_MS)
 		const answer = await Promise.race([suggestGoals({ data: { text }, signal }), givenUp])
 		return answer?.suggestions?.length ? answer.suggestions.map(toDraft) : null
-	} catch {
+	} catch (error) {
+		// The rules still add the goal, to be saved after logging in.
+		if (needsLogin(error)) goToLogin()
 		return null
 	}
 }

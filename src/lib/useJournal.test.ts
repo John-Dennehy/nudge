@@ -65,6 +65,20 @@ it('says so when the server cannot be reached, and goes to the login when that h
 	expect(goToLogin).toHaveBeenCalledOnce()
 })
 
+it('goes to the login if the list is refused after its page was left', async () => {
+	let refuse = (_: Response) => {}
+	vi.mocked(loadJournal).mockReturnValueOnce(
+		new Promise<never>((_, reject) => {
+			refuse = reject
+		}) as never,
+	)
+	const { unmount } = renderHook(() => useJournal())
+	await waitFor(() => expect(loadJournal).toHaveBeenCalled())
+	unmount()
+	refuse(new Response(null, { status: 401 }))
+	await waitFor(() => expect(goToLogin).toHaveBeenCalledOnce())
+})
+
 /** Goals with ids of their own, so lists made apart don't clash. */
 function dumped(text: string): NudgeEvent[] {
 	const s = session(new Date())

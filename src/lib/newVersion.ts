@@ -1,5 +1,5 @@
 import { oneTabAtATime } from './browserCopy'
-import { allKept } from './needsLogin'
+import { allKept, goToLogin, needsLogin } from './needsLogin'
 
 /** Which build this code came from. The server's is newer once a new version is live. */
 export const BUILD: string = import.meta.env.VITE_BUILD ?? ''
@@ -28,14 +28,15 @@ const outOfSight = () => document.visibilityState === 'hidden'
  * An installed app can stay open for weeks, so when it goes out of sight it asks which version is
  * live, and reloads if there's a newer one. Never while it can be seen, or with anything half done
  * or unsaved: it tries again the next time it goes out of sight. Waits for saves under way in any
- * tab. Returns a way to stop.
+ * tab. If the login is refused, it goes to the login page. Returns a way to stop.
  */
 export function moveWhenOutOfSight(askLive: () => Promise<string>) {
 	let going = false
 	const move = async () => {
 		if (!outOfSight()) {
 			// Someone is back before the new page arrived. Stay on this one, or it would go under them.
-			if (going) window.stop()
+			// Unless its goals are already hidden, as it's then on its way to the login page.
+			if (going && !document.documentElement.hidden) window.stop()
 			going = false
 			return
 		}
@@ -47,8 +48,11 @@ export function moveWhenOutOfSight(askLive: () => Promise<string>) {
 			window.location.reload()
 		})
 	}
-	// Offline, or logged out: the page stays as it is.
-	const onChange = () => void move().catch(() => {})
+	const onChange = () =>
+		void move().catch((error) => {
+			// Offline, the page stays as it is.
+			if (needsLogin(error)) goToLogin()
+		})
 	document.addEventListener('visibilitychange', onChange)
 	return () => document.removeEventListener('visibilitychange', onChange)
 }

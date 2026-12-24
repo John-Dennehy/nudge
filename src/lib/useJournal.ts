@@ -316,8 +316,9 @@ export function useJournal() {
 				setStatus('saved')
 				void flush()
 			} catch (error) {
-				if (cancelled) return
+				// Even if this page has been left, as the next one shows the same goals.
 				if (needsLogin(error)) return goToLogin()
+				if (cancelled) return
 				setStatus('offline')
 				// Opened with no connection: get the list, and let go of kept words, once there is one.
 				again = setTimeout(() => setRound((n) => n + 1), RELOAD_EVERY_MS)

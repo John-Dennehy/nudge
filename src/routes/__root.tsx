@@ -62,7 +62,7 @@ function RootLayout() {
 	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
 	const [staying, setStaying] = useState(false)
 	// Before the next one, as coming back may stop calls already on their way.
-	useEffect(() => moveWhenOutOfSight(checkIn), [])
+	useEffect(() => (onLogin ? undefined : moveWhenOutOfSight(checkIn)), [onLogin])
 	useEffect(() => (onLogin ? undefined : watchLogin(checkIn, setStaying)), [onLogin])
 	useEffect(() => {
 		if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(console.warn)

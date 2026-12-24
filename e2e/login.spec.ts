@@ -56,6 +56,8 @@ test('a list from before the login is still there after it', async ({ page, cont
 	// the browser goes too, to prove the list comes back from the server.
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.evaluate(() => localStorage.clear())
+	// An open list goes to the login page by itself, which Playwright would take as a failed opening.
+	await page.goto('about:blank')
 	await page.goto('/')
 	await expect(page).toHaveURL(/\/login$/)
 	await logIn(page)
@@ -188,8 +190,16 @@ test('a goal waiting in another tab stays hidden, then saves after logging in', 
 	progress.on('download', () => {
 		downloads += 1
 	})
-	await progress.getByRole('button', { name: 'Download everything' }).click()
+	// The tab also tries to save the goal by itself. If that's refused first, there's no button left.
+	await Promise.race([
+		progress
+			.getByRole('button', { name: 'Download everything' })
+			.click()
+			.catch(() => {}),
+		progress.waitForURL(/\/login$/),
+	])
 	await expect(progress).toHaveURL(/\/login$/)
+	await expect(progress.getByText(/plants/i)).toHaveCount(0)
 	expect(downloads).toBe(0)
 	await logIn(progress)
 	await expect(progress.getByRole('button', { name: /^Water the plants/ })).toBeVisible()

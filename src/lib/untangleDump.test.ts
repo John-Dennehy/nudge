@@ -6,9 +6,14 @@ import { eventSchema } from '@/core/events'
 import { emptyState } from '@/core/journal'
 import type { Dump, Suggestion } from '@/core/untangle'
 import { suggestGoals } from '@/server/journal'
+import { goToLogin } from './needsLogin'
 import { untangleDump } from './untangleDump'
 
 vi.mock('@/server/journal', () => ({ suggestGoals: vi.fn() }))
+vi.mock('./needsLogin', async (original) => ({
+	...(await original<typeof import('./needsLogin')>()),
+	goToLogin: vi.fn(),
+}))
 
 const calibration = calibrate(emptyState())
 const staying = new AbortController().signal
@@ -43,6 +48,15 @@ it('falls back to the rules when the AI has no answer or cannot be reached', asy
 	expect(titles(await run('ring bank'))).toEqual(['Ring bank'])
 	vi.mocked(suggestGoals).mockRejectedValue(new Error('offline'))
 	expect(titles(await run('ring bank'))).toEqual(['Ring bank'])
+})
+
+it('goes to the login when the AI call is refused, and still adds the goal', async () => {
+	vi.mocked(suggestGoals).mockRejectedValue(new Error('offline'))
+	await run('ring bank')
+	expect(goToLogin).not.toHaveBeenCalled()
+	vi.mocked(suggestGoals).mockRejectedValue(new Response(null, { status: 401 }))
+	expect(titles(await run('ring bank'))).toEqual(['Ring bank'])
+	expect(goToLogin).toHaveBeenCalledOnce()
 })
 
 it('works in browsers without AbortSignal.any, such as Safari before 17.4', async () => {

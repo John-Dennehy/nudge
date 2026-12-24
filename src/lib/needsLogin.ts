@@ -3,6 +3,7 @@ export function needsLogin(error: unknown): boolean {
 	return error instanceof Response && error.status === 401
 }
 
+/** public/sw.js uses it too. */
 const CHANNEL = 'nudge_login'
 
 /** Says whether everything is kept somewhere that outlives this page. */
@@ -95,7 +96,8 @@ export function watchLogin(check: () => Promise<unknown>, onStay: (staying: bool
 		else void ask()
 	}
 	const others = new BroadcastChannel(CHANNEL)
-	others.onmessage = leave
+	// Once is enough: public/sw.js says it too, each time the login page opens.
+	others.onmessage = () => void (leaving || leave())
 	document.addEventListener('visibilitychange', ask)
 	window.addEventListener('focus', ask)
 	window.addEventListener('pageshow', onShow)

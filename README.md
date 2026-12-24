@@ -88,7 +88,7 @@ Good to know:
 
 Nudge can be put on a home screen (`public/manifest.webmanifest`) and opens with no connection (`public/sw.js`, a service worker).
 - **What's kept:** one copy of the page, before any goals are in it, and the code, styles and icon it needs. Server calls are never kept. The goals shown offline are this browser's own copy, which was already there (ADR 5).
-- **The login still counts.** The kept page stops opening on the login's last day, and is thrown away as soon as the server asks for the password. Changing the password can't reach a device that stays offline: it finds out when it next connects.
+- **The login still counts.** The kept page stops opening on the login's last day, and is thrown away as soon as the server asks for the password, when open tabs hide their goals too. Changing the password can't reach a device that stays offline: it finds out when it next connects.
 - **New versions:** the server is always asked first, so opening Nudge online opens the newest. A page left open checks each time it goes out of sight, and reloads then if there's a newer one. It never reloads while it can be seen, or with anything typed, chosen or unsaved: it tries again next time.
 - **If the server is broken**, the kept page opens instead, so the list can still be seen.
 - **To switch it off:** change `const ON = true` to `false` in `public/sw.js` and put that live. Then open Nudge online on each device. If it's already open, reload the tab, or close the app fully and open it again. It then throws away what it kept.

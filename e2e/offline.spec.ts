@@ -19,6 +19,8 @@ interface Site {
 	opened: number
 	/** Whether to send sw.js with its switch turned off. */
 	switchedOff: boolean
+	/** Loses the connection as soon as one reply has said to log in. */
+	offOnceRefused: boolean
 }
 
 const test = base.extend<{ site: Site }>({
@@ -50,6 +52,8 @@ const test = base.extend<{ site: Site }>({
 					})
 					return
 				}
+				const refused = reply.statusCode === 401 || reply.headers.location === '/login'
+				if (site.offOnceRefused && refused) site.connection = 'off'
 				res.writeHead(reply.statusCode ?? 502, reply.headers)
 				reply.pipe(res)
 			})
@@ -64,6 +68,7 @@ const test = base.extend<{ site: Site }>({
 			delay: 0,
 			opened: 0,
 			switchedOff: false,
+			offOnceRefused: false,
 		}
 		await use(site)
 		for (const res of stuck) res.destroy()
@@ -481,6 +486,150 @@ test('a page asked to log in throws away what is kept, even with no page of Nudg
 	await page.goto(site.url)
 	await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible()
 	await expect(page.getByText(/plants/i)).toHaveCount(0)
+})
+
+/** Two open tabs with a goal in them, logged in and ready for offline. */
+async function openTwo(context: BrowserContext, site: Site) {
+	site.port = LOGIN_PORT
+	const page = await context.newPage()
+	await page.goto(site.url)
+	await logIn(page)
+	await add(page, 'water the plants')
+	await expect(saved(page)).toBeVisible()
+	await readyForOffline(page)
+	const other = await context.newPage()
+	await other.goto(site.url)
+	await expect(goal(other, 'Water the plants')).toBeVisible()
+	await expect(saved(other)).toBeVisible()
+	return [page, other] as const
+}
+
+/** The login was refused and then the connection went: no goals, here or opened again. */
+async function noGoalsAnywhere(context: BrowserContext, site: Site, tabs: readonly Page[]) {
+	await expect.poll(() => site.connection).toBe('off')
+	for (const tab of tabs) {
+		await expect(tab.getByRole('heading', { name: 'No connection' })).toBeVisible()
+		await expect(tab.getByText(/plants/i)).toHaveCount(0)
+	}
+	const offline = await context.newPage()
+	for (const connection of ['off', 'broken'] as const) {
+		site.connection = connection
+		await offline.goto(site.url)
+		const says = connection === 'off' ? 'No connection' : 'Made-up failure'
+		await expect(offline.getByText(says)).toBeVisible()
+		await expect(offline.getByText(/plants/i)).toHaveCount(0)
+	}
+}
+
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
+/** Everything in an open page that calls the server, apart from asking the AI (untangleDump.test.ts). */
+const calls: { what: string; from?: 'progress'; act: (page: Page) => Promise<unknown> }[] = [
+	{ what: 'going out of sight', act: goAway },
+	{ what: 'coming back', act: comeBack },
+	{ what: 'saving', act: (page) => add(page, 'call the bank') },
+	{
+		what: 'loading the list',
+		act: (page) => page.getByRole('link', { name: 'Progress', exact: true }).click(),
+	},
+	{
+		what: 'getting a linking code',
+		from: 'progress',
+		act: (page) => press(page, 'Get a linking code'),
+	},
+	{
+		what: 'linking this device',
+		from: 'progress',
+		act: async (page) => {
+			await page.getByRole('textbox', { name: /code from another device/ }).fill('fox-owl-42')
+			await press(page, 'Link this device')
+		},
+	},
+	{
+		what: 'downloading',
+		from: 'progress',
+		act: (page) => press(page, 'Download everything'),
+	},
+	{
+		what: 'deleting',
+		from: 'progress',
+		act: async (page) => {
+			await press(page, 'Delete everything')
+			await press(page, 'Yes, delete it all')
+		},
+	},
+]
+for (const { what, from, act } of calls) {
+	test(`refused while ${what}, then offline: no goals in any tab or opened again`, async ({
+		context,
+		site,
+	}) => {
+		const [page, other] = await openTwo(context, site)
+		if (from) {
+			const loaded = page.waitForResponse(/_serverFn/)
+			await page.goto(site.url + from)
+			await loaded
+			await expect(page.getByText('1 thought untangled')).toBeVisible()
+			await readyForOffline(page)
+		}
+		await context.clearCookies({ name: 'nudge_login' })
+		site.offOnceRefused = true
+		await act(page)
+		await noGoalsAnywhere(context, site, [page, other])
+	})
+}
+
+for (const address of ['', 'progress', 'today']) {
+	test(`refused while opening /${address}, then offline: no goals in any tab or opened again`, async ({
+		context,
+		site,
+	}) => {
+		const tabs = await openTwo(context, site)
+		await context.clearCookies({ name: 'nudge_login' })
+		site.offOnceRefused = true
+		const opened = await context.newPage()
+		await opened.goto(site.url + address)
+		await noGoalsAnywhere(context, site, [opened, ...tabs])
+	})
+}
+
+test('refused at an address Nudge does not have, it throws away what is kept', async ({
+	context,
+	site,
+}) => {
+	const [page, other] = await openTwo(context, site)
+	for (const tab of [page, other]) await tab.close()
+	await context.clearCookies({ name: 'nudge_login' })
+	site.offOnceRefused = true
+	const opened = await context.newPage()
+	await opened.goto(`${site.url}nowhere`)
+	await noGoalsAnywhere(context, site, [opened])
+})
+
+test('the old address opens the list, and keeps it for offline', async ({ context, site }) => {
+	const [page] = await openTwo(context, site)
+	await page.goto(`${site.url}today`)
+	await expect(goal(page, 'Water the plants')).toBeVisible()
+	expect(page.url()).toBe(site.url)
+	await expect(saved(page)).toBeVisible()
+	site.connection = 'off'
+	await page.goto(`${site.url}today`)
+	await expect(goal(page, 'Water the plants')).toBeVisible()
+})
+
+test('going out of sight on the login page leaves the password being typed', async ({
+	context,
+	site,
+}) => {
+	site.port = LOGIN_PORT
+	const page = await context.newPage()
+	await page.goto(site.url)
+	await page.waitForLoadState('networkidle')
+	const { opened } = site
+	await page.getByLabel('Password').fill('half a pass')
+	await goAway(page)
+	await page.waitForTimeout(500)
+	await expect(page.getByLabel('Password')).toHaveValue('half a pass')
+	expect(site.opened).toBe(opened)
 })
 
 test('it does not open offline after its login has run out', async ({ context, site }) => {

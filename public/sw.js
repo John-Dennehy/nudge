@@ -16,13 +16,15 @@ const ON = true
  *   is broken, so a new version shows the first time Nudge is opened online. That also means this file
  *   doesn't change with each version.
  * - The page isn't opened after its login's last day (x-nudge-login-until, from src/start.ts), and
- *   everything is thrown away as soon as the server asks for the password. src/lib/needsLogin.ts
- *   does the same when a server call is refused.
+ *   everything is thrown away as soon as the server asks for the password, and open tabs are told
+ *   to hide their goals. src/lib/needsLogin.ts does the same when a server call is refused.
  */
 const BOX = 'nudge-offline-v1'
 const SLOW_MS = 4000
 const PAGE = '/'
-const PAGES = ['/', '/progress', '/today']
+const PAGES = ['/', '/progress']
+/** The main page's old address (src/routes/today.tsx). */
+const OLD_PAGE = '/today'
 const ICON = '/favicon.svg'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -76,16 +78,29 @@ async function keepPage(box, page) {
 /** One at a time, so two tabs opening at once can't throw away each other's files. */
 let turn = Promise.resolve()
 
-/** Keeps the page, or throws everything away if this reply says to log in. */
+/**
+ * Asks the server for a page. If the reply says to log in, everything is thrown away before the
+ * reply is used, and open tabs hide their goals (watchLogin in src/lib/needsLogin.ts).
+ */
+async function ask(path, request) {
+	const reply = await fetch(request)
+	const sentOn = reply.type === 'opaqueredirect' || reply.redirected || reply.status === 401
+	if (path === '/login' ? reply.ok : sentOn) {
+		await throwAway().catch(() => {})
+		// Any other address may only have moved, so tabs wait to hear from the login page itself.
+		if (path === '/login' || PAGES.includes(path)) {
+			const tabs = new BroadcastChannel('nudge_login')
+			tabs.postMessage('out')
+			tabs.close()
+		}
+	}
+	return reply
+}
+
+/** Keeps the page, if that's what this is. */
 async function takeNote(path, reply, opening) {
-	const askedToLogIn =
-		path === '/login'
-			? reply.ok
-			: (path === '/' || path === '/progress') &&
-				(reply.type === 'opaqueredirect' || reply.redirected || reply.status === 401)
-	if (askedToLogIn) return throwAway()
 	if (path === '/progress' && reply.ok) return lookAtPage()
-	if (path !== PAGE || !reply.ok) return
+	if (path !== PAGE || !reply.ok || reply.redirected) return
 	const box = await opening
 	turn = turn.then(() => keepPage(box, reply)).catch(() => {})
 	return turn
@@ -93,7 +108,7 @@ async function takeNote(path, reply, opening) {
 
 async function lookAtPage() {
 	const opening = caches.open(BOX)
-	return takeNote(PAGE, await fetch(PAGE), opening)
+	return takeNote(PAGE, await ask(PAGE, PAGE), opening)
 }
 
 /** What to open without the server, if there's a page kept and its login hasn't run out. */
@@ -146,10 +161,13 @@ self.addEventListener('fetch', (event) => {
 			const plain = () => new Response('', { headers: { 'content-type': 'text/css' } })
 			event.respondWith(Promise.race([fetch(request), wait(SLOW_MS).then(plain)]))
 		}
+	} else if (request.mode === 'navigate' && pathname === OLD_PAGE) {
+		// Straight to the main page, as the server would send it, so only that one is asked for.
+		event.respondWith(Response.redirect(PAGE))
 	} else if (request.mode === 'navigate') {
 		// Opened first: if a login is refused meanwhile, nothing can be kept in this one.
 		const opening = caches.open(BOX)
-		const answer = fetch(request)
+		const answer = ask(pathname, request)
 		event.waitUntil(answer.then((r) => takeNote(pathname, r.clone(), opening)).catch(() => {}))
 		event.respondWith(openPage(pathname, answer))
 	} else if (pathname.startsWith('/assets/')) {
