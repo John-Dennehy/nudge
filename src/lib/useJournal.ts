@@ -292,7 +292,12 @@ export function useJournal() {
 				server.events.every((e, i) => e.id === confirmed[i]?.id)
 			if (result.conflict || !same) return true
 			console.warn('Nudge could not save a change:', result.reason)
-			return false
+			// A fast clock dates every change too far ahead. Set them all aside now, not one by one.
+			const { latest } = result
+			if (latest === undefined) return false
+			for (const event of ref.current.pending)
+				if (Date.parse(event.at) > latest) refused.current.add(event.id)
+			return true
 		}
 		const known = sync()
 		if (known) {

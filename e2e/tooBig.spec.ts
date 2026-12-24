@@ -299,3 +299,38 @@ test('a change from a fast clock saves when Nudge is next looked at', async ({ p
 	await openFromServer(page)
 	expect(await titles(page)).toEqual(['Ring the bank'])
 })
+
+test('many changes from a clock a day ahead are asked about once at each look, and stay on screen', async ({
+	page,
+}) => {
+	const ahead = new Date(Date.now() + 86_400_000).toISOString()
+	const letters = Array.from({ length: 60 }, (_, i) => `Post letter ${i}`)
+	await leaveWaiting(page, [
+		...letters.map((title, i) => ({
+			...dumped(`ahead-${i}`, [newGoal(`letter-${i}`, title)]),
+			at: ahead,
+		})),
+		// Made once the clock was right again.
+		dumped('after', [newGoal('milk', 'Buy milk')]),
+	])
+	await page.goto('/today')
+	await expect(leftOut(page)).toBeVisible()
+	await expect(removeButtons(page)).toHaveCount(61)
+
+	let saves = 0
+	page.on('request', (request) => {
+		if (request.url().includes('/_serverFn/') && request.method() === 'POST') saves++
+	})
+	const answered = page.waitForResponse(
+		(r) => r.url().includes('/_serverFn/') && r.request().method() === 'POST',
+	)
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+	await answered
+	// Long enough for any others to follow.
+	await page.waitForTimeout(1000)
+	expect(saves).toBe(1)
+	await expect(leftOut(page)).toBeVisible()
+	await expect(removeButtons(page)).toHaveCount(61)
+	await openFromServer(page)
+	expect(await titles(page)).toEqual(['Buy milk'])
+})
