@@ -20,6 +20,7 @@ import {
 	readMark,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
+import { goToLogin, keepChanges, needsLogin } from './needsLogin'
 
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
@@ -30,6 +31,7 @@ import { legacyDrafts } from './legacy'
 
 const RETRY_MS = 10_000
 const EXPIRE_EVERY_MS = 60_000
+const COPY_WAIT_MS = 15_000
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
 
@@ -52,6 +54,20 @@ function safeReplay(events: NudgeEvent[]): NudgeState {
 		return replay(events)
 	} catch {
 		return emptyState()
+	}
+}
+
+/**
+ * Everything saved on the server plus whatever only this browser has. If the saved part no longer
+ * fits together, nothing is dropped: a copy should hold too much rather than too little.
+ */
+function withLocal(saved: NudgeEvent[], local: NudgeEvent[]): NudgeEvent[] {
+	const seen = new Set(saved.map((e) => e.id))
+	const extra = local.filter((e) => !seen.has(e.id) && seen.add(e.id))
+	try {
+		return [...saved, ...rebase(replay(saved), extra)]
+	} catch {
+		return [...saved, ...extra]
 	}
 }
 
@@ -149,6 +165,8 @@ export function useJournal() {
 	const [cache, setCache] = useState<Copy>(emptyCopy)
 	const [status, setStatus] = useState<SyncStatus>('loading')
 	const [ai, setAi] = useState(false)
+	// Set once the server has answered this page, which it only does for someone logged in.
+	const [loggedIn, setLoggedIn] = useState(false)
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
@@ -231,6 +249,7 @@ export function useJournal() {
 			await loadJournal({ data: { afterSeq: 0 } }),
 			(a) => Array.isArray(a.events) && Number.isInteger(a.seq),
 		)
+		setLoggedIn(true)
 		const known = sync()
 		if (known) {
 			// All of `known`, even ones that didn't fit on the copy here: they may fit on this one.
@@ -283,6 +302,7 @@ export function useJournal() {
 			// always moves the list on, or the same one would go again at once.
 			a.ok ? Number.isInteger(a.seq) && a.seq > seq : 'conflict' in a,
 		)
+		setLoggedIn(true)
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
 			// another tab saved to the new one). Catch up, then replay what's left on top.
@@ -342,7 +362,9 @@ export function useJournal() {
 				return
 			}
 			setStatus('saved')
-		} catch {
+		} catch (error) {
+			// If the change couldn't be kept, this page stays open and goes on trying to save it.
+			if (needsLogin(error) && goToLogin()) return
 			setStatus('offline')
 			clearTimeout(retryTimer.current)
 			retryTimer.current = setTimeout(() => void flush(), RETRY_MS)
@@ -377,6 +399,41 @@ export function useJournal() {
 		[flush, show, sync],
 	)
 
+	/**
+	 * Every event for a copy to keep, fetched afresh because another device may have saved since
+	 * this page opened, with whatever any tab here hasn't saved yet. `complete` is false when the
+	 * server couldn't be reached, so only this browser's copy is in it. Null when the login has run
+	 * out and the login page is opening.
+	 */
+	const gatherAll = useCallback(async (): Promise<{
+		events: NudgeEvent[]
+		complete: boolean
+	} | null> => {
+		// With what the server refused, as that stays on the list, but not a "Doing now" since replaced.
+		const local = (saved = ref.current.confirmed) => {
+			const known = sync() ?? ref.current.pending
+			return [...ref.current.confirmed, ...dropOldPicks(saved, known, refused.current)]
+		}
+		try {
+			while (true) {
+				local()
+				const before = mark.current
+				const signal = AbortSignal.timeout(COPY_WAIT_MS)
+				const server = await loadJournal({ data: { afterSeq: 0 }, signal })
+				const events = withLocal(server.events, local(server.events))
+				// If the list was deleted or swapped meanwhile, what came back is the one before it.
+				if (mark.current === before) return { events, complete: true }
+			}
+		} catch (error) {
+			if (needsLogin(error)) {
+				goToLogin()
+				return null
+			}
+			const all = local()
+			return { events: withLocal(ref.current.confirmed, all), complete: false }
+		}
+	}, [sync])
+
 	// Load: show the local copy at once, then catch up with the server.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new round means load again
 	useEffect(() => {
@@ -393,14 +450,29 @@ export function useJournal() {
 				}
 				setStatus('saved')
 				void flush()
-			} catch {
-				if (!cancelled) setStatus('offline')
+			} catch (error) {
+				if (cancelled) return
+				if (needsLogin(error)) return goToLogin()
+				setStatus('offline')
 			}
 		})()
 		return () => {
 			cancelled = true
 		}
 	}, [dispatch, firstLoad, flush, round, sync])
+
+	// Before leaving for the login page: is every unsaved change in this browser's copy?
+	useEffect(
+		() =>
+			keepChanges(() => {
+				const { pending } = ref.current
+				if (!pending.length) return true
+				keepUnsaved(pending)
+				const kept = new Set(readCopy().pending.map((e) => e.id))
+				return pending.every((e) => kept.has(e.id))
+			}),
+		[],
+	)
 
 	// Other tabs: show their changes here, and send any they were closed too soon to send.
 	useEffect(
@@ -436,5 +508,5 @@ export function useJournal() {
 		}
 	}, [status, dispatch])
 
-	return { state, events, calibration, dispatch, status, ai }
+	return { state, events, calibration, dispatch, gatherAll, status, ai, loggedIn }
 }

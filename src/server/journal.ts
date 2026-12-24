@@ -25,16 +25,20 @@ function cookieOptions() {
 	}
 }
 
-/** The current space, created on first visit. */
+/** This browser's space, or null if it doesn't have one yet. */
+async function existingSpace(): Promise<string | null> {
+	const id = getCookie(COOKIE)
+	if (!id || !ID_PATTERN.test(id) || !(await getStore().ownerExists(id))) return null
+	setCookie(COOKIE, id, cookieOptions())
+	return id
+}
+
+/** This browser's space, created the first time there's something to keep in it. */
 async function currentSpace(): Promise<string> {
-	const store = getStore()
-	const existing = getCookie(COOKIE)
-	if (existing && ID_PATTERN.test(existing) && (await store.ownerExists(existing))) {
-		setCookie(COOKIE, existing, cookieOptions())
-		return existing
-	}
+	const existing = await existingSpace()
+	if (existing) return existing
 	const id = crypto.randomUUID()
-	await store.createOwner(id)
+	await getStore().createOwner(id)
 	setCookie(COOKIE, id, cookieOptions())
 	return id
 }
@@ -42,7 +46,9 @@ async function currentSpace(): Promise<string> {
 export const loadJournal = createServerFn({ method: 'GET' })
 	.validator(z.object({ afterSeq: z.number().int().min(0) }).optional())
 	.handler(async ({ data }) => {
-		const space = await currentSpace()
+		// Only looking, so a visitor or crawler who just opens the page leaves nothing behind.
+		const space = await existingSpace()
+		if (!space) return { events: [], seq: 0, ai: aiEnabled() }
 		const { events, seq } = await getStore().load(space, data?.afterSeq ?? 0)
 		return { events, seq, ai: aiEnabled() }
 	})
