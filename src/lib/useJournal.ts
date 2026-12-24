@@ -382,9 +382,10 @@ export function useJournal() {
 		events: NudgeEvent[]
 		complete: boolean
 	} | null> => {
-		const local = () => {
+		// With what the server refused, as that stays on the list, but not a "Doing now" since replaced.
+		const local = (saved = ref.current.confirmed) => {
 			const known = sync() ?? ref.current.pending
-			return [...ref.current.confirmed, ...known.filter((e) => !refused.current.has(e.id))]
+			return [...ref.current.confirmed, ...dropOldPicks(saved, known, refused.current)]
 		}
 		try {
 			while (true) {
@@ -392,7 +393,7 @@ export function useJournal() {
 				const before = mark.current
 				const signal = AbortSignal.timeout(COPY_WAIT_MS)
 				const server = await loadJournal({ data: { afterSeq: 0 }, signal })
-				const events = withLocal(server.events, local())
+				const events = withLocal(server.events, local(server.events))
 				// If the list was deleted or swapped meanwhile, what came back is the one before it.
 				if (mark.current === before) return { events, complete: true }
 			}

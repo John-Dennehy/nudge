@@ -157,6 +157,39 @@ it('saves everything around a change the server refuses, which stays on the list
 	expect(replay(server.list).agreedId).toBe(goalId)
 })
 
+it('a copy to keep has goals the server refused, but not a "Doing now" since replaced', async () => {
+	vi.spyOn(console, 'warn').mockImplementation(() => {})
+	const server = fakeServer()
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
+		JSON.stringify(call.data.events).includes('Call mum')
+			? { ok: false, conflict: false, reason: 'No' }
+			: save?.(call as never)) as unknown as typeof appendEvents)
+	const { tab } = await openTab()
+	await add(tab, 'buy milk')
+	await add(tab, 'call mum')
+	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	const [milk = '', mum = ''] = listGoals(tab.current.state).map((g) => g.id)
+	await act(async () => void tab.current.dispatch({ type: 'agree', goalId: mum }))
+	expect(onServer(server.list)).toEqual(['Buy milk'])
+	const gathered = async () => {
+		const all = await tab.current.gatherAll()
+		const copy = replay(all?.events ?? [])
+		const titles = listGoals(copy).map((g) => g.title)
+		return { titles, doing: copy.agreedId, complete: all?.complete }
+	}
+	const titles = ['Buy milk', 'Call mum']
+	server.down = true
+	expect(await gathered()).toEqual({ titles, doing: mum, complete: false })
+	server.down = false
+	expect(await gathered()).toEqual({ titles, doing: mum, complete: true })
+
+	// Another device picks something else later, before this one has heard of it.
+	const later = new Date(Date.now() + 1000).toISOString()
+	server.list.push({ id: 'elsewhere', at: later, type: 'agreed', goalId: milk })
+	expect(await gathered()).toEqual({ titles, doing: milk, complete: true })
+})
+
 it('saves a lot of waiting changes in several goes, none bigger than the server takes', async () => {
 	const server = fakeServer()
 	server.down = true
