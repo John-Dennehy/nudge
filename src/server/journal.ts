@@ -1,9 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { deleteCookie, getCookie, setCookie } from '@tanstack/react-start/server'
 import { z } from 'zod'
-import { eventSchema } from '@/core/events'
-import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
-import { acceptBatch, MAX_BATCH, storable } from './accept'
+import { acceptBatch, saveSchema, storable } from './accept'
 import { makePairCode, normalisePairCode } from './pairCode'
 import { getStore } from './store'
 import { aiEnabled, suggestWithAi } from './untangleAi'
@@ -56,16 +54,7 @@ export const loadJournal = createServerFn({ method: 'GET' })
 	})
 
 export const appendEvents = createServerFn({ method: 'POST' })
-	.validator(
-		z.object({
-			afterSeq: z.number().int().min(0),
-			events: z
-				.array(eventSchema)
-				.min(1)
-				.max(MAX_BATCH)
-				.refine((events) => sizeOf(events) <= MAX_SAVE_BYTES, 'Too much in one save'),
-		}),
-	)
+	.validator(saveSchema)
 	.handler(async ({ data }) => {
 		const space = await currentSpace()
 		const store = getStore()
@@ -75,7 +64,7 @@ export const appendEvents = createServerFn({ method: 'POST' })
 		}
 		const batch = storable(data.events)
 		const verdict = acceptBatch(existing, batch, new Date())
-		if (!verdict.ok) return { ok: false as const, conflict: false as const, reason: verdict.reason }
+		if (!verdict.ok) return { ...verdict, conflict: false as const }
 		const result = await store.append(space, data.afterSeq, batch)
 		if (!result.ok) return { ok: false as const, conflict: true as const, seq }
 		return { ok: true as const, seq: result.seq }

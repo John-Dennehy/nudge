@@ -1,0 +1,108 @@
+import { expect, type Page, test } from '@playwright/test'
+
+/** Text at 200%, as set in the browser. */
+async function doubleText(page: Page) {
+	const browser = await page.context().newCDPSession(page)
+	await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+}
+
+/** The places the words of the menu and the name take up, and the width of the page. */
+const readTop = (page: Page) =>
+	page.locator('header').evaluate(async (header) => {
+		await document.fonts.ready
+		const words = (link: Element) => {
+			const range = document.createRange()
+			range.selectNodeContents(link)
+			const { left, right, top, bottom } = range.getBoundingClientRect()
+			return { left, right, top, bottom }
+		}
+		return { links: [...header.querySelectorAll('a')].map(words), width: window.innerWidth }
+	})
+
+for (const width of [320, 355, 390, 540, 600, 640, 768]) {
+	test(`with text at 200%, the menu never covers the name at ${width} wide`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 740 })
+		await doubleText(page)
+		await page.goto('/progress')
+		await expect(page.getByRole('link', { name: 'Progress' })).toBeVisible()
+		const { links, width: room } = await readTop(page)
+		expect(links).toHaveLength(3)
+		for (const [i, a] of links.entries()) {
+			expect(a.left).toBeGreaterThanOrEqual(0)
+			expect(a.right).toBeLessThanOrEqual(room)
+			for (const b of links.slice(i + 1)) {
+				const apart =
+					a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
+				expect(apart).toBe(true)
+			}
+		}
+	})
+}
+
+test('at normal text size on a small phone, the name and the menu share one line', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 640 })
+	await page.goto('/progress')
+	await expect(page.getByRole('link', { name: 'Progress' })).toBeVisible()
+	const { links } = await readTop(page)
+	const middles = links.map((link) => (link.top + link.bottom) / 2)
+	expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(5)
+})
+
+for (const width of [320, 330, 335, 360]) {
+	test(`with text at 200%, the "Progress" heading fits the screen at ${width} wide`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 740 })
+		await doubleText(page)
+		await page.goto('/progress')
+		const heading = page.getByRole('heading', { name: 'Progress', exact: true })
+		await expect(heading).toBeVisible()
+		const { left, right, loaded } = await heading.evaluate(async (h1) => {
+			await document.fonts.ready
+			const range = document.createRange()
+			range.selectNodeContents(h1)
+			const { left, right } = range.getBoundingClientRect()
+			return { left, right, loaded: [...document.fonts].some((f) => f.status === 'loaded') }
+		})
+		// Other lettering can be wider than Nudge's own.
+		test.skip(!loaded, 'Nudge’s own lettering did not load')
+		expect(left).toBeGreaterThanOrEqual(0)
+		expect(right).toBeLessThanOrEqual(width)
+	})
+}
+
+for (const width of [320, 340, 355, 390]) {
+	test(`with text at 200%, nothing pokes out of "Your space" at ${width} wide`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 740 })
+		await doubleText(page)
+		await page.goto('/progress')
+		const panel = page.getByRole('region', { name: 'Your space' })
+		const pokingOut = () =>
+			panel.evaluate(async (section) => {
+				await document.fonts.ready
+				const edge = section.getBoundingClientRect()
+				if (edge.right > window.innerWidth || edge.left < 0) return ['the panel itself']
+				return [...section.querySelectorAll('button, input, h2, h3, p, label')]
+					.filter((part) => {
+						const range = document.createRange()
+						range.selectNodeContents(part)
+						const right = Math.max(
+							part.getBoundingClientRect().right,
+							range.getBoundingClientRect().right,
+						)
+						return right > edge.right
+					})
+					.map((part) => part.textContent)
+			})
+		const start = panel.getByRole('button', { name: 'Delete everything' })
+		await expect(start).toBeVisible()
+		expect(await pokingOut()).toEqual([])
+		await start.click()
+		await expect(panel.getByRole('button', { name: 'Yes, delete it all' })).toBeVisible()
+		expect(await pokingOut()).toEqual([])
+	})
+}
