@@ -250,27 +250,101 @@ test('with the AI on, adding works without AbortSignal.any, as in older Safari',
 	expect(asked).toHaveLength(1)
 })
 
-test('going back up the list, a long dump in the box never covers what the keyboard is on', async ({
-	page,
-}) => {
-	await page.goto('/')
-	await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
-	await box(page).press('Enter')
-	await expect(page.getByRole('heading', { name: 'Everything (12)' })).toBeVisible()
-	await box(page).fill(Array.from({ length: 12 }, (_, i) => `half typed ${i}`).join('\n'))
-	await page.getByRole('button', { name: /^Post letter 11 · / }).focus()
-	const covered: string[] = []
-	for (let i = 0; i < 40; i++) {
-		await page.keyboard.press('Shift+Tab')
-		const stop = await page.evaluate(() => {
-			const now = document.activeElement
-			const form = document.querySelector('[data-quick-add]')
-			if (!now || !form || form.contains(now)) return null
-			const hidden = now.getBoundingClientRect().bottom <= form.getBoundingClientRect().bottom
-			return { name: now.textContent ?? '', hidden: hidden && !now.closest('header, nav') }
+for (const size of [
+	{ width: 390, height: 844 },
+	{ width: 1366, height: 768 },
+]) {
+	test.describe(`with a long list at ${size.width}`, () => {
+		test.use({ viewport: size })
+
+		test('typing in the box while scrolled down leaves the page where it was', async ({ page }) => {
+			await page.goto('/')
+			await box(page).fill(Array.from({ length: 30 }, (_, i) => `post letter ${i}`).join('\n'))
+			await box(page).press('Enter')
+			await expect(page.getByRole('heading', { name: 'Everything (30)' })).toBeVisible()
+			await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+			await page.evaluate(() => window.scrollTo(0, 1200))
+			const scrolled = () => page.evaluate(() => Math.round(window.scrollY))
+			await expect.poll(scrolled).toBe(1200)
+			// By position, as a person would: Playwright's own click scrolls the page first.
+			const at = await box(page).boundingBox()
+			if (!at) throw new Error('The box is not on the page')
+			await page.mouse.click(at.x + 40, at.y + at.height / 2)
+			await expect(box(page)).toBeFocused()
+			const places: number[] = [await scrolled()]
+			for (const letter of 'ring the vet') {
+				await page.keyboard.type(letter)
+				// The browser scrolls to the cursor on its next frame.
+				await page.evaluate(
+					() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+				)
+				places.push(await scrolled())
+			}
+			expect(new Set(places)).toEqual(new Set([1200]))
+			await expect(box(page)).toHaveValue('ring the vet')
 		})
-		if (!stop) break
-		if (stop.hidden) covered.push(stop.name)
-	}
-	expect(covered).toEqual([])
+
+		for (const [what, lines] of [
+			['nothing', 0],
+			['a long dump', 12],
+		] as const) {
+			test(`with ${what} in the box, it never covers what the keyboard is on`, async ({ page }) => {
+				await page.goto('/')
+				await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
+				await box(page).press('Enter')
+				await expect(page.getByRole('heading', { name: 'Everything (12)' })).toBeVisible()
+				await box(page).fill(Array.from({ length: lines }, (_, i) => `half typed ${i}`).join('\n'))
+				await page.getByRole('button', { name: /^Post letter 11 · / }).focus()
+
+				const covered: string[] = []
+				/** Moves on once. Says if that's in the box, and notes anything the box covers. */
+				const move = async (key: string) => {
+					await page.keyboard.press(key)
+					const stop = await page.evaluate(() => {
+						const now = document.activeElement
+						const form = document.querySelector('[data-quick-add]')
+						if (!now || !form) throw new Error('Nothing to look at')
+						const hidden = now.getBoundingClientRect().bottom <= form.getBoundingClientRect().bottom
+						return { name: now.textContent ?? '', hidden, inBox: form.contains(now) }
+					})
+					if (stop.hidden && !stop.inBox) covered.push(`${key}: ${stop.name}`)
+					return stop.inBox
+				}
+				let back = 1
+				while (!(await move('Shift+Tab'))) back += 1
+				expect(back).toBeGreaterThan(20)
+				// From the box down the list again, starting from far below it.
+				await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+				while (await move('Tab'));
+				for (let i = 0; i < 20; i++) await move('Tab')
+				expect(covered).toEqual([])
+			})
+		}
+	})
+}
+
+test('words put back after a failed add leave the cursor where it was', async ({ context }) => {
+	const asked = await pretendAi(context)
+	let fail = () => {}
+	const failing = new Promise<void>((resolve) => {
+		fail = resolve
+	})
+	// Holds the AI's answer back, so there's time to type the next thing.
+	await context.route(/_serverFn/, async (route) => {
+		const request = route.request()
+		if (request.method() === 'POST' && !(request.postData() ?? '').includes('"events"'))
+			await failing
+		return route.fallback()
+	})
+	const page = await open(context)
+	await box(page).fill('ring the vet')
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
+	await page.keyboard.type('post letter')
+	for (let i = 0; i < 'letter'.length; i++) await page.keyboard.press('ArrowLeft')
+	await breakAdding(page, 0)
+	fail()
+	await expect(sorry(page)).toBeVisible()
+	await page.keyboard.type('the ')
+	await expect(box(page)).toHaveValue('ring the vet\npost the letter')
+	expect(asked).toHaveLength(1)
 })

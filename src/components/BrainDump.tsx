@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { keepWords } from '@/lib/needsLogin'
 import { type HeldWords, holdWords } from '@/lib/typedWords'
 
@@ -88,8 +89,14 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 			mine.done()
 			latest.current = withWords(latest.current)
 			held.current?.keep(latest.current)
-			setText(withWords)
+			const { selectionStart, selectionEnd } = box.current
+			flushSync(() => setText(withWords))
 			setFailed(true)
+			// New text sends the cursor to the end. Keep it where they were typing.
+			if (document.activeElement === box.current) {
+				const above = words.length + 1
+				box.current.setSelectionRange(selectionStart + above, selectionEnd + above)
+			}
 		} finally {
 			stopKeeping()
 			onTheirWay.current.delete(leaving)
@@ -146,7 +153,11 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 				</div>
 				<p
 					role="status"
-					className={failed || note || adding ? 'mt-2 px-1 text-sm text-muted' : 'sr-only'}
+					className={
+						failed || note || adding
+							? `mt-2 px-1 text-sm ${failed ? 'text-apricot' : 'text-muted'}`
+							: 'sr-only'
+					}
 				>
 					{failed
 						? 'That couldn’t be added. Your words are back in the box, so you can try again.'
