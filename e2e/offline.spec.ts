@@ -3,6 +3,7 @@ import { createServer, request as forward, type ServerResponse } from 'node:http
 import type { AddressInfo } from 'node:net'
 import { type BrowserContext, test as base, expect, type Page } from '@playwright/test'
 import { LOGIN_PORT, OLDER_PORT, PORT, TEST_PASSWORD } from '../playwright.config'
+import { expectOneLine, SMALL_PHONE } from './oneLine'
 
 /**
  * One address in front of the test copies of the site. It can move to another version, as putting
@@ -77,7 +78,7 @@ const test = base.extend<{ site: Site }>({
 	},
 })
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
+const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/i })
 const goal = (page: Page, title: string) =>
 	page.getByRole('button', { name: new RegExp(`^${title} · `) })
 const saved = (page: Page) => page.getByText('Saved', { exact: true })
@@ -486,6 +487,11 @@ test('a page asked to log in throws away what is kept, even with no page of Nudg
 	await page.goto(site.url)
 	await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible()
 	await expect(page.getByText(/plants/i)).toHaveCount(0)
+
+	await page.setViewportSize(SMALL_PHONE)
+	await expectOneLine(page.getByRole('heading', { name: 'No connection' }))
+	await expectOneLine(page.getByText('Go online. Nothing is deleted.'))
+	await expectOneLine(page.getByRole('link', { name: 'Try again' }))
 })
 
 /** Two open tabs with a goal in them, logged in and ready for offline. */
