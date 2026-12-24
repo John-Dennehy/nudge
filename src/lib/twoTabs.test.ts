@@ -5,6 +5,7 @@ import { listGoals, replay } from '@/core/journal'
 import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
+import { acceptBatch } from '@/server/accept'
 import { appendEvents, loadJournal } from '@/server/journal'
 import { leaveSpace } from './browserCopy'
 import { useJournal } from './useJournal'
@@ -208,6 +209,47 @@ it('saves a lot of waiting changes in several goes, none bigger than the server 
 	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
 	expect(sizes.length).toBeGreaterThan(1)
 	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
+})
+
+it('asks once at each look about changes from a fast clock, however many, and saves them in time', async () => {
+	vi.spyOn(console, 'warn').mockImplementation(() => {})
+	const server = fakeServer()
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	let now = new Date()
+	vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) => {
+		const verdict = acceptBatch(server.list, call.data.events, now)
+		return verdict.ok ? save?.(call as never) : { ...verdict, conflict: false }
+	}) as unknown as typeof appendEvents)
+	const day = 86_400_000
+	const ahead = (events: NudgeEvent[]) =>
+		events.map((e) => ({ ...e, at: new Date(Date.now() + day).toISOString() }))
+	const letters = Array.from({ length: 60 }, (_, i) => `post letter ${i}`)
+	const [milk] = dumps('buy milk')
+	if (milk?.type !== 'dumped') throw new Error('No dump')
+	const picked = { id: 'p', at: milk.at, type: 'agreed', goalId: milk.goals[0]?.id } as NudgeEvent
+	// The clock was put right again half way through.
+	const waiting = [...ahead(dumps(...letters)), milk, picked]
+	writeOldCopy([], waiting)
+
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	expect(server.list).toEqual([milk, picked])
+	expect(titles(tab)).toHaveLength(61)
+
+	vi.mocked(appendEvents).mockClear()
+	vi.mocked(loadJournal).mockClear()
+	const look = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+	await look()
+	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	expect(appendEvents).toHaveBeenCalledTimes(1)
+	expect(loadJournal).toHaveBeenCalledTimes(1)
+	expect(titles(tab)).toHaveLength(61)
+
+	now = new Date(Date.now() + day)
+	await look()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(server.list).toEqual([milk, picked, ...waiting.slice(0, 60)])
+	expect(titles(tab)).toHaveLength(61)
 })
 
 it('keeps unsaved goals on screen if storage is blocked part-way, even after an earlier delete', async () => {

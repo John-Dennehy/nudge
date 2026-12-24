@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
@@ -17,6 +17,11 @@ export const Route = createFileRoute('/progress')({
 	component: ProgressPage,
 })
 
+/** For when the server can't be reached, or a web page answered in its place. */
+const FAILED = 'That didn’t work. Try again.'
+/** A call can go unanswered for good, so after this long another press tries again. */
+const WAIT_MS = 15_000
+
 function ProgressPage() {
 	const { state, events, calibration, gatherAll } = useJournal()
 	const now = useMemo(() => new Date(), [])
@@ -30,9 +35,9 @@ function ProgressPage() {
 	const lines = progressLines(progress.allTime)
 
 	return (
-		<div className="space-y-10 pt-4">
+		<div className="@container space-y-10 pt-4">
 			<section className="space-y-3">
-				<h1 className="text-4xl font-bold">Progress</h1>
+				<h1 className="text-4xl font-bold @max-[8.5rem]:-ml-2">Progress</h1>
 				<p className="text-lg text-muted">
 					The work that’s easy to miss. Wins and misses both count: every miss is something learned.
 				</p>
@@ -133,6 +138,38 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 	const [copying, setCopying] = useState(false)
 	const [copyNote, setCopyNote] = useState('')
 	const inputId = useId()
+	const [failed, setFailed] = useState<'code' | 'delete' | null>(null)
+	const waitUntil = useRef({ code: 0, delete: 0 })
+
+	/**
+	 * Pressing again while waiting does nothing. Only the newest press can show a failure, and never
+	 * once a try has worked.
+	 */
+	const press = (what: 'code' | 'delete', work: () => Promise<void>) => {
+		if (performance.now() < waitUntil.current[what]) return
+		const until = performance.now() + WAIT_MS
+		waitUntil.current[what] = until
+		setFailed(null)
+		work().then(
+			() => {
+				waitUntil.current[what] = performance.now() + WAIT_MS
+				setFailed((now) => (now === what ? null : now))
+			},
+			() => {
+				if (waitUntil.current[what] !== until) return
+				waitUntil.current[what] = 0
+				setFailed(what)
+			},
+		)
+	}
+
+	/** Nudge keeps only the newest code, so once another press is sent, this one's reply is ignored. */
+	const getCode = async () => {
+		const pressed = waitUntil.current.code
+		const answer = await oneTabAtATime(() => createPairCode())
+		if (typeof answer?.code !== 'string' || waitUntil.current.code !== pressed) throw answer
+		setCode(answer)
+	}
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
@@ -177,7 +214,10 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 	}
 
 	return (
-		<section aria-labelledby="devices" className="panel space-y-6 p-6">
+		<section
+			aria-labelledby="devices"
+			className="panel space-y-6 p-6 @max-[18rem]:-mx-2 @max-[18rem]:p-3 @max-[18rem]:wrap-anywhere @max-[18rem]:[&_button]:px-3"
+		>
 			<div>
 				<h2 id="devices" className="text-2xl font-bold">
 					Your space
@@ -196,17 +236,24 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 						minutes.
 					</p>
 				) : (
-					<button
-						type="button"
-						className="btn-quiet"
-						onClick={async () => setCode(await oneTabAtATime(() => createPairCode()))}
-					>
+					<button type="button" className="btn-quiet" onClick={() => press('code', getCode)}>
 						Get a linking code
 					</button>
 				)}
+				{failed === 'code' && (
+					<p role="alert" className="text-sm text-apricot">
+						{FAILED}
+					</p>
+				)}
 			</div>
 
-			<form onSubmit={join} className="space-y-2">
+			<form
+				onSubmit={(e) => {
+					setMessage(null)
+					join(e).catch(() => setMessage(FAILED))
+				}}
+				className="space-y-2"
+			>
 				<label htmlFor={inputId} className="block text-lg font-bold">
 					Have a code from another device?
 				</label>
@@ -250,10 +297,21 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 				{confirming ? (
 					<div className="flex flex-wrap items-center gap-3">
 						<p>This can’t be undone. All goals, reflections and progress will go.</p>
-						<button type="button" className="btn bg-apricot text-surface" onClick={remove}>
+						<button
+							type="button"
+							className="btn bg-apricot text-surface"
+							onClick={() => press('delete', remove)}
+						>
 							Yes, delete it all
 						</button>
-						<button type="button" className="btn-ghost" onClick={() => setConfirming(false)}>
+						<button
+							type="button"
+							className="btn-ghost"
+							onClick={() => {
+								setFailed(null)
+								setConfirming(false)
+							}}
+						>
 							Keep it
 						</button>
 					</div>
@@ -261,6 +319,11 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					<button type="button" className="btn-quiet" onClick={() => setConfirming(true)}>
 						Delete everything
 					</button>
+				)}
+				{failed === 'delete' && (
+					<p role="alert" className="text-sm text-apricot">
+						{FAILED}
+					</p>
 				)}
 			</div>
 		</section>

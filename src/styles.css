@@ -92,6 +92,28 @@
 	@apply text-xs font-bold uppercase tracking-[0.16em] text-muted;
 }
 
+/*
+ * With very large text on a phone, the menu goes under the name rather than over it. Its links
+ * hold less space at the sides then, and line up with the name.
+ */
+header:has(> nav) {
+	container-type: inline-size;
+	flex-wrap: wrap;
+	column-gap: 0.5rem;
+
+	> nav {
+		flex-wrap: wrap;
+	}
+	@container (width < 18rem) {
+		> nav {
+			margin-inline: -0.5rem;
+		}
+		> nav > a {
+			padding-inline: 0.5rem;
+		}
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
