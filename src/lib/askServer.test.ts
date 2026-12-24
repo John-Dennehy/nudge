@@ -60,8 +60,8 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-it('gives up on a call with no answer, waiting longer each time until there is one', async () => {
-	for (const times of [1, 2, 4, 8, 16, 32]) await expectGivenUpAfter(Math.ceil(LIMIT * times))
+it('gives up on a call with no answer, waiting longer each time until there is one, up to 8 times as long', async () => {
+	for (const times of [1, 2, 4, 8, 8, 8]) await expectGivenUpAfter(Math.ceil(LIMIT * times))
 	vi.mocked(server.appendEvents).mockResolvedValueOnce({ ok: true, seq: 1 } as never)
 	const saving = start()
 	await vi.advanceTimersByTimeAsync(0)
@@ -101,6 +101,41 @@ it('passes on any other failure as it is', async () => {
 	await vi.advanceTimersByTimeAsync(0)
 	expect(saving.state).toBe('failed')
 	await expectGivenUpAfter(Math.ceil(LIMIT))
+})
+
+/** The next call gets this answer after a while, and fails because of it, as a refusal does. */
+function refuseAfter(ms: number, status: number) {
+	const refusal = new Response('No', { status })
+	vi.stubGlobal('fetch', () => new Promise((done) => setTimeout(() => done(refusal), ms)))
+	vi.mocked(server.appendEvents).mockImplementationOnce((async (call: Call) => {
+		throw await call.fetch('/')
+	}) as never)
+	return refusal
+}
+
+it.each([401, 503])(
+	'ends the longer wait on a quick %i, and passes it on as it is',
+	async (status) => {
+		await expectGivenUpAfter(Math.ceil(LIMIT))
+		const refusal = refuseAfter(1000, status)
+		const failure = save({ data: SMALL }).catch((error) => error)
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(await failure).toBe(refusal)
+		await expectGivenUpAfter(Math.ceil(LIMIT))
+	},
+)
+
+it('keeps the longer wait after a slow refusal, or a failure with no answer', async () => {
+	await expectGivenUpAfter(Math.ceil(LIMIT))
+	refuseAfter(16_000, 503)
+	const slow = start()
+	await vi.advanceTimersByTimeAsync(16_000)
+	expect(slow.state).toBe('failed')
+	vi.mocked(server.appendEvents).mockRejectedValueOnce(new Error('offline'))
+	const offline = start()
+	await vi.advanceTimersByTimeAsync(0)
+	expect(offline.state).toBe('failed')
+	await expectGivenUpAfter(Math.ceil(LIMIT * 2))
 })
 
 it('leaves a slow phone time to send a big change', async () => {
