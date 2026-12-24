@@ -400,10 +400,10 @@ test('the download has a goal another tab could not save, online or not', async 
 		return file.goals.map((g: { title: string }) => g.title).sort()
 	}
 	expect(await downloaded()).toEqual(['Call the bank', 'Water the plants'])
-	await expect(progress.getByText(/may be missing changes from your other devices/)).toBeVisible()
+	await expect(progress.getByText('Might not be all. Don’t delete yet.')).toBeVisible()
 	await backOnline()
 	expect(await downloaded()).toEqual(['Call the bank', 'Water the plants'])
-	await expect(progress.getByText(/may be missing changes/)).toHaveCount(0)
+	await expect(progress.getByText(/Might not be all/)).toHaveCount(0)
 })
 
 test('a linking code asked for during the very first save is for the same list', async ({
