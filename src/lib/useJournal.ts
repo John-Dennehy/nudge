@@ -79,6 +79,15 @@ function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[]
 }
 
 /**
+ * Something else can answer in the server's place, such as a Wi-Fi sign-in page. Fails the call
+ * then, as if there had been no connection. Thrown as it came, so a refusal still looks like one.
+ */
+function ours<T>(answer: T, isOurs: (answer: T) => boolean): T {
+	if (!isOurs(answer)) throw answer
+	return answer
+}
+
+/**
  * Which of the changes sent didn't pass the server's checks (core/events.ts), from its error: a
  * list of what's wrong and where. Nothing if it failed for any other reason, such as no connection.
  */
@@ -234,7 +243,10 @@ export function useJournal() {
 
 	/** Loads the whole journal and puts unsaved changes on top. */
 	const catchUp = useCallback(async () => {
-		const server = await loadJournal({ data: { afterSeq: 0 } })
+		const server = ours(
+			await loadJournal({ data: { afterSeq: 0 } }),
+			(a) => Array.isArray(a.events) && Number.isInteger(a.seq),
+		)
 		const known = sync()
 		if (known) {
 			// All of `known`, even ones that didn't fit on the copy here: they may fit on this one.
@@ -282,7 +294,11 @@ export function useJournal() {
 		const batch = oneSave(canSend(ref.current, refused.current), oneAtATime.current ? 1 : 50)
 		if (!batch.length) return true
 		sent.current = batch
-		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
+		const result = ours(await appendEvents({ data: { afterSeq: seq, events: batch } }), (a) =>
+			// A web page comes back as a Response, which has an `ok` of its own. A save that worked
+			// always moves the list on, or the same one would go again at once.
+			a.ok ? Number.isInteger(a.seq) && a.seq > seq : 'conflict' in a,
+		)
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
 			// another tab saved to the new one). Catch up, then replay what's left on top.
