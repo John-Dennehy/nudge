@@ -2,7 +2,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { deleteCookie, getCookie, setCookie } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { eventSchema } from '@/core/events'
-import { acceptBatch, MAX_BATCH } from './accept'
+import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
+import { acceptBatch, MAX_BATCH, storable } from './accept'
 import { makePairCode, normalisePairCode } from './pairCode'
 import { getStore } from './store'
 import { aiEnabled, suggestWithAi } from './untangleAi'
@@ -58,7 +59,11 @@ export const appendEvents = createServerFn({ method: 'POST' })
 	.validator(
 		z.object({
 			afterSeq: z.number().int().min(0),
-			events: z.array(eventSchema).min(1).max(MAX_BATCH),
+			events: z
+				.array(eventSchema)
+				.min(1)
+				.max(MAX_BATCH)
+				.refine((events) => sizeOf(events) <= MAX_SAVE_BYTES, 'Too much in one save'),
 		}),
 	)
 	.handler(async ({ data }) => {
@@ -68,9 +73,10 @@ export const appendEvents = createServerFn({ method: 'POST' })
 		if (seq !== data.afterSeq) {
 			return { ok: false as const, conflict: true as const, seq }
 		}
-		const verdict = acceptBatch(existing, data.events, new Date())
+		const batch = storable(data.events)
+		const verdict = acceptBatch(existing, batch, new Date())
 		if (!verdict.ok) return { ok: false as const, conflict: false as const, reason: verdict.reason }
-		const result = await store.append(space, data.afterSeq, data.events)
+		const result = await store.append(space, data.afterSeq, batch)
 		if (!result.ok) return { ok: false as const, conflict: true as const, seq }
 		return { ok: true as const, seq: result.seq }
 	})

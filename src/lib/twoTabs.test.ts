@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import { listGoals, replay } from '@/core/journal'
+import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { appendEvents, loadJournal } from '@/server/journal'
@@ -114,25 +115,65 @@ it('keeps unsaved goals stored by the version before this one', async () => {
 	expect(titles(again.tab)).toEqual(['Call mum', 'Water the plants'])
 })
 
-it('does not bring back a change the server refused, from this tab or another', async () => {
-	vi.mocked(loadJournal).mockResolvedValue(saved([]))
-	vi.mocked(appendEvents).mockRejectedValue(new Error('offline'))
-	const one = await openTab()
-	await add(one.tab, 'call mum')
-	const two = await openTab()
-	expect(titles(two.tab)).toEqual(['Call mum'])
-
-	vi.mocked(appendEvents).mockResolvedValue({ ok: false, conflict: false, reason: 'No' })
+it('saves everything around a change the server refuses, which stays on the list in every tab', async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {})
-	await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
+	const server = fakeServer()
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	let refusing = true
+	vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
+		refusing && JSON.stringify(call.data.events).includes('Call mum')
+			? { ok: false, conflict: false, reason: 'No' }
+			: save?.(call as never)) as unknown as typeof appendEvents)
+	server.down = true
+	const one = await openTab()
+	for (const text of ['buy milk', 'call mum', 'water the plants']) await add(one.tab, text)
+	const goalId = listGoals(one.tab.current.state)[1]?.id ?? ''
+	await act(async () => void one.tab.current.dispatch({ type: 'agree', goalId }))
+	const two = await openTab()
+
+	server.down = false
+	await tellTabs()
 	for (const { tab } of [one, two]) {
 		await waitFor(() => expect(tab.current.status).toBe('problem'))
-		expect(titles(tab)).toEqual([])
+		expect(titles(tab).sort()).toEqual(['Buy milk', 'Call mum', 'Water the plants'])
+		expect(tab.current.state.agreedId).toBe(goalId)
 	}
-	expect(Object.keys(localStorage).filter((k) => k.startsWith('nudge_unsaved'))).toEqual([])
-	vi.mocked(appendEvents).mockRejectedValue(new Error('offline'))
-	await add(one.tab, 'water the plants')
-	expect(titles(one.tab)).toEqual(['Water the plants'])
+	expect(onServer(server.list)).toEqual(['Buy milk', 'Water the plants'])
+	await add(one.tab, 'post the letter')
+	await waitFor(() => expect(onServer(server.list)).toContain('Post the letter'))
+
+	one.close()
+	two.close()
+	refusing = false
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(onServer(server.list)).toEqual([
+		'Buy milk',
+		'Water the plants',
+		'Post the letter',
+		'Call mum',
+	])
+	expect(replay(server.list).agreedId).toBe(goalId)
+})
+
+it('saves a lot of waiting changes in several goes, none bigger than the server takes', async () => {
+	const server = fakeServer()
+	server.down = true
+	const first = await openTab()
+	// As many goals as the box can make from ordinary letters, three times.
+	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
+	const shown = titles(first.tab)
+	expect(shown).toHaveLength(3 * 2666)
+	first.close()
+
+	server.down = false
+	vi.mocked(appendEvents).mockClear()
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(onServer(server.list)).toEqual(shown)
+	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
+	expect(sizes.length).toBeGreaterThan(1)
+	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
 })
 
 it('keeps unsaved goals on screen if storage is blocked part-way, even after an earlier delete', async () => {
@@ -550,3 +591,22 @@ for (const storage of ['working', 'full'] as const) {
 		expect(onServer(server.list).sort()).toEqual([...all, 'Water the plants'].sort())
 	})
 }
+
+it('reads the list once for a long run of unsaved changes from another tab, not once for each', async () => {
+	const server = fakeServer()
+	server.down = true
+	const { tab } = await openTab()
+	// Another tab puts back a long list: a key, and an event, for every change.
+	const list = dumps(...Array.from({ length: 100 }, (_, i) => `phone shop ${i + 1}`))
+	const reads = vi.spyOn(Storage.prototype, 'getItem')
+	await act(async () => {
+		for (const [n, event] of list.entries()) {
+			const key = `nudge_unsaved_v1:${event.id}`
+			localStorage.setItem(key, JSON.stringify({ n, event }))
+			window.dispatchEvent(new StorageEvent('storage', { key }))
+		}
+	})
+	await waitFor(() => expect(titles(tab)).toHaveLength(100))
+	// Once for each would be thousands.
+	expect(reads.mock.calls.length).toBeLessThan(list.length * 10)
+})
