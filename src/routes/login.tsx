@@ -29,7 +29,7 @@ function Login() {
 				/>
 				{wrong && (
 					<p id="wrong" role="alert" className="text-sm text-apricot">
-						That password didn’t work. Have another go.
+						That didn’t work. Have another go.
 					</p>
 				)}
 			</div>

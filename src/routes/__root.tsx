@@ -113,11 +113,9 @@ function RootLayout() {
 function LogInElsewhere() {
 	return (
 		<div role="alert" className="panel mx-auto mt-10 max-w-md space-y-5 p-6">
-			<h1 className="text-3xl font-bold">Log in again to save your last change</h1>
-			<p>
-				This browser couldn’t keep it, so it’s only in this tab. Leave this tab open, log in from a
-				new one, then come back here.
-			</p>
+			<h1 className="text-3xl font-bold">Not saved yet</h1>
+			<p>Keep this tab open, or it’s lost.</p>
+			<p>Log in, then come back here.</p>
 			<a href="/login" target="_blank" rel="noopener" className="btn-primary">
 				Log in, in a new tab
 			</a>

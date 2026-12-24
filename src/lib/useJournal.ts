@@ -80,6 +80,15 @@ function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[]
 }
 
 /**
+ * Something else can answer in the server's place, such as a Wi-Fi sign-in page. Fails the call
+ * then, as if there had been no connection. Thrown as it came, so a refusal still looks like one.
+ */
+function ours<T>(answer: T, isOurs: (answer: T) => boolean): T {
+	if (!isOurs(answer)) throw answer
+	return answer
+}
+
+/**
  * Which of the changes sent didn't pass the server's checks (core/events.ts), from its error: a
  * list of what's wrong and where. Nothing if it failed for any other reason, such as no connection.
  */
@@ -237,7 +246,10 @@ export function useJournal() {
 
 	/** Loads the whole journal and puts unsaved changes on top. */
 	const catchUp = useCallback(async () => {
-		const server = await loadJournal({ data: { afterSeq: 0 } })
+		const server = ours(
+			await loadJournal({ data: { afterSeq: 0 } }),
+			(a) => Array.isArray(a.events) && Number.isInteger(a.seq),
+		)
 		setLoggedIn(true)
 		const known = sync()
 		if (known) {
@@ -286,7 +298,11 @@ export function useJournal() {
 		const batch = oneSave(canSend(ref.current, refused.current), oneAtATime.current ? 1 : 50)
 		if (!batch.length) return true
 		sent.current = batch
-		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
+		const result = ours(await appendEvents({ data: { afterSeq: seq, events: batch } }), (a) =>
+			// A web page comes back as a Response, which has an `ok` of its own. A save that worked
+			// always moves the list on, or the same one would go again at once.
+			a.ok ? Number.isInteger(a.seq) && a.seq > seq : 'conflict' in a,
+		)
 		setLoggedIn(true)
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
@@ -389,9 +405,10 @@ export function useJournal() {
 		events: NudgeEvent[]
 		complete: boolean
 	} | null> => {
-		const local = () => {
+		// With what the server refused, as that stays on the list, but not a "Doing now" since replaced.
+		const local = (saved = ref.current.confirmed) => {
 			const known = sync() ?? ref.current.pending
-			return [...ref.current.confirmed, ...known.filter((e) => !refused.current.has(e.id))]
+			return [...ref.current.confirmed, ...dropOldPicks(saved, known, refused.current)]
 		}
 		try {
 			while (true) {
@@ -399,7 +416,7 @@ export function useJournal() {
 				const before = mark.current
 				const signal = AbortSignal.timeout(COPY_WAIT_MS)
 				const server = await loadJournal({ data: { afterSeq: 0 }, signal })
-				const events = withLocal(server.events, local())
+				const events = withLocal(server.events, local(server.events))
 				// If the list was deleted or swapped meanwhile, what came back is the one before it.
 				if (mark.current === before) return { events, complete: true }
 			}

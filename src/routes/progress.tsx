@@ -169,15 +169,12 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 				JSON.stringify(exportJournal(all.events, now, old), null, 2),
 			)
 			if (!all.complete) {
-				setCopyNote(
-					'Nudge couldn’t get to your saved goals, so this file only has what’s in this browser. It may be missing changes from your other devices. Try again before you delete anything.',
-				)
+				// Only what's in this browser: other devices may have saved more.
+				setCopyNote('Might not be all. Don’t delete yet.')
 			}
 		} else {
 			setCopyNote(
-				all.complete
-					? 'There’s nothing to download yet.'
-					: 'Nudge couldn’t get to your saved goals, so nothing was downloaded. Try again in a bit.',
+				all.complete ? 'There’s nothing to download yet.' : 'Couldn’t get your goals. Try again.',
 			)
 		}
 	}
@@ -242,10 +239,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Keep a copy</h3>
-				<p className="text-sm text-muted">
-					Saves a file with all your goals and everything that happened to them. It’s private, so
-					keep it somewhere safe.
-				</p>
+				<p className="text-sm text-muted">All your goals. Keep it private.</p>
 				<button
 					type="button"
 					className="btn-quiet"

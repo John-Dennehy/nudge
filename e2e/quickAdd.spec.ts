@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { expectOneLine, SMALL_PHONE } from './oneLine'
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
+const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/i })
 const goal = (page: Page, title: string) =>
 	page.getByRole('button', { name: new RegExp(`^${title} · `) })
 const saved = (page: Page) => page.getByText('Saved', { exact: true })
@@ -143,7 +144,7 @@ const keptWords = (page: Page) =>
 			.filter((key) => key.startsWith('nudge_typed_v1:'))
 			.map((key) => JSON.parse(localStorage.getItem(key) ?? '').text),
 	)
-const sorry = (page: Page) => page.getByText(/^That couldn’t be added/)
+const sorry = (page: Page) => page.getByText('Not added. Your words are back.')
 
 test('after a failed add the words are back in the box, with a message, and go in once', async ({
 	context,
@@ -191,6 +192,52 @@ test('a long dump that fails part way adds nothing, so trying again adds it once
 	await page.reload()
 	await expect(page.getByRole('heading', { name: 'Everything (20)' })).toBeVisible()
 	await expect(box(page)).toHaveValue('')
+})
+
+/** A hint in an empty box can't be measured like other words, so this compares the widths. */
+const hintFits = (page: Page) =>
+	box(page).evaluate(async (field: HTMLTextAreaElement) => {
+		await document.fonts.ready
+		const style = getComputedStyle(field)
+		const pen = document.createElement('canvas').getContext('2d')
+		if (!pen) throw new Error('No canvas')
+		pen.font = style.font
+		const space =
+			field.clientWidth -
+			Number.parseFloat(style.paddingLeft) -
+			Number.parseFloat(style.paddingRight)
+		return pen.measureText(field.placeholder).width <= space
+	})
+
+test('the words around the box fit on one line on a small phone', async ({ context }) => {
+	const page = await open(context)
+	await page.setViewportSize(SMALL_PHONE)
+	await expectOneLine(page.getByText('On your mind?', { exact: true }))
+	await expectOneLine(page.getByRole('button', { name: 'Add', exact: true }))
+	await expectOneLine(page.getByText('Untangled here. Nothing is sent to an AI.'))
+	expect(await hintFits(page)).toBe(true)
+
+	await breakAdding(page, 1)
+	await box(page).fill('call the bank today')
+	await box(page).press('Enter')
+	await expectOneLine(sorry(page))
+	await mend(page)
+	await box(page).press('Enter')
+	await expectOneLine(page.getByText('Added: Call the bank · 5 min · today'))
+	expect(await hintFits(page)).toBe(true)
+
+	await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
+	await box(page).press('Enter')
+	await expectOneLine(page.getByText('Untangled into 12 separate things.'))
+})
+
+test('with nothing left to pick, saying so takes one line on a small phone', async ({ page }) => {
+	await page.setViewportSize(SMALL_PHONE)
+	await page.goto('/')
+	await box(page).fill('call the bank')
+	await box(page).press('Enter')
+	await page.getByRole('button', { name: /^Remove/ }).click()
+	await expectOneLine(page.getByText('Nothing ready. Add one above.'))
 })
 
 /** Tells the page the AI is on. Its server has none, so each call is counted, then fails. */

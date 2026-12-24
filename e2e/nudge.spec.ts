@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { type Browser, expect, type Page, test } from '@playwright/test'
+import { expectOneLine, SMALL_PHONE } from './oneLine'
 
 async function dump(page: Page, text: string) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('textbox', { name: /on your mind/i }).fill(text)
 	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
@@ -101,7 +102,7 @@ test('everything can be downloaded as a file', async ({ page }) => {
 	expect(name).toMatch(/^nudge-\d{4}-\d{2}-\d{2}\.json$/)
 	expect(titles).toEqual(['Post the letter'])
 	expect(file.events[0]).toMatchObject({ type: 'dumped' })
-	await expect(page.getByText(/couldn’t get to your saved goals/)).toHaveCount(0)
+	await expect(page.getByText(/Might not be all/)).toHaveCount(0)
 })
 
 test('the download has what other devices saved, or says it may not', async ({ page, browser }) => {
@@ -120,16 +121,44 @@ test('the download has what other devices saved, or says it may not', async ({ p
 	// With the server out of reach, it still saves this browser's copy, and says what that means.
 	await page.route(/_serverFn/, (route) => route.abort())
 	expect((await downloadAll(page)).titles).toEqual(['Water the plants'])
-	await expect(page.getByText(/may be missing changes from your other devices/)).toBeVisible()
+	await expect(page.getByText('Might not be all. Don’t delete yet.')).toBeVisible()
 
 	// With nothing here either, it doesn't claim there is nothing to download.
 	await page.evaluate(() => localStorage.clear())
 	await page.reload()
 	await downloadButton(page).click()
-	await expect(
-		page.getByText(/couldn’t get to your saved goals, so nothing was downloaded/),
-	).toBeVisible()
+	await expect(page.getByText('Couldn’t get your goals. Try again.')).toBeVisible()
 	await expect(page.getByText(/nothing to download yet/)).toHaveCount(0)
+})
+
+test('the words about the download fit on one line on a small phone', async ({ page }) => {
+	await page.setViewportSize(SMALL_PHONE)
+	await page.goto('/progress')
+	await expectOneLine(page.getByRole('heading', { name: 'Keep a copy' }))
+	await expectOneLine(page.getByText('All your goals. Keep it private.'))
+	await expectOneLine(downloadButton(page))
+	await downloadButton(page).click()
+	await expectOneLine(page.getByText('There’s nothing to download yet.'))
+
+	let answer = () => {}
+	const held = new Promise<void>((resolve) => {
+		answer = resolve
+	})
+	await page.route(/_serverFn/, async (route) => {
+		await held
+		await route.abort()
+	})
+	await downloadButton(page).click()
+	await expectOneLine(page.getByRole('button', { name: 'Getting everything…' }))
+	answer()
+	await expectOneLine(page.getByText('Couldn’t get your goals. Try again.'))
+
+	await page.unroute(/_serverFn/)
+	await dump(page, 'water the plants today')
+	await page.goto('/progress')
+	await page.route(/_serverFn/, (route) => route.abort())
+	await downloadAll(page)
+	await expectOneLine(page.getByText('Might not be all. Don’t delete yet.'))
 })
 
 test('the download has finished tasks from the first version of Nudge', async ({ page }) => {
@@ -221,5 +250,5 @@ test('delete everything starts afresh', async ({ page }) => {
 	await page.getByRole('button', { name: 'Delete everything' }).click()
 	await page.getByRole('button', { name: 'Yes, delete it all' }).click()
 	await expect(page).toHaveURL(/:\d+\/$/)
-	await expect(page.getByRole('textbox', { name: "What's on your mind?" })).toBeVisible()
+	await expect(page.getByRole('textbox', { name: 'On your mind?' })).toBeVisible()
 })

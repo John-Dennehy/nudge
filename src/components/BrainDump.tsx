@@ -128,7 +128,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 					htmlFor={id}
 					className={first ? 'mb-3 block font-display text-2xl font-bold' : 'sr-only'}
 				>
-					{first ? "What's on your mind?" : 'Anything else on your mind?'}
+					{first ? 'On your mind?' : 'Anything else on your mind?'}
 				</label>
 				<div className="flex items-end gap-2">
 					<textarea
@@ -144,7 +144,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 						enterKeyHint="done"
 						aria-describedby={`${id}-ai`}
 						rows={first ? 3 : Math.min(text.split('\n').length, 6)}
-						placeholder={first ? 'Call the dentist, reply to Sam…' : 'Anything else?'}
+						placeholder={first ? 'Call the dentist' : 'Anything else?'}
 						className={`field-sizing-content max-h-[40dvh] w-full min-w-0 flex-1 resize-none rounded-2xl border border-edge bg-paper px-4 py-2 text-lg ${first ? 'min-h-24' : 'min-h-11'}`}
 					/>
 					<button type="submit" className="btn-primary" disabled={!text.trim()}>
@@ -155,12 +155,12 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 					role="status"
 					className={
 						failed || note || adding
-							? `mt-2 px-1 text-sm ${failed ? 'text-apricot' : 'text-muted'}`
+							? `mt-2 text-sm ${failed ? 'text-apricot' : 'text-muted'}`
 							: 'sr-only'
 					}
 				>
 					{failed ? (
-						'That couldn’t be added. Your words are back in the box, so you can try again.'
+						'Not added. Your words are back.'
 					) : adding ? (
 						'Untangling…'
 					) : (
@@ -172,7 +172,7 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 			<p id={`${id}-ai`} className="-mt-3 px-1 text-sm text-muted">
 				{ai
 					? 'To help untangle it, what you write is sent to Google’s Gemini AI. Nothing else is shared.'
-					: 'Untangled right here, by Nudge’s own rules. Nothing is sent to an AI.'}
+					: 'Untangled here. Nothing is sent to an AI.'}
 			</p>
 		</>
 	)
