@@ -5,9 +5,10 @@ import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
+import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
 import { firstVersionTasks } from '@/lib/legacy'
-import { clearLocalCopy, useJournal } from '@/lib/useJournal'
+import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
 export const Route = createFileRoute('/progress')({
@@ -135,9 +136,10 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await joinWithCode({ data: { code: entered } })
+		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }), {
+			takeUnsaved: true,
+		})
 		if (result.ok) {
-			clearLocalCopy()
 			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
@@ -145,8 +147,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 	}
 
 	const remove = async () => {
-		await deleteEverything()
-		clearLocalCopy()
+		await leaveSpace(() => deleteEverything())
 		window.location.assign('/')
 	}
 
@@ -201,7 +202,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					<button
 						type="button"
 						className="btn-quiet"
-						onClick={async () => setCode(await createPairCode())}
+						onClick={async () => setCode(await oneTabAtATime(() => createPairCode()))}
 					>
 						Get a linking code
 					</button>
