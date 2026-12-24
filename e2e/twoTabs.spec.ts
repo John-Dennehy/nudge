@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { createServer, request as forward } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { PORT } from '../playwright.config'
 
 /**
  * Two tabs of one browser share its saved copy. Each test here lost goals, or brought deleted
@@ -410,33 +413,67 @@ test('a linking code asked for during the very first save is for the same list',
 	context,
 	browser,
 }) => {
-	const first = await openToday(context)
-	const progress = await context.newPage()
-	await progress.goto('/progress')
 	let sent = () => {}
 	const sending = new Promise<void>((resolve) => {
 		sent = resolve
 	})
-	// The server has made the list, but this browser hasn't heard yet. Held up in both tabs, as
-	// either may send the save. Loading isn't held: the second tab may still be doing that.
-	await context.route(SERVER_CALLS, async (route) => {
-		if (route.request().method() === 'GET') return route.continue()
-		const response = await route.fetch()
-		sent()
-		await new Promise((resolve) => setTimeout(resolve, 1500))
-		await route.fulfill({ response })
+	let letGo = () => {}
+	const held = new Promise<void>((resolve) => {
+		letGo = resolve
 	})
-	await add(first, 'call the bank')
-	await sending
-	await progress.getByRole('button', { name: 'Get a linking code' }).click()
-	const code = await progress.locator('strong.font-mono').textContent()
-
+	// The server has made the list, but this browser hasn't heard yet. Playwright's own way of
+	// holding up an answer gives the browser its cookie at once, so this stands in between and
+	// holds back all of it. Only the save's: a code asked for too soon would be for another list,
+	// and this browser would then go back to the first one.
+	let saving = false
+	const site = createServer((req, res) => {
+		const { url, method, headers } = req
+		const onward = forward(
+			{ port: PORT, host: 'localhost', path: url, method, headers },
+			async (reply) => {
+				if (method !== 'GET' && !saving) {
+					saving = true
+					sent()
+					await held
+				}
+				res.writeHead(reply.statusCode ?? 502, reply.headers)
+				reply.pipe(res)
+			},
+		)
+		onward.on('error', () => res.destroy())
+		req.pipe(onward)
+	})
+	await new Promise<void>((resolve) => site.listen(0, resolve))
+	const url = `http://localhost:${(site.address() as AddressInfo).port}`
 	const device = await browser.newContext()
-	const other = await device.newPage()
-	await other.goto('/progress')
-	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
-	await other.getByRole('button', { name: 'Link this device' }).click()
-	await expect(other).toHaveURL(/:\d+\/$/)
-	await expect(goal(other, 'Call the bank')).toBeVisible()
-	await device.close()
+	try {
+		const first = await context.newPage()
+		await first.goto(url)
+		await expect(saved(first)).toBeVisible()
+		const progress = await context.newPage()
+		await progress.goto(`${url}/progress`)
+		const getCode = progress.getByRole('button', { name: 'Get a linking code' })
+		await expect(getCode).toBeVisible()
+		expect(await context.cookies()).toEqual([])
+		await add(first, 'call the bank')
+		await sending
+		expect(await context.cookies()).toEqual([])
+		await getCode.click()
+		// Long enough for a code that didn't wait its turn to be asked for with no list to name.
+		await progress.waitForTimeout(1000)
+		letGo()
+		const code = await progress.locator('strong.font-mono').textContent()
+
+		const other = await device.newPage()
+		await other.goto('/progress')
+		await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
+		await other.getByRole('button', { name: 'Link this device' }).click()
+		await expect(other).toHaveURL(/:\d+\/$/)
+		await expect(goal(other, 'Call the bank')).toBeVisible()
+	} finally {
+		await device.close()
+		await context.close()
+		site.closeAllConnections()
+		site.close()
+	}
 })
