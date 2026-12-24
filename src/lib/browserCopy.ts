@@ -25,6 +25,7 @@ const MARK_KEY = 'nudge_cleared_v1'
 const LET_GO_KEY = 'nudge_let_go_v1'
 const LOCK = 'nudge_save'
 const LOCK_WAIT_MS = 10_000
+const GATHER_MS = 50
 
 export interface Copy {
 	seq: number
@@ -171,25 +172,32 @@ export function noticeOldTabs() {
 	if (own?.shared && own.mark === mark && old === null) clearCopy(new Set(), 'left')
 }
 
-/** Calls back when another tab changes the copy. Returns a way to stop. */
+/**
+ * Calls back when another tab changes the copy. Returns a way to stop. Another tab can add or
+ * remove hundreds of unsaved events in a row, and reading the copy means reading them all, so
+ * those get one call between them. Waiting loses nothing: each is already stored under its key.
+ */
 export function onOtherTab(changed: () => void) {
+	let gathering: ReturnType<typeof setTimeout> | undefined
+	const callBack = () => {
+		clearTimeout(gathering)
+		gathering = undefined
+		changed()
+	}
 	const listen = ({ key, newValue }: StorageEvent) => {
 		if (key === OLD_KEY && newValue) {
 			// By now this tab may have written over what a tab on the first version wrote.
 			const old = attempt(() => JSON.parse(newValue) as Copy & { by?: string }, null)
 			if (!old?.by) keepUnsaved(newIn(old))
 		}
-		if (
-			key === null ||
-			key === OLD_KEY ||
-			key === OWN_KEY ||
-			key === MARK_KEY ||
-			key.startsWith(UNSAVED_PREFIX)
-		)
-			changed()
+		if (key === null || key === OLD_KEY || key === OWN_KEY || key === MARK_KEY) callBack()
+		else if (key.startsWith(UNSAVED_PREFIX)) gathering ??= setTimeout(callBack, GATHER_MS)
 	}
 	window.addEventListener('storage', listen)
-	return () => window.removeEventListener('storage', listen)
+	return () => {
+		clearTimeout(gathering)
+		window.removeEventListener('storage', listen)
+	}
 }
 
 /**

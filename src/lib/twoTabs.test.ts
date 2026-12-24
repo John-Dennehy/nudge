@@ -551,3 +551,22 @@ for (const storage of ['working', 'full'] as const) {
 		expect(onServer(server.list).sort()).toEqual([...all, 'Water the plants'].sort())
 	})
 }
+
+it('reads the list once for a long run of unsaved changes from another tab, not once for each', async () => {
+	const server = fakeServer()
+	server.down = true
+	const { tab } = await openTab()
+	// Another tab puts back a long list: a key, and an event, for every change.
+	const list = dumps(...Array.from({ length: 100 }, (_, i) => `phone shop ${i + 1}`))
+	const reads = vi.spyOn(Storage.prototype, 'getItem')
+	await act(async () => {
+		for (const [n, event] of list.entries()) {
+			const key = `nudge_unsaved_v1:${event.id}`
+			localStorage.setItem(key, JSON.stringify({ n, event }))
+			window.dispatchEvent(new StorageEvent('storage', { key }))
+		}
+	})
+	await waitFor(() => expect(titles(tab)).toHaveLength(100))
+	// Once for each would be thousands.
+	expect(reads.mock.calls.length).toBeLessThan(list.length * 10)
+})
