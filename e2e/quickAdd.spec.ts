@@ -177,7 +177,7 @@ test('a long dump that fails part way adds nothing, so trying again adds it once
 }) => {
 	const page = await open(context)
 	const text = Array.from({ length: 20 }, (_, i) => `post letter number ${i}`).join('\n')
-	// Saved as 15 goals and then 5, so this fails in the second part.
+	// Some of its goals have been made by then, and none may be kept.
 	await breakAdding(page, 18)
 	await box(page).fill(text)
 	await box(page).press('Enter')
