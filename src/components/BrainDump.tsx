@@ -1,16 +1,29 @@
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useEffect, useId, useState } from 'react'
+import { keepWords } from '@/lib/needsLogin'
+import { putAway, takeBack } from '@/lib/typedWords'
 
 interface Props {
 	onDump: (text: string) => Promise<void>
 	ai: boolean
 	/** Shown big and first when the list is empty. */
 	first: boolean
+	/** The server has answered this page, so whoever is here is logged in. */
+	loggedIn: boolean
 }
 
-export function BrainDump({ onDump, ai, first }: Props) {
+export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 	const [text, setText] = useState('')
 	const [busy, setBusy] = useState(false)
 	const id = useId()
+
+	useEffect(() => keepWords(() => putAway(text)), [text])
+
+	// Only into an empty box, so nothing typed since is lost.
+	useEffect(() => {
+		if (!loggedIn || text) return
+		const words = takeBack()
+		if (words) setText(words)
+	}, [loggedIn, text])
 
 	const submit = async (e?: FormEvent) => {
 		e?.preventDefault()

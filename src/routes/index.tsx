@@ -29,7 +29,7 @@ function useNow(everyMs = 60_000) {
 }
 
 function Goals() {
-	const { state, events, calibration, dispatch, status, ai } = useJournal()
+	const { state, events, calibration, dispatch, status, ai, loggedIn } = useJournal()
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
@@ -127,7 +127,7 @@ function Goals() {
 				/>
 			)}
 
-			<BrainDump onDump={onDump} ai={ai} first={isEmpty} />
+			<BrainDump onDump={onDump} ai={ai} first={isEmpty} loggedIn={loggedIn} />
 
 			<QuietProgress today={progress.today} />
 

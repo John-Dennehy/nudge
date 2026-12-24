@@ -1,5 +1,7 @@
+import { createServer, request as forward } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { expect, type Page, test } from '@playwright/test'
-import { LOGIN_PORT, TEST_PASSWORD } from '../playwright.config'
+import { LOGIN_PORT, PORT, TEST_PASSWORD } from '../playwright.config'
 
 test.use({ baseURL: `http://localhost:${LOGIN_PORT}` })
 
@@ -195,4 +197,115 @@ test('a goal waiting in another tab stays hidden, then saves after logging in', 
 	await progress.evaluate(() => localStorage.clear())
 	await progress.reload()
 	await expect(progress.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+})
+
+test('a tab open since before there was a password hides the goals once there is one', async ({
+	page,
+}) => {
+	// One address that starts on the copy with no login, then swaps to the one with it, as a
+	// redeploy does.
+	let port = PORT
+	const site = createServer((req, res) => {
+		const { url, method, headers } = req
+		const onward = forward({ port, host: 'localhost', path: url, method, headers }, (reply) => {
+			res.writeHead(reply.statusCode ?? 502, reply.headers)
+			reply.pipe(res)
+		})
+		onward.on('error', () => res.destroy())
+		req.pipe(onward)
+	})
+	await new Promise<void>((resolve) => site.listen(0, resolve))
+	try {
+		await page.goto(`http://localhost:${(site.address() as AddressInfo).port}/`)
+		await page.getByRole('textbox', { name: /on your mind/ }).fill('water the plants today')
+		await page.getByRole('button', { name: 'Untangle it' }).click()
+		await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+		const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+		const asked = page.waitForResponse(/_serverFn/)
+		await comeBack()
+		expect((await asked).status()).toBe(200)
+		await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+
+		port = LOGIN_PORT
+		await comeBack()
+		await expect(page).toHaveURL(/\/login$/)
+		await expect(page.getByText(/plants/i)).toHaveCount(0)
+	} finally {
+		await page.close()
+		site.closeAllConnections()
+		site.close()
+	}
+})
+
+test('words typed but not added come back after logging in, and not before', async ({
+	page,
+	context,
+}) => {
+	const typed = 'ring the vet about\nthe cat'
+	const box = page.getByRole('textbox', { name: /on your mind/ })
+	const kept = () => page.evaluate(() => sessionStorage.getItem('nudge_typed_v1'))
+	await page.goto('/')
+	await logIn(page)
+	// With a goal in this browser's copy, the box shows before the server answers.
+	await dump(page, 'water the plants today')
+	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+	await box.fill(typed)
+	await context.clearCookies({ name: 'nudge_login' })
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+	await expect(page).toHaveURL(/\/login$/)
+	expect(await kept()).toContain('ring the vet')
+	await expect(page.getByLabel('Password')).toBeVisible()
+	expect(await page.content()).not.toContain('ring the vet')
+
+	// The login runs out again before the page has heard from the server: still not shown.
+	let answer = () => {}
+	const held = new Promise<void>((resolve) => {
+		answer = resolve
+	})
+	await context.route(/_serverFn/, async (route) => {
+		await held
+		await route.continue()
+	})
+	await logIn(page)
+	await expect(box).toBeVisible()
+	await expect(box).toHaveValue('')
+	expect(await kept()).toContain('ring the vet')
+	await context.clearCookies({ name: 'nudge_login' })
+	answer()
+	await expect(page).toHaveURL(/\/login$/)
+	await context.unroute(/_serverFn/)
+
+	await logIn(page)
+	await expect(box).toHaveValue(typed)
+	expect(await kept()).toBeNull()
+})
+
+test('a change the browser cannot keep holds its tab open, hidden, until it is saved', async ({
+	page,
+	context,
+}) => {
+	await page.goto('/')
+	await logIn(page)
+	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('full', 'QuotaExceededError')
+		}
+	})
+	await context.clearCookies({ name: 'nudge_login' })
+	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(page.getByRole('alert')).toContainText('Log in again to save your last change')
+	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeHidden()
+	await expect(page.getByRole('navigation')).toBeHidden()
+
+	const opening = context.waitForEvent('page')
+	await page.getByRole('link', { name: 'Log in, in a new tab' }).click()
+	const other = await opening
+	await logIn(other)
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeVisible()
+	await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
+	await other.reload()
+	await expect(other.getByRole('button', { name: /^Post the letter/ })).toBeVisible()
 })

@@ -6,7 +6,7 @@ import {
 	Scripts,
 	useLocation,
 } from '@tanstack/react-router'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { watchLogin } from '@/lib/needsLogin'
 import { checkIn } from '@/server/loginCheck'
 import appCss from '../styles.css?url'
@@ -57,7 +57,8 @@ function RootDocument({ children }: { children: ReactNode }) {
 function RootLayout() {
 	// Its links would open this browser's copy of the list without asking the server first.
 	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
-	useEffect(() => (onLogin ? undefined : watchLogin(() => checkIn())), [onLogin])
+	const [staying, setStaying] = useState(false)
+	useEffect(() => (onLogin ? undefined : watchLogin(() => checkIn(), setStaying)), [onLogin])
 	return (
 		<div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-4">
 			<a
@@ -66,7 +67,7 @@ function RootLayout() {
 			>
 				Skip to the main part
 			</a>
-			<header hidden={onLogin} className="flex items-center justify-between py-5">
+			<header hidden={onLogin || staying} className="flex items-center justify-between py-5">
 				<Link to="/" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
 					<img src="/favicon.svg" alt="" className="size-8" />
 					Nudge
@@ -81,7 +82,11 @@ function RootLayout() {
 				</nav>
 			</header>
 			<main id="main" className="flex-1 pb-16">
-				<Outlet />
+				{staying && <LogInElsewhere />}
+				{/* Only hidden, as it holds changes that are nowhere else. */}
+				<div hidden={staying}>
+					<Outlet />
+				</div>
 			</main>
 			<footer className="py-6 text-center text-sm text-muted">
 				Made by{' '}
@@ -93,6 +98,21 @@ function RootLayout() {
 					Source on GitHub
 				</a>
 			</footer>
+		</div>
+	)
+}
+
+function LogInElsewhere() {
+	return (
+		<div role="alert" className="panel mx-auto mt-10 max-w-md space-y-5 p-6">
+			<h1 className="text-3xl font-bold">Log in again to save your last change</h1>
+			<p>
+				This browser couldn’t keep it, so it’s only in this tab. Leave this tab open, log in from a
+				new one, then come back here.
+			</p>
+			<a href="/login" target="_blank" rel="noopener" className="btn-primary">
+				Log in, in a new tab
+			</a>
 		</div>
 	)
 }

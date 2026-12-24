@@ -19,7 +19,7 @@ import {
 	readMark,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
-import { goToLogin, needsLogin } from './needsLogin'
+import { goToLogin, keepChanges, needsLogin } from './needsLogin'
 
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
@@ -86,6 +86,8 @@ export function useJournal() {
 	const [cache, setCache] = useState<Copy>(emptyCopy)
 	const [status, setStatus] = useState<SyncStatus>('loading')
 	const [ai, setAi] = useState(false)
+	// Set once the server has answered this page, which it only does for someone logged in.
+	const [loggedIn, setLoggedIn] = useState(false)
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
@@ -163,6 +165,7 @@ export function useJournal() {
 	/** Loads the whole journal and puts unsaved changes on top. */
 	const catchUp = useCallback(async () => {
 		const server = await loadJournal({ data: { afterSeq: 0 } })
+		setLoggedIn(true)
 		const known = sync()
 		if (known) {
 			// Every unsaved event, even ones that didn't fit on the copy here: they may fit on this one.
@@ -187,6 +190,7 @@ export function useJournal() {
 		const { seq, confirmed, pending } = ref.current
 		const batch = pending.slice(0, 50)
 		const result = await appendEvents({ data: { afterSeq: seq, events: batch } })
+		setLoggedIn(true)
 		if (!result.ok) {
 			// Another device saved first, or this isn't the list this tab knew (cookies cleared, say, and
 			// another tab saved to the new one). Catch up, then replay what's left on top.
@@ -224,7 +228,8 @@ export function useJournal() {
 			}
 			setStatus('saved')
 		} catch (error) {
-			if (needsLogin(error)) return goToLogin()
+			// If the change couldn't be kept, this page stays open and goes on trying to save it.
+			if (needsLogin(error) && goToLogin()) return
 			setStatus('offline')
 			clearTimeout(retryTimer.current)
 			retryTimer.current = setTimeout(() => void flush(), 10_000)
@@ -319,6 +324,19 @@ export function useJournal() {
 		}
 	}, [catchUp, dispatch, flush, round, sync])
 
+	// Before leaving for the login page: is every unsaved change in this browser's copy?
+	useEffect(
+		() =>
+			keepChanges(() => {
+				const { pending } = ref.current
+				if (!pending.length) return true
+				keepUnsaved(pending)
+				const kept = new Set(readCopy().pending.map((e) => e.id))
+				return pending.every((e) => kept.has(e.id))
+			}),
+		[],
+	)
+
 	// Other tabs: show their changes here, and send any they were closed too soon to send.
 	useEffect(
 		() =>
@@ -342,5 +360,5 @@ export function useJournal() {
 		}
 	}, [status, dispatch])
 
-	return { state, events, calibration, dispatch, gatherAll, status, ai }
+	return { state, events, calibration, dispatch, gatherAll, status, ai, loggedIn }
 }

@@ -5,34 +5,72 @@ export function needsLogin(error: unknown): boolean {
 
 const CHANNEL = 'nudge_login'
 
+/** Says whether everything is kept somewhere that outlives this page. */
+type Keep = () => boolean
+
+const changes = new Set<Keep>()
+const words = new Set<Keep>()
+let leaving = false
+let showStay = (_staying: boolean) => {}
+
+const joinIn = (keeps: Set<Keep>) => (keep: Keep) => {
+	keeps.add(keep)
+	return () => {
+		keeps.delete(keep)
+	}
+}
+
+/** Checks that changes are in this browser's copy before the page goes. Returns a way to stop. */
+export const keepChanges = joinIn(changes)
+
+/** Puts half-typed words away just before the page goes. Returns a way to stop. */
+export const keepWords = joinIn(words)
+
 /**
  * Hides the goals at once, here and in every other open tab, and opens the login page. Unsaved
- * changes stay in this browser's copy, and are sent after logging in.
+ * changes stay in this browser's copy, and are sent after logging in. If they couldn't be kept
+ * there, this page stays open behind a note instead, as it holds the only copy.
+ * Returns whether the page is going.
  */
-export function goToLogin() {
-	leave()
+export function goToLogin(): boolean {
+	const going = leave()
 	const others = new BroadcastChannel(CHANNEL)
 	others.postMessage('out')
 	others.close()
+	return going
 }
 
-function leave() {
+function leave(): boolean {
+	if (!leaving) {
+		// Words last, so they're only put away by a page that is going.
+		const kept = [...changes].every((keep) => keep()) && [...words].every((keep) => keep())
+		if (!kept) {
+			showStay(true)
+			return false
+		}
+		leaving = true
+	}
 	// The page stays up until the next one arrives, and the Back button can bring it back as it was.
 	document.documentElement.hidden = true
 	window.location.assign('/login')
+	return true
 }
 
 /**
  * An open page shows this browser's copy without asking the server, so it checks the login each
- * time someone comes back to it. `check` says whether there is a login at all. Returns a way to stop.
+ * time someone comes back to it. It asks even while there's no password, as one may be set while
+ * the page is open. `onStay` is told when the page has to stay open but hidden, and when that's
+ * over. Returns a way to stop.
  */
-export function watchLogin(check: () => Promise<boolean>) {
+export function watchLogin(check: () => Promise<unknown>, onStay: (staying: boolean) => void) {
+	showStay = onStay
 	let busy = false
 	const ask = async () => {
 		if (busy || document.visibilityState !== 'visible') return
 		busy = true
 		try {
-			if (!(await check())) stop()
+			await check()
+			onStay(false)
 		} catch (error) {
 			if (needsLogin(error)) goToLogin()
 		}
@@ -48,13 +86,12 @@ export function watchLogin(check: () => Promise<boolean>) {
 	document.addEventListener('visibilitychange', ask)
 	window.addEventListener('focus', ask)
 	window.addEventListener('pageshow', onShow)
-	function stop() {
+	return () => {
 		others.close()
 		document.removeEventListener('visibilitychange', ask)
 		window.removeEventListener('focus', ask)
 		window.removeEventListener('pageshow', onShow)
 	}
-	return stop
 }
 
 /**

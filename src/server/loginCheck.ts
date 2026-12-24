@@ -1,5 +1,4 @@
 import { createServerFn } from '@tanstack/react-start'
-import { sitePassword } from './login'
 
-/** Whether the site has a login. Without a valid one, the call is refused before it gets here. */
-export const checkIn = createServerFn({ method: 'GET' }).handler(async () => !!sitePassword())
+/** Asks if this browser may be here. If it needs to log in, it's refused before it gets this far. */
+export const checkIn = createServerFn({ method: 'GET' }).handler(async () => true)

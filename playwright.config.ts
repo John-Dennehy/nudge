@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 3100
+export const PORT = 3100
 /** A second copy with the login turned on, for login.spec.ts. The password is made up. */
 export const LOGIN_PORT = 3101
 export const TEST_PASSWORD = 'made-up-for-browser-tests'
