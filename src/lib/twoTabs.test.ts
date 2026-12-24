@@ -158,6 +158,26 @@ it('saves everything around a change the server refuses, which stays on the list
 	expect(replay(server.list).agreedId).toBe(goalId)
 })
 
+it('saves a lot of waiting changes in several goes, none bigger than the server takes', async () => {
+	const server = fakeServer()
+	server.down = true
+	const first = await openTab()
+	// As many goals as the box can make from ordinary letters, three times.
+	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
+	const shown = titles(first.tab)
+	expect(shown).toHaveLength(3 * 2666)
+	first.close()
+
+	server.down = false
+	vi.mocked(appendEvents).mockClear()
+	const { tab } = await openTab()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	expect(onServer(server.list)).toEqual(shown)
+	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
+	expect(sizes.length).toBeGreaterThan(1)
+	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
+})
+
 it('asks once at each look about changes from a fast clock, however many, and saves them in time', async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {})
 	const server = fakeServer()
@@ -197,26 +217,6 @@ it('asks once at each look about changes from a fast clock, however many, and sa
 	await waitFor(() => expect(tab.current.status).toBe('saved'))
 	expect(server.list).toEqual([milk, picked, ...waiting.slice(0, 60)])
 	expect(titles(tab)).toHaveLength(61)
-})
-
-it('saves a lot of waiting changes in several goes, none bigger than the server takes', async () => {
-	const server = fakeServer()
-	server.down = true
-	const first = await openTab()
-	// As many goals as the box can make from ordinary letters, three times.
-	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
-	const shown = titles(first.tab)
-	expect(shown).toHaveLength(3 * 2666)
-	first.close()
-
-	server.down = false
-	vi.mocked(appendEvents).mockClear()
-	const { tab } = await openTab()
-	await waitFor(() => expect(tab.current.status).toBe('saved'))
-	expect(onServer(server.list)).toEqual(shown)
-	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
-	expect(sizes.length).toBeGreaterThan(1)
-	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
 })
 
 it('keeps unsaved goals on screen if storage is blocked part-way, even after an earlier delete', async () => {
