@@ -1,11 +1,66 @@
 import { describe, expect, it } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
+import { MAX_GOALS, MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent } from '@/core/types'
-import { acceptBatch, storable } from '../accept'
+import { acceptBatch, MAX_BATCH, saveSchema, storable } from '../accept'
 import { makePairCode, normalisePairCode } from '../pairCode'
 import { memoryStore } from '../store'
 
 const NOW = new Date(2025, 10, 5, 10)
+
+describe('saveSchema', () => {
+	const at = '2025-11-05T10:00:00Z'
+	const smart = { specific: null, measurable: null, minutes: null, relevant: null, dueAt: null }
+	const goal = { id: 'g', title: 'x', parentId: null, smart, card: null }
+	const dump = (goals: unknown[], text = '') => ({ id: 'e', at, type: 'dumped', text, goals })
+	const check = (events: unknown[]) => saveSchema.safeParse({ afterSeq: 0, events })
+	/** One change sent once and pointed to 50 times, as a packed request can. */
+	const packed = (goals: unknown[]) => Array.from({ length: MAX_BATCH }, () => dump(goals))
+
+	it('takes a save right up to the limit, however small the things in it, and no more', () => {
+		const option = { id: 'o', label: 'x', effect: { kind: 'complete' } }
+		const card = { id: 'c', about: 'next', question: 'x', options: Array(5).fill(option) }
+		for (const small of [goal, { ...goal, card }]) {
+			const last = dump([goal])
+			const events = [last]
+			for (let fits = MAX_GOALS; fits > 0; ) {
+				const room = MAX_SAVE_BYTES - 3000 - sizeOf([...events, dump([])])
+				fits = Math.min(MAX_GOALS, Math.floor(room / (sizeOf(small) + 1)))
+				if (fits > 0) events.push(dump(Array(fits).fill(small)))
+			}
+			last.text = 'x'.repeat(MAX_SAVE_BYTES - sizeOf(events))
+			expect(sizeOf(events)).toBe(MAX_SAVE_BYTES)
+			expect(check(events).data?.events).toEqual(events)
+			last.text += 'x'
+			expect(check(events).error?.issues).toMatchObject([{ path: ['events'] }])
+		}
+	})
+
+	it('stops counting a packed request at the limit, before checking the goals in it', () => {
+		let looks = 0
+		const counted = (value: object) =>
+			new Proxy(value, {
+				get: (target, key) => {
+					if (key === 'title') looks++
+					return Reflect.get(target, key)
+				},
+			})
+		const long = counted({ ...goal, title: 'x'.repeat(5000) })
+		for (const each of [long, counted(goal), counted({}), undefined]) {
+			looks = 0
+			const result = check(packed(Array(MAX_GOALS).fill(each)))
+			expect(result.error?.issues).toMatchObject([{ path: ['events'] }])
+			expect(looks).toBeLessThan(MAX_SAVE_BYTES / 50)
+		}
+		const options = Array(MAX_SAVE_BYTES).fill({})
+		expect(check([dump([{ ...goal, card: { options } }])]).error?.issues).toHaveLength(1)
+	})
+
+	it('says which change is wrong, so that the rest can be saved', () => {
+		const wrong = check([dump([goal]), dump([{ ...goal, title: '' }])]).error?.issues
+		expect(wrong?.map((issue) => issue.path.slice(0, 2))).toEqual([['events', 1]])
+	})
+})
 
 describe('acceptBatch', () => {
 	it('accepts what the core accepts', () => {
@@ -22,7 +77,11 @@ describe('acceptBatch', () => {
 	it('refuses events dated in the future, so a goal cannot be failed early', () => {
 		const s = session(new Date(NOW.getTime() + 60 * 60 * 1000))
 		s.dump('call mum today')
-		expect(acceptBatch([], s.events, NOW)).toMatchObject({ ok: false, reason: /future/ })
+		expect(acceptBatch([], s.events, NOW)).toEqual({
+			ok: false,
+			reason: 'A change is dated in the future',
+			latest: NOW.getTime() + 5 * 60_000,
+		})
 	})
 
 	it('refuses the same change twice', () => {
