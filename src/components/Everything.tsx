@@ -2,6 +2,7 @@ import { type FormEvent, useId, useState } from 'react'
 import { fromDateInput, toDateInput } from '@/core/dates'
 import { goalLine } from '@/core/guess'
 import { listGoals } from '@/core/journal'
+import { MAX_TEXT } from '@/core/limits'
 import type { EditPatch, Goal, NudgeState } from '@/core/types'
 
 interface Props {
@@ -127,6 +128,9 @@ function Row({
 
 const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
 
+/** A part longer than usual came from a long thought, and has to stay possible to change. */
+const room = (was: string | null) => ((was?.length ?? 0) > 200 ? MAX_TEXT : 200)
+
 /** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
 function EditGoal({
 	goal,
@@ -191,7 +195,7 @@ function EditGoal({
 					id={`${id}-title`}
 					className={FIELD}
 					value={title}
-					maxLength={200}
+					maxLength={room(goal.title)}
 					onChange={(e) => setTitle(e.target.value)}
 				/>,
 			)}
@@ -202,7 +206,7 @@ function EditGoal({
 					id={`${id}-specific`}
 					className={FIELD}
 					value={specific}
-					maxLength={200}
+					maxLength={room(smart.specific)}
 					onChange={(e) => setSpecific(e.target.value)}
 				/>,
 			)}
@@ -213,7 +217,7 @@ function EditGoal({
 					id={`${id}-measurable`}
 					className={FIELD}
 					value={measurable}
-					maxLength={200}
+					maxLength={room(smart.measurable)}
 					onChange={(e) => setMeasurable(e.target.value)}
 				/>,
 			)}
@@ -226,7 +230,7 @@ function EditGoal({
 					type="number"
 					inputMode="numeric"
 					min={1}
-					max={600}
+					max={Math.max(600, smart.minutes ?? 0)}
 					value={minutes}
 					onChange={(e) => setMinutes(e.target.value)}
 				/>,
@@ -249,7 +253,7 @@ function EditGoal({
 					id={`${id}-relevant`}
 					className={FIELD}
 					value={relevant}
-					maxLength={200}
+					maxLength={room(smart.relevant)}
 					onChange={(e) => setRelevant(e.target.value)}
 				/>,
 			)}
