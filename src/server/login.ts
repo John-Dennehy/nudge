@@ -81,6 +81,10 @@ function readCookie(request: Request, name: string): string {
 	return ''
 }
 
+/** When the login this request came with runs out, in seconds. Check it with checkLogin first. */
+export const loginUntil = (request: Request) =>
+	/^\d+/.exec(readCookie(request, LOGIN_COOKIE))?.[0] ?? '0'
+
 const goTo = (location: string, headers: Record<string, string> = {}) =>
 	new Response(null, {
 		status: 303,

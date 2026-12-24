@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useState } from 'react'
 import { watchLogin } from '@/lib/needsLogin'
+import { moveToBuild } from '@/lib/newVersion'
 import { checkIn } from '@/server/loginCheck'
 import appCss from '../styles.css?url'
 
@@ -26,6 +27,8 @@ export const Route = createRootRoute({
 		],
 		links: [
 			{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+			{ rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+			{ rel: 'manifest', href: '/manifest.webmanifest' },
 			{ rel: 'preconnect', href: 'https://fonts.googleapis.com' },
 			{ rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
 			{
@@ -54,11 +57,19 @@ function RootDocument({ children }: { children: ReactNode }) {
 	)
 }
 
+async function comeBack() {
+	const live = await checkIn()
+	void moveToBuild(live).catch(console.warn)
+}
+
 function RootLayout() {
 	// Its links would open this browser's copy of the list without asking the server first.
 	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
 	const [staying, setStaying] = useState(false)
-	useEffect(() => (onLogin ? undefined : watchLogin(() => checkIn(), setStaying)), [onLogin])
+	useEffect(() => (onLogin ? undefined : watchLogin(comeBack, setStaying)), [onLogin])
+	useEffect(() => {
+		if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(console.warn)
+	}, [])
 	return (
 		<div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-4">
 			<a

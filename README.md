@@ -83,3 +83,11 @@ Good to know:
 - **Until it's set**, the site has no login and works as it did before. The server log says so.
 - **Once it's set**, every page and server call needs it. Each device asks once and remembers for 400 days. Saved goals aren't touched: the login sits in front of each browser's space and never changes it.
 - **Forgotten it, or lost a device?** Set a new one and redeploy, as Vercel only gives new settings to new deployments. Every device is logged out and no goals are lost.
+
+### On a phone, and offline
+
+Nudge can be put on a home screen (`public/manifest.webmanifest`) and opens with no connection (`public/sw.js`, a service worker).
+- **What's kept:** one copy of the page, before any goals are in it, and the code, styles and icon it needs. Server calls are never kept. The goals shown offline are this browser's own copy, which was already there (ADR 5).
+- **The login still counts.** The kept page stops opening on the login's last day, and is thrown away as soon as the server asks for the password. Changing the password can't reach a device that stays offline: it finds out when it next connects.
+- **New versions:** the server is always asked first, so opening Nudge online opens the newest. A page left open checks when someone comes back to it, and reloads if there's a newer one and nothing half-written would be lost.
+- **To switch it off:** change `const ON = true` to `false` in `public/sw.js` and put that live. Each browser throws away what it kept the next time it opens Nudge online. Undoing the release or deleting the file doesn't do this: browsers go on using the last one they got. Never clear a browser's site data to fix it, as unsaved goals would go too.

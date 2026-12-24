@@ -26,6 +26,18 @@ export const keepChanges = joinIn(changes)
 /** Puts half-typed words away just before the page goes. Returns a way to stop. */
 export const keepWords = joinIn(words)
 
+/** Whether this page could go now without losing anything, or stopping words on their way. */
+export const allKept = () => words.size <= 1 && [...changes, ...words].every((keep) => keep())
+
+/** Stops Nudge opening without a connection (public/sw.js) until someone has logged in again. */
+async function closeOffline() {
+	try {
+		for (const name of await caches.keys()) void caches.delete(name)
+	} catch {
+		// This browser keeps nothing to open.
+	}
+}
+
 /**
  * Hides the goals at once, here and in every other open tab, and opens the login page. Unsaved
  * changes stay in this browser's copy, and are sent after logging in. If they couldn't be kept
@@ -41,6 +53,7 @@ export function goToLogin(): boolean {
 }
 
 function leave(): boolean {
+	void closeOffline()
 	if (!leaving) {
 		// Words last, so they're only put away by a page that is going.
 		const kept = [...changes].every((keep) => keep()) && [...words].every((keep) => keep())

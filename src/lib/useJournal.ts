@@ -29,6 +29,7 @@ import { goToLogin, keepChanges, needsLogin } from './needsLogin'
  */
 
 const EXPIRE_EVERY_MS = 60_000
+const RELOAD_EVERY_MS = 10_000
 const COPY_WAIT_MS = 15_000
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
@@ -88,7 +89,7 @@ export function useJournal() {
 	const [ai, setAi] = useState(false)
 	// Set once the server has answered this page, which it only does for someone logged in.
 	const [loggedIn, setLoggedIn] = useState(false)
-	// Goes up when the list is deleted or swapped in any tab, to load afresh.
+	// Goes up to load afresh: when the list is deleted or swapped in any tab, or loading failed.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
 	const mark = useRef<string | null | undefined>(undefined)
@@ -302,6 +303,7 @@ export function useJournal() {
 	useEffect(() => {
 		sync()
 		let cancelled = false
+		let again: ReturnType<typeof setTimeout> | undefined
 		;(async () => {
 			try {
 				const server = await oneTabAtATime(catchUp)
@@ -317,10 +319,13 @@ export function useJournal() {
 				if (cancelled) return
 				if (needsLogin(error)) return goToLogin()
 				setStatus('offline')
+				// Opened with no connection: get the list, and let go of kept words, once there is one.
+				again = setTimeout(() => setRound((n) => n + 1), RELOAD_EVERY_MS)
 			}
 		})()
 		return () => {
 			cancelled = true
+			clearTimeout(again)
 		}
 	}, [catchUp, dispatch, flush, round, sync])
 
