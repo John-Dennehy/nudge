@@ -159,11 +159,14 @@ export function BrainDump({ onDump, ai, first, loggedIn }: Props) {
 							: 'sr-only'
 					}
 				>
-					{failed
-						? 'That couldn’t be added. Your words are back in the box, so you can try again.'
-						: adding
-							? 'Untangling…'
-							: note}
+					{failed ? (
+						'That couldn’t be added. Your words are back in the box, so you can try again.'
+					) : adding ? (
+						'Untangling…'
+					) : (
+						// Two lines at most, as this stays in sight. A screen reader still gets all of it.
+						<span className="line-clamp-2 wrap-anywhere">{note}</span>
+					)}
 				</p>
 			</form>
 			<p id={`${id}-ai`} className="-mt-3 px-1 text-sm text-muted">

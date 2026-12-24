@@ -21,7 +21,7 @@ export interface Draft {
 	starters: { title: string; minutes: number }[]
 }
 
-/** Drafts that fit in one saved change, and the words they came from. */
+/** The drafts for one saved change, and the words they came from. */
 export interface Dump {
 	text: string
 	drafts: Draft[]
@@ -140,9 +140,6 @@ const JOINER_BEFORE_VERB = new RegExp(
 /** New lines, semicolons and sentences, but not the full stop in "Dr. Smith". */
 const BETWEEN_IDEAS = /\r?\n|;|(?<=[.!?])(?<!\b(?:[Dd]r|[Mm]rs?|[Mm]s|[Ss]t|[Pp]rof)\.)\s+(?=[A-Z])/
 
-/** A goal's title can be 200 characters. This leaves room to use it inside a suggestion. */
-const MAX_IDEA = 160
-
 /** Cuts text into pieces that fit, at a new line or a space where it can. No words are dropped. */
 export function cutText(text: string, max: number): string[] {
 	const pieces: string[] = []
@@ -158,7 +155,10 @@ export function cutText(text: string, max: number): string[] {
 	return rest ? [...pieces, rest] : pieces
 }
 
-/** Breaks a brain dump into separate ideas. Anything with a letter, number or emoji is kept. */
+/**
+ * Breaks a brain dump into separate ideas. Anything with a letter, number or emoji is kept, and a
+ * long thought is left whole.
+ */
 export function splitIdeas(text: string): string[] {
 	return text
 		.split(BETWEEN_IDEAS)
@@ -166,7 +166,6 @@ export function splitIdeas(text: string): string[] {
 		.flatMap((line) => line.split(JOINER_BEFORE_VERB))
 		.map(cleanIdea)
 		.filter((idea) => /[^\s\p{P}]/u.test(idea))
-		.flatMap((idea) => cutText(idea, MAX_IDEA))
 }
 
 /** Strips "I need to", trailing punctuation and so on, and capitalises the first letter. */
@@ -212,7 +211,7 @@ export function untangle(text: string, options: UntangleOptions): Draft[] {
 	const { now, minutesFactor = 1, comfortMinutes = 20 } = options
 	const ideas = splitIdeas(text)
 	// Whatever was typed becomes something, even if it's only "?".
-	return (ideas.length ? ideas : cutText(text, MAX_IDEA)).map((idea) => {
+	return (ideas.length ? ideas : [text.trim()].filter(Boolean)).map((idea) => {
 		const due = findDue(idea, now)
 		const title = due ? cleanIdea(idea.replace(due.phrase, ' ')) || idea : idea
 		const kind = kindOf(title)

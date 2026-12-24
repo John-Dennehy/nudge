@@ -52,6 +52,15 @@ describe('untangle', () => {
 		expect(taxes?.starters).toHaveLength(3)
 	})
 
+	it('leaves a long thought whole, and makes nothing of a blank', () => {
+		const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')
+		const link = `https://example.com/?id=${'2a1b'.repeat(75)}`
+		const titles = untangle(`read ${link}\n${words}`, { now: NOW }).map((draft) => draft.title)
+		expect(titles).toEqual([`Read ${link}`, `W${words.slice(1)}`])
+		expect(untangle('?', { now: NOW })).toHaveLength(1)
+		expect(untangle(' \n ', { now: NOW })).toEqual([])
+	})
+
 	it('takes the whole date phrase out of the title', () => {
 		const [taxes, weekend] = untangle(
 			'sort out my taxes by the end of the month\ntidy up by the weekend',

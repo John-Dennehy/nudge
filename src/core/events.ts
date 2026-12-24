@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_GOALS, MAX_MINUTES, MAX_TEXT } from './limits'
 
 /**
  * Everything that happens in Nudge is recorded as an event. The journal of events is the only
@@ -8,8 +9,8 @@ import { z } from 'zod'
 
 const id = z.string().min(1).max(64)
 const isoTime = z.iso.datetime({ offset: true })
-const text = z.string().trim().min(1).max(200)
-const minutes = z.number().int().min(1).max(600)
+const text = z.string().trim().min(1).max(MAX_TEXT)
+const minutes = z.number().int().min(1).max(MAX_MINUTES)
 
 /**
  * The five parts that make a goal ready to start. Each is filled in by answering a card (or
@@ -58,7 +59,7 @@ export const clarificationCardSchema = z.object({
 	id,
 	/** What the card is for: one missing part, splitting a big goal, or the next step of one. */
 	about: z.enum(['split', 'next', ...criterionSchema.options]),
-	question: z.string().trim().min(1).max(200),
+	question: text,
 	options: z.array(cardOptionSchema).min(1).max(5),
 })
 
@@ -91,12 +92,13 @@ export const eventSchema = z.discriminatedUnion('type', [
 		...base,
 		type: z.literal('dumped'),
 		text: z.string().max(4000),
-		goals: z.array(newGoalSchema).min(1).max(30),
+		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 	}),
 	z.object({
 		...base,
 		type: z.literal('imported'),
-		goals: z.array(newGoalSchema).min(1).max(200),
+		/** Up to 200 tasks from the first version of Nudge, each with a first step. */
+		goals: z.array(newGoalSchema).min(1).max(400),
 	}),
 	z.object({
 		...base,

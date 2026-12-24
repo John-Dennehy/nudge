@@ -177,7 +177,7 @@ test('a long dump that fails part way adds nothing, so trying again adds it once
 }) => {
 	const page = await open(context)
 	const text = Array.from({ length: 20 }, (_, i) => `post letter number ${i}`).join('\n')
-	// Saved as 15 goals and then 5, so this fails in the second part.
+	// Some of its goals have been made by then, and none may be kept.
 	await breakAdding(page, 18)
 	await box(page).fill(text)
 	await box(page).press('Enter')
@@ -283,6 +283,51 @@ for (const size of [
 			expect(new Set(places)).toEqual(new Set([1200]))
 			await expect(box(page)).toHaveValue('ring the vet')
 		})
+
+		for (const [what, long] of [
+			['thought', `ponder ${'the old mill road and '.repeat(68)}rest`],
+			['link', `https://example.com/${'a'.repeat(3000)}`],
+		] as const) {
+			test(`after adding a very long ${what}, the box stays small and covers nothing`, async ({
+				page,
+			}) => {
+				await page.goto('/')
+				await box(page).fill(Array.from({ length: 12 }, (_, i) => `post letter ${i}`).join('\n'))
+				await box(page).press('Enter')
+				await expect(page.getByRole('heading', { name: 'Everything (12)' })).toBeVisible()
+				await box(page).fill(long)
+				await box(page).press('Enter')
+
+				// All of it is there for a screen reader, though only two lines show.
+				const status = page.getByRole('status').filter({ hasText: 'Added: ' })
+				const added = `Added: ${long.charAt(0).toUpperCase()}${long.slice(1)} · `
+				await expect(status).toContainText(added)
+				expect(await status.ariaSnapshot()).toContain(added)
+				const shown = await status.locator('span').evaluate((line) => ({
+					lines: line.clientHeight / Number.parseFloat(getComputedStyle(line).lineHeight),
+					tooWide: line.scrollWidth > line.clientWidth,
+				}))
+				expect(shown).toEqual({ lines: 2, tooWide: false })
+				const form = await page.locator('[data-quick-add]').boundingBox()
+				expect(form?.height).toBeLessThan(140)
+
+				// Up the list by keyboard: the box never covers what's in focus.
+				await page.getByRole('button', { name: /^Post letter 11 · / }).focus()
+				const covered: string[] = []
+				for (let i = 0; i < 20; i++) {
+					await page.keyboard.press('Shift+Tab')
+					const hidden = await page.evaluate(() => {
+						const now = document.activeElement
+						const form = document.querySelector('[data-quick-add]')
+						if (!now || !form || form.contains(now)) return null
+						const under = now.getBoundingClientRect().bottom <= form.getBoundingClientRect().bottom
+						return under ? now.textContent : null
+					})
+					if (hidden !== null) covered.push(hidden)
+				}
+				expect(covered).toEqual([])
+			})
+		}
 
 		for (const [what, lines] of [
 			['nothing', 0],

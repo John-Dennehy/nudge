@@ -12,8 +12,6 @@ import { goToLogin, needsLogin } from './needsLogin'
 
 /** The most text one saved change, or one question to the AI, can hold. */
 const MAX_TEXT = 4000
-/** One saved change holds up to 30 goals, and each draft can become two. */
-const MAX_DRAFTS = 15
 /** One quick thing should be on the list within two seconds, however slow the AI is. */
 const QUICK_WAIT_MS = 2000
 /** The server gives up on the AI after 8 seconds. This covers the way there and back. */
@@ -50,8 +48,8 @@ async function askAi(
 
 /**
  * Uses the AI engine when it's on and answers well and in time, and the built-in rules otherwise.
- * Text or lists too long for one saved change come back as several. `leaving` is for when the page
- * is closing: the rules then finish the job at once.
+ * Text too long for one saved change comes back as several. `leaving` is for when the page is
+ * closing: the rules then finish the job at once.
  */
 export async function untangleDump(
 	typed: string,
@@ -71,12 +69,5 @@ export async function untangleDump(
 		ai && only && pieces.length === 1
 			? await askAi(only, leaving, (s) => draftFromSuggestion(s, options))
 			: null
-	return pieces.flatMap((text) => {
-		const drafts = guessed ?? untangle(text, options)
-		const dumps: Dump[] = []
-		for (let i = 0; i < drafts.length; i += MAX_DRAFTS) {
-			dumps.push({ text: i ? '' : text, drafts: drafts.slice(i, i + MAX_DRAFTS) })
-		}
-		return dumps
-	})
+	return pieces.map((text) => ({ text, drafts: guessed ?? untangle(text, options) }))
 }
