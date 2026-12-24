@@ -107,16 +107,6 @@ export function memoryStore(): JournalStore {
 	}
 }
 
-/**
- * Loads what came after a position. If the list is shorter than that, gives its real end: a tab
- * still counting from a list that was deleted, swapped or lost would otherwise retry for ever.
- */
-export async function loadAfter(store: JournalStore, ownerId: string, afterSeq: number) {
-	const found = await store.load(ownerId, afterSeq)
-	if (found.events.length || !afterSeq) return found
-	return { events: found.events, seq: (await store.load(ownerId)).seq }
-}
-
 let store: JournalStore | undefined
 
 export function getStore(): JournalStore {

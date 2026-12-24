@@ -9,6 +9,19 @@ import { leaveSpace } from './browserCopy'
 import { useJournal } from './useJournal'
 
 vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
+// So that one test can run the real server code, with this browser's cookie in `cookies`.
+const cookies = vi.hoisted(() => new Map<string, string>())
+vi.mock('@tanstack/react-start', () => ({
+	createServerFn: () => {
+		const fn = { validator: () => fn, handler: (work: unknown) => work }
+		return fn
+	},
+}))
+vi.mock('@tanstack/react-start/server', () => ({
+	getCookie: (name: string) => cookies.get(name),
+	setCookie: (name: string, value: string) => void cookies.set(name, value),
+	deleteCookie: (name: string) => void cookies.delete(name),
+}))
 
 const saved = (events: NudgeEvent[]) => ({ events, seq: events.length, ai: false })
 type Tab = { current: ReturnType<typeof useJournal> }
@@ -312,6 +325,58 @@ for (const open of [true, false]) {
 		expect(titles(again.tab).sort()).toEqual(expected)
 	})
 }
+
+for (const storage of ['working', 'full'] as const) {
+	it(`puts back saved goals from an old copy that says it is at the start, if the server is empty, storage ${storage}`, async () => {
+		const list = dumps('call mum', 'buy milk')
+		localStorage.setItem(
+			'nudge_journal_v2',
+			JSON.stringify({ seq: 0, confirmed: list, pending: [] }),
+		)
+		if (storage === 'full')
+			vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+				throw new DOMException('No', 'QuotaExceededError')
+			})
+		const server = fakeServer()
+		const { tab } = await openTab()
+		await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum', 'Buy milk']))
+		expect(titles(tab)).toEqual(['Call mum', 'Buy milk'])
+	})
+}
+
+it('does not blank a tab on the version before this one while goals are put back', async () => {
+	// The real server code, as what it answers that tab is what's tested here.
+	const real = await vi.importActual<typeof import('@/server/journal')>('@/server/journal')
+	vi.mocked(loadJournal).mockImplementation(real.loadJournal)
+	vi.mocked(appendEvents).mockImplementation(real.appendEvents)
+	const list = dumps('call mum', 'buy milk', 'post the letter')
+	cookies.clear()
+	await real.appendEvents({ data: { afterSeq: 0, events: list } })
+	writeOldCopy(list, [])
+	const { tab } = await openTab()
+	await waitFor(() => expect(titles(tab)).toHaveLength(3))
+
+	// Cookies cleared, then a goal added in that tab. It saves the way that version does.
+	cookies.clear()
+	const old = { seq: list.length, confirmed: list, pending: dumps('water the plants') }
+	const trySaving = async () => {
+		const sent = await real.appendEvents({ data: { afterSeq: old.seq, events: old.pending } })
+		expect(sent).toMatchObject({ ok: false, conflict: true })
+		const fresh = await real.loadJournal({ data: { afterSeq: old.seq } })
+		old.seq = fresh.seq
+		old.confirmed = [...old.confirmed, ...fresh.events]
+	}
+	await trySaving()
+	writeOldCopy(old.confirmed, old.pending)
+	await tellTabs()
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	await trySaving()
+
+	const all = ['Call mum', 'Buy milk', 'Post the letter', 'Water the plants']
+	expect(titles(tab)).toEqual(all)
+	// Replaying throws if it was sent a goal it already had, which is what left that tab blank.
+	expect(onServer(old.confirmed)).toEqual(all)
+})
 
 it('opens the list saved by the version before this one unchanged, and keeps it from being written over', async () => {
 	const list = dumps('call mum', 'buy milk')

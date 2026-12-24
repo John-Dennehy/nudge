@@ -75,7 +75,8 @@ export function useJournal() {
 	const ref = useRef(cache)
 	const mark = useRef<string | null | undefined>(undefined)
 	const refused = useRef(new Set<string>())
-	// Where the stored copy had got to when it couldn't be written over, so it's out of date.
+	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
+	// of date, so it's only taken again once another tab has moved it on.
 	const stale = useRef<number | null>(null)
 	const flushing = useRef(false)
 	const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -106,7 +107,10 @@ export function useJournal() {
 		}
 		const mine = ref.current
 		const stored = readCopy()
-		const newer = stored.seq > mine.seq && stored.seq !== stale.current
+		// A tab with nothing saved takes a list that has some, even from a copy that says it's at the
+		// start. Otherwise an empty server could wipe the only copy.
+		const ahead = stored.seq > mine.seq || (!mine.confirmed.length && stored.confirmed.length > 0)
+		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
 		const known = [...mine.pending, ...stored.pending]
 		const next = {
@@ -134,8 +138,7 @@ export function useJournal() {
 				next,
 				new Set(known.map((e) => e.id).filter((id) => !waiting.has(id))),
 			)
-			const stored = readCopy().seq
-			stale.current = stored > seq ? stored : null
+			stale.current = readCopy().seq
 			show(next)
 		},
 		[show],
