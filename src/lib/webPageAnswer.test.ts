@@ -4,6 +4,7 @@ import { listGoals } from '@/core/journal'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { appendEvents, loadJournal } from '@/server/journal'
+import { leaveSpace, readCopy, readMark } from './browserCopy'
 import { useJournal } from './useJournal'
 
 vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
@@ -104,4 +105,24 @@ it('counts a list with no position as a failure, and saves once real answers com
 	await waitFor(() => expect(tab.current.status).toBe('saved'))
 	expect(listGoals(tab.current.state).map((g) => g.title)).toEqual(['Call the bank'])
 	expect(list).toHaveLength(1)
+})
+
+it.each([
+	['a web page', () => page()],
+	['data from something else', () => ({ error: 'Sign in first' })],
+	['nothing', () => null],
+])('keeps the copy here when %s answers a call to delete it', async (_, other) => {
+	const { result: tab } = renderHook(() => useJournal())
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	await addGoal(tab)
+	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	const before = { mark: readMark(), copy: readCopy() }
+	expect(before.copy.confirmed).toHaveLength(1)
+
+	const answer = other()
+	await expect(leaveSpace(async () => answer as { ok: boolean })).rejects.toBe(answer)
+	expect({ mark: readMark(), copy: readCopy() }).toEqual(before)
+
+	await leaveSpace(async () => ({ ok: true }))
+	expect(readCopy().confirmed).toEqual([])
 })

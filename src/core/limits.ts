@@ -16,3 +16,48 @@ export const MAX_MINUTES = 900
 export const MAX_SAVE_BYTES = 1_500_000
 
 export const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+
+/** Everything in a list is a change, a goal or a card's option. As JSON, none can be smaller. */
+const SMALLEST_ITEM = 50
+/** Everything in a change, a goal or an option has a name. As JSON, that's at least `"a":0`. */
+const SMALLEST_PART = 5
+
+/** Whether it's an ordinary object, as everything in a real save is. */
+function isPlain(value: object) {
+	const parent = Object.getPrototypeOf(value)
+	return parent === Object.prototype || parent === null
+}
+
+/**
+ * Whether what was sent could be a save within the limit, found out without checking what's in it.
+ * One goal can be sent once and pointed to thousands of times, so a small request can unpack to
+ * hundreds of MB. This counts it as often as it's pointed to, and stops as soon as it's too much.
+ * It never counts more than `sizeOf` would, so it turns away no real save that fits.
+ */
+export function couldFit(sent: unknown): boolean {
+	let size = 0
+	let items = 0
+	let parts = 0
+	const waiting = [sent]
+	while (waiting.length) {
+		const value = waiting.pop()
+		if (typeof value === 'string') size += value.length + 2
+		else if (Array.isArray(value)) {
+			items += value.length
+			if (items > MAX_SAVE_BYTES / SMALLEST_ITEM) return false
+			for (const item of value) waiting.push(item)
+		} else if (typeof value === 'object' && value !== null) {
+			// A date, raw bytes, a wrapped-up string and the like. Listing what's in one can be slow.
+			if (!isPlain(value)) return false
+			for (const [key, inside] of Object.entries(value)) {
+				// An empty part isn't sent on, but looking at it still takes time.
+				if (++parts > MAX_SAVE_BYTES / SMALLEST_PART) return false
+				if (inside === undefined) continue
+				size += key.length + 4
+				waiting.push(inside)
+			}
+		}
+		if (size > MAX_SAVE_BYTES) return false
+	}
+	return true
+}
