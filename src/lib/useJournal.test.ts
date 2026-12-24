@@ -1,5 +1,5 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import type { NudgeEvent } from '@/core/types'
 import { appendEvents, loadJournal } from '@/server/journal'
@@ -19,6 +19,8 @@ beforeEach(() => {
 	localStorage.clear()
 	vi.resetAllMocks()
 })
+
+afterEach(cleanup)
 
 async function open(events: NudgeEvent[]) {
 	vi.mocked(loadJournal).mockResolvedValueOnce(saved(events))
