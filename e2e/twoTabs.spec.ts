@@ -16,7 +16,7 @@ async function openToday(context: BrowserContext): Promise<Page> {
 }
 
 async function add(page: Page, text: string) {
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('textbox', { name: /on your mind/i }).fill(text)
 	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
@@ -76,8 +76,8 @@ test('both tabs adding goals at the same moment keeps them all', async ({ contex
 	const backOnline = await goOffline(context)
 	const titles: string[] = []
 	for (const n of ['one', 'two', 'three', 'four']) {
-		await one.getByRole('textbox', { name: /on your mind/ }).fill(`post letter ${n}`)
-		await two.getByRole('textbox', { name: /on your mind/ }).fill(`wash shirt ${n}`)
+		await one.getByRole('textbox', { name: /on your mind/i }).fill(`post letter ${n}`)
+		await two.getByRole('textbox', { name: /on your mind/i }).fill(`wash shirt ${n}`)
 		await Promise.all(
 			[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 		)
@@ -98,8 +98,8 @@ test('both tabs saving online at the same moment keeps them all, once each', asy
 }) => {
 	const one = await openToday(context)
 	const two = await openToday(context)
-	await one.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
-	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
+	await one.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
+	await two.getByRole('textbox', { name: /on your mind/i }).fill('water the plants')
 	await Promise.all(
 		[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 	)
@@ -178,7 +178,7 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 	await add(older, 'water the plants')
 	await expect(older.getByText(/^Offline/)).toBeVisible()
 	await backOnline()
-	const box = older.getByRole('textbox', { name: /on your mind/ })
+	const box = older.getByRole('textbox', { name: /on your mind/i })
 	await box.fill('half typed')
 
 	const newer = await context.newPage()
@@ -215,7 +215,7 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 	await other.getByRole('button', { name: 'Get a linking code' }).click()
 	const code = await other.locator('strong.font-mono').textContent()
 
-	const box = older.getByRole('textbox', { name: /on your mind/ })
+	const box = older.getByRole('textbox', { name: /on your mind/i })
 	await box.fill('half typed')
 	const newer = await context.newPage()
 	await newer.goto('/progress')

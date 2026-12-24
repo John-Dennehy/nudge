@@ -15,7 +15,7 @@ async function logIn(page: Page, password = TEST_PASSWORD) {
 
 async function dump(page: Page, text: string) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('textbox', { name: /on your mind/i }).fill(text)
 	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
@@ -81,7 +81,7 @@ test('a change made as the login runs out is kept and saved', async ({ page, con
 	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
 	await context.clearCookies({ name: 'nudge_login' })
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
+	await page.getByRole('textbox', { name: /on your mind/i }).fill('post the letter today')
 	await page.getByRole('button', { name: 'Add', exact: true }).click()
 	await expect(page).toHaveURL(/\/login$/)
 	await logIn(page)
@@ -227,7 +227,7 @@ test('a tab open since before there was a password hides the goals once there is
 	await new Promise<void>((resolve) => site.listen(0, resolve))
 	try {
 		await page.goto(`http://localhost:${(site.address() as AddressInfo).port}/`)
-		await page.getByRole('textbox', { name: /on your mind/ }).fill('water the plants today')
+		await page.getByRole('textbox', { name: /on your mind/i }).fill('water the plants today')
 		await page.getByRole('button', { name: 'Add', exact: true }).click()
 		await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 		const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -252,7 +252,7 @@ test('words typed but not added come back after logging in, and not before', asy
 	context,
 }) => {
 	const typed = 'ring the vet about\nthe cat'
-	const box = page.getByRole('textbox', { name: /on your mind/ })
+	const box = page.getByRole('textbox', { name: /on your mind/i })
 	const kept = () =>
 		page.evaluate(() =>
 			Object.keys(localStorage)
@@ -311,7 +311,7 @@ test('a change the browser cannot keep holds its tab open, hidden, until it is s
 		}
 	})
 	await context.clearCookies({ name: 'nudge_login' })
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
+	await page.getByRole('textbox', { name: /on your mind/i }).fill('post the letter today')
 	await page.getByRole('button', { name: 'Add', exact: true }).click()
 	await expect(page.getByRole('alert')).toContainText('Keep this tab open, or it’s lost.')
 	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeHidden()

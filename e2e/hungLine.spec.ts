@@ -28,7 +28,7 @@ async function openList(context: BrowserContext): Promise<Page> {
 
 /** Adds something, and waits until the save is on its way. */
 async function add(page: Page, text: string) {
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('textbox', { name: /on your mind/i }).fill(text)
 	const sending = page.waitForRequest((request) => request.method() === 'POST')
 	await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
 	await sending
@@ -99,7 +99,7 @@ test('with two tabs open, a hung save that did land is not saved again by either
 	line.answersHangAfter = 0
 	await add(one, 'call the bank')
 	await expect(goal(two, 'Call the bank')).toBeVisible()
-	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
+	await two.getByRole('textbox', { name: /on your mind/i }).fill('water the plants')
 	await two.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
 	await expect(goal(one, 'Water the plants')).toBeVisible()
 	backToNormal()

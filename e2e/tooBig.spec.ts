@@ -8,7 +8,7 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 const SERVER_CALLS = '**/_serverFn/**'
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
+const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/i })
 const status = (page: Page, text: RegExp) => page.getByRole('status').filter({ hasText: text })
 const saved = (page: Page) => status(page, /^Saved$/)
 const leftOut = (page: Page) => status(page, /couldn’t be saved/)
