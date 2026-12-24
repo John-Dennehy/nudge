@@ -49,6 +49,14 @@ describe('with a password set', () => {
 		expect(await checkLogin(visit('/login'), '/login', false, NOW)).toBeNull()
 	})
 
+	it('refuses the offline helper outright, and shows that it was Nudge', async () => {
+		const request = visit('/')
+		request.headers.set('x-nudge-sw', '1')
+		const reply = await checkLogin(request, '/', false, NOW)
+		expect(reply?.status).toBe(401)
+		expect(reply?.headers.has('x-nudge-login-until')).toBe(true)
+	})
+
 	it('opens up with the right password, and leaves the space cookie alone', async () => {
 		const reply = await logIn(send(` ${PASSWORD} `), NOW)
 		expect(reply.headers.get('location')).toBe('/')
