@@ -20,7 +20,11 @@ describe('saveSchema', () => {
 	it('takes a save right up to the limit, however small the things in it, and no more', () => {
 		const option = { id: 'o', label: 'x', effect: { kind: 'complete' } }
 		const card = { id: 'c', about: 'next', question: 'x', options: Array(5).fill(option) }
-		for (const small of [goal, { ...goal, card }]) {
+		// An empty part is left out as JSON, so it's the most parts there can be for the size.
+		const patch = Object.fromEntries(Object.keys(smart).map((part) => [part, undefined]))
+		const empty = { ...option, hint: undefined, effect: { kind: 'set', patch } }
+		const emptier = { ...card, options: Array(5).fill(empty) }
+		for (const small of [goal, { ...goal, card }, { ...goal, card: emptier }]) {
 			const last = dump([goal])
 			const events = [last]
 			for (let fits = MAX_GOALS; fits > 0; ) {
@@ -54,6 +58,32 @@ describe('saveSchema', () => {
 		}
 		const options = Array(MAX_SAVE_BYTES).fill({})
 		expect(check([dump([{ ...goal, card: { options } }])]).error?.issues).toHaveLength(1)
+	})
+
+	it('stops counting a packed request full of empty parts, or of anything but ordinary objects', () => {
+		let looks = 0
+		const parts = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`p${i}`, undefined]))
+		const empty = new Proxy(parts, {
+			ownKeys: (target) => {
+				looks++
+				return Reflect.ownKeys(target)
+			},
+		})
+		expect(check([dump(Array(28_000).fill(empty))]).error?.issues).toMatchObject([
+			{ path: ['events'] },
+		])
+		expect(looks).toBeLessThan(150)
+
+		const others = [new Date(), new Map(), new Uint8Array(9), Object('x'), new Error()]
+		for (const other of others) {
+			const wrong = check([dump([goal]), dump([{ ...goal, extra: other }])]).error?.issues
+			expect(wrong).toMatchObject([{ path: ['events'] }])
+		}
+	})
+
+	it('says one thing about each wrong change, however much is wrong with it', () => {
+		const wrong = check(packed(Array(590).fill({ big: 1n }))).error?.issues
+		expect(wrong?.map((issue) => issue.path[1])).toEqual(Array.from(Array(MAX_BATCH).keys()))
 	})
 
 	it('says which change is wrong, so that the rest can be saved', () => {

@@ -12,6 +12,19 @@ const CLOCK_SLACK_MS = 5 * 60 * 1000
 
 const TOO_MUCH = 'Too much in one save'
 
+/**
+ * Checks every change, and says one thing that's wrong with each bad one. That's all Nudge needs to
+ * set it aside, and there can be 100,000 others: too many to send back.
+ */
+function checkEach(events: NudgeEvent[], ctx: z.RefinementCtx): NudgeEvent[] {
+	return events.map((event, at) => {
+		const { data, error } = eventSchema.safeParse(event)
+		const wrong = error?.issues[0]
+		if (wrong) ctx.addIssue({ ...wrong, path: [at, ...wrong.path] })
+		return data ?? event
+	})
+}
+
 /** What a save has to look like. Its size comes first, as checking every goal in it is slow. */
 export const saveSchema = z.object({
 	afterSeq: z.number().int().min(0),
@@ -20,7 +33,8 @@ export const saveSchema = z.object({
 		.min(1)
 		.max(MAX_BATCH)
 		.refine(couldFit, TOO_MUCH)
-		.pipe(z.array(eventSchema).refine((events) => sizeOf(events) <= MAX_SAVE_BYTES, TOO_MUCH)),
+		.transform(checkEach)
+		.refine((events) => sizeOf(events) <= MAX_SAVE_BYTES, TOO_MUCH),
 })
 
 /**
