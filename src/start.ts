@@ -1,10 +1,15 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
-import { checkLogin } from '@/server/login'
+import { checkLogin, sitePassword } from '@/server/login'
 
 const login = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
 	const isServerFn = handlerType === 'serverFn'
 	const reply = await checkLogin(request, pathname, isServerFn)
-	if (!reply) return next()
+	if (!reply) {
+		const result = await next()
+		// Or the Back button could open a kept page, and this browser's goals, without asking here.
+		if (sitePassword()) result.response.headers.set('cache-control', 'no-store')
+		return result
+	}
 	// Thrown, so the browser's call fails with this reply instead of taking it as an answer.
 	if (isServerFn) throw reply
 	return reply

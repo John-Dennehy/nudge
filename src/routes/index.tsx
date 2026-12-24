@@ -1,91 +1,146 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { AgreedTask } from '@/components/AgreedTask'
+import { BrainDump } from '@/components/BrainDump'
+import { ClarificationDeck } from '@/components/ClarificationDeck'
+import { Everything } from '@/components/Everything'
+import { Feedback } from '@/components/Feedback'
+import { Nudges } from '@/components/Nudges'
+import { QuietProgress } from '@/components/QuietProgress'
+import { SyncNote } from '@/components/SyncNote'
+import { listGoals } from '@/core/journal'
+import { curateNudges } from '@/core/nudges'
+import { quietProgress } from '@/core/progress'
+import { untangleDump } from '@/lib/untangleDump'
+import { useJournal } from '@/lib/useJournal'
 
-export const Route = createFileRoute('/')({ component: Home })
+export const Route = createFileRoute('/')({
+	ssr: false,
+	component: Goals,
+})
 
-const STEPS = [
-	{
-		title: 'Dump it',
-		text: 'Write whatever is on your mind, however messy. No forms, no categories, no deciding anything yet.',
-	},
-	{
-		title: 'Nudge fills in the rest',
-		text: 'Nudge sorts the dump into separate goals and guesses the first step, how long it takes and when it is due. No questions. Tap any goal to change a guess.',
-	},
-	{
-		title: 'Pick one thing',
-		text: 'Nudge offers a few options, each with a reason. Pick one. That is the only thing on screen.',
-	},
-	{
-		title: 'Learn from how it went',
-		text: 'Done, or not done by its date: both are feedback. Nudge learns from the pattern and pitches the next goal so it is a stretch, but a doable one.',
-	},
-]
+function useNow(everyMs = 60_000) {
+	const [now, setNow] = useState(() => new Date())
+	useEffect(() => {
+		const timer = setInterval(() => setNow(new Date()), everyMs)
+		return () => clearInterval(timer)
+	}, [everyMs])
+	return now
+}
 
-const IDEAS = [
-	{
-		title: 'Failing is practice',
-		text: 'Goals that pass their date fail by themselves, so you never have to mark them. A miss is shown plainly, as a lesson, and leads to a better-sized next try.',
-	},
-	{
-		title: 'No streaks, no scores',
-		text: 'Quiet Progress counts the work that is easy to miss: thoughts untangled, small steps done, lessons learned.',
-	},
-	{
-		title: 'Plain words only',
-		text: 'No jargon anywhere. The app is tested against a list of words it must never use.',
-	},
-	{
-		title: 'Private by default',
-		text: 'No sign-up. Your list lives in a private space tied to this browser, and you can link another device or delete everything at any time.',
-	},
-]
+function Goals() {
+	const { state, events, calibration, dispatch, status, ai } = useJournal()
+	const [later, setLater] = useState<string[]>([])
+	const [announcement, setAnnouncement] = useState('')
+	const [opened, setOpened] = useState(false)
+	const now = useNow()
 
-function Home() {
+	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
+	const asking = listGoals(state, (g) => g.card !== null)
+	const deckGoal = asking.find((g) => !later.includes(g.id)) ?? asking[0]
+	const parents = new Set(
+		Object.values(state.goals).flatMap((g) => (g.parentId ? [g.parentId] : [])),
+	)
+	const unreflected = listGoals(
+		state,
+		(g) =>
+			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
+	).reverse()
+	const nudges = useMemo(() => curateNudges(state, calibration, now), [state, calibration, now])
+	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
+	const progress = useMemo(
+		() => quietProgress(events, state, startOfToday),
+		[events, state, startOfToday],
+	)
+	const isEmpty = state.order.length === 0
+
+	const onDump = async (text: string) => {
+		const drafts = await untangleDump(text, calibration, ai)
+		const result = dispatch({ type: 'dump', text, drafts })
+		if (result.ok) {
+			setAnnouncement(
+				drafts.length === 1
+					? 'Got it: one thing.'
+					: `Untangled into ${drafts.length} separate things.`,
+			)
+		}
+	}
+
+	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
+	// here has to stay.
+	const opening = status === 'loading' && isEmpty
+	if (!opening && !opened) setOpened(true)
+	if (opening && !opened) {
+		return <p className="py-24 text-center text-muted">Opening your list…</p>
+	}
+
 	return (
-		<div className="space-y-16 pt-8">
-			<section className="space-y-6">
-				<p className="eyebrow">For ADHD and autistic minds</p>
-				<h1 className="text-4xl leading-tight font-bold sm:text-5xl">
-					Too much in your head? Dump it here, and do the next small thing.
-				</h1>
-				<p className="max-w-xl text-lg text-muted">
-					Nudge turns a messy brain dump into small, clear steps, fills in the details for you
-					instead of making you fill in forms, and treats every miss as feedback rather than a
-					failure of character.
-				</p>
-				<Link to="/today" className="btn-primary text-lg">
-					Start with a brain dump
-				</Link>
-			</section>
+		<div className="space-y-6">
+			<SyncNote status={status} />
+			<p className="sr-only" role="status" aria-live="polite">
+				{announcement}
+			</p>
 
-			<section aria-labelledby="how" className="space-y-6">
-				<h2 id="how" className="text-2xl font-bold">
-					How it works
-				</h2>
-				<ol className="grid gap-4 sm:grid-cols-2">
-					{STEPS.map((step, i) => (
-						<li key={step.title} className="panel p-6">
-							<p className="eyebrow">Step {i + 1}</p>
-							<h3 className="mt-2 text-xl font-bold">{step.title}</h3>
-							<p className="mt-2 text-muted">{step.text}</p>
-						</li>
-					))}
-				</ol>
-			</section>
+			{unreflected[0] && (
+				<Feedback
+					key={unreflected[0].id}
+					goal={unreflected[0]}
+					waiting={unreflected.length - 1}
+					onSave={(reflection, retry) =>
+						dispatch({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
+					}
+				/>
+			)}
 
-			<section aria-labelledby="ideas" className="space-y-6">
-				<h2 id="ideas" className="text-2xl font-bold">
-					What makes it different
-				</h2>
-				<ul className="grid gap-4 sm:grid-cols-2">
-					{IDEAS.map((idea) => (
-						<li key={idea.title} className="rounded-3xl bg-sage-soft p-6">
-							<h3 className="text-lg font-bold">{idea.title}</h3>
-							<p className="mt-2 text-ink/80">{idea.text}</p>
-						</li>
-					))}
-				</ul>
-			</section>
+			{agreed && (
+				<AgreedTask
+					goal={agreed}
+					state={state}
+					now={now}
+					onDone={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
+					onFailed={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
+					onPutBack={() => dispatch({ type: 'putBack', goalId: agreed.id })}
+				/>
+			)}
+
+			{deckGoal && (
+				<ClarificationDeck
+					goal={deckGoal}
+					waiting={asking.length - 1}
+					onChoose={(optionId) => {
+						dispatch({ type: 'answer', goalId: deckGoal.id, optionId })
+					}}
+					onWriteIn={(text) => {
+						const result = dispatch({ type: 'writeIn', goalId: deckGoal.id, text })
+						return result.ok ? null : result.message
+					}}
+					onLater={() => setLater((l) => [...l.filter((id) => id !== deckGoal.id), deckGoal.id])}
+				/>
+			)}
+
+			{!agreed && !isEmpty && (
+				<Nudges
+					nudges={nudges}
+					state={state}
+					now={now}
+					onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+				/>
+			)}
+
+			<BrainDump onDump={onDump} ai={ai} first={isEmpty} />
+
+			<QuietProgress today={progress.today} />
+
+			<Everything
+				state={state}
+				now={now}
+				onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
+				onEdit={(goalId, title, patch) => {
+					const result = dispatch({ type: 'edit', goalId, title, patch })
+					return result.ok ? null : result.message
+				}}
+			/>
 		</div>
 	)
 }

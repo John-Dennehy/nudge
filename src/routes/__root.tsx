@@ -6,11 +6,12 @@ import {
 	Scripts,
 	useLocation,
 } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
+import { watchLogin } from '@/lib/needsLogin'
+import { checkIn } from '@/server/loginCheck'
 import appCss from '../styles.css?url'
 
-const description =
-	'A gentle second brain for ADHD and autistic minds. Dump what is on your mind, and Nudge turns it into small, doable next steps.'
+const description = 'Dump what is on your mind, and Nudge turns it into small, doable next steps.'
 
 export const Route = createRootRoute({
 	head: () => ({
@@ -56,6 +57,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 function RootLayout() {
 	// Its links would open this browser's copy of the list without asking the server first.
 	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
+	useEffect(() => (onLogin ? undefined : watchLogin(() => checkIn())), [onLogin])
 	return (
 		<div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-4">
 			<a
@@ -70,7 +72,7 @@ function RootLayout() {
 					Nudge
 				</Link>
 				<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
-					<Link to="/today" className="btn-ghost [&.active]:text-sage">
+					<Link to="/" activeOptions={{ exact: true }} className="btn-ghost [&.active]:text-sage">
 						Today
 					</Link>
 					<Link to="/progress" className="btn-ghost [&.active]:text-sage">
@@ -100,7 +102,7 @@ function NotFound() {
 		<div className="py-24 text-center">
 			<h1 className="text-3xl">Nothing here</h1>
 			<p className="mt-3 text-muted">That page doesn't exist. No harm done.</p>
-			<Link to="/today" className="btn-primary mt-8">
+			<Link to="/" className="btn-primary mt-8">
 				Go to today
 			</Link>
 		</div>

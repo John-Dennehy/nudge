@@ -2,10 +2,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useMemo, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
+import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
+import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
+import { downloadText } from '@/lib/download'
+import { firstVersionTasks } from '@/lib/legacy'
 import { orLogin } from '@/lib/needsLogin'
-import { clearLocalCopy, useJournal } from '@/lib/useJournal'
+import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
 export const Route = createFileRoute('/progress')({
@@ -15,7 +19,7 @@ export const Route = createFileRoute('/progress')({
 })
 
 function ProgressPage() {
-	const { state, events, calibration } = useJournal()
+	const { state, events, calibration, gatherAll } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -117,33 +121,63 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices />
+			<Devices gatherAll={gatherAll} />
 		</div>
 	)
 }
 
-function Devices() {
+function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
 	const [confirming, setConfirming] = useState(false)
+	const [copying, setCopying] = useState(false)
+	const [copyNote, setCopyNote] = useState('')
 	const inputId = useId()
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await orLogin(joinWithCode({ data: { code: entered } }))
+		const result = await orLogin(
+			leaveSpace(() => joinWithCode({ data: { code: entered } }), { takeUnsaved: true }),
+		)
 		if (result.ok) {
-			clearLocalCopy()
-			window.location.assign('/today')
+			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
 		}
 	}
 
 	const remove = async () => {
-		await orLogin(deleteEverything())
-		clearLocalCopy()
+		await orLogin(leaveSpace(() => deleteEverything()))
 		window.location.assign('/')
+	}
+
+	const download = async () => {
+		if (copying) return
+		setCopying(true)
+		setCopyNote('')
+		const all = await gatherAll()
+		setCopying(false)
+		if (!all) return
+		const old = firstVersionTasks()
+		if (all.events.length || old.length) {
+			const now = new Date()
+			downloadText(
+				exportFileName(now),
+				JSON.stringify(exportJournal(all.events, now, old), null, 2),
+			)
+			if (!all.complete) {
+				setCopyNote(
+					'Nudge couldn’t get to your saved goals, so this file only has what’s in this browser. It may be missing changes from your other devices. Try again before you delete anything.',
+				)
+			}
+		} else {
+			setCopyNote(
+				all.complete
+					? 'There’s nothing to download yet.'
+					: 'Nudge couldn’t get to your saved goals, so nothing was downloaded. Try again in a bit.',
+			)
+		}
 	}
 
 	return (
@@ -169,7 +203,7 @@ function Devices() {
 					<button
 						type="button"
 						className="btn-quiet"
-						onClick={async () => setCode(await orLogin(createPairCode()))}
+						onClick={async () => setCode(await orLogin(oneTabAtATime(() => createPairCode())))}
 					>
 						Get a linking code
 					</button>
@@ -203,6 +237,20 @@ function Devices() {
 					</p>
 				)}
 			</form>
+
+			<div className="space-y-2">
+				<h3 className="text-lg font-bold">Keep a copy</h3>
+				<p className="text-sm text-muted">
+					Saves a file with all your goals and everything that happened to them. It’s private, so
+					keep it somewhere safe.
+				</p>
+				<button type="button" className="btn-quiet" aria-disabled={copying} onClick={download}>
+					{copying ? 'Getting everything…' : 'Download everything'}
+				</button>
+				<p role="status" className="text-sm text-apricot">
+					{copyNote}
+				</p>
+			</div>
 
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Delete everything</h3>

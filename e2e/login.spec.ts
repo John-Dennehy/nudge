@@ -6,10 +6,12 @@ test.use({ baseURL: `http://localhost:${LOGIN_PORT}` })
 async function logIn(page: Page, password = TEST_PASSWORD) {
 	await page.getByLabel('Password').fill(password)
 	await page.getByRole('button', { name: 'Log in' }).click()
+	// Going anywhere sooner would call the login off.
+	if (password === TEST_PASSWORD) await expect(page).toHaveURL(/:\d+\/$/)
 }
 
 async function dump(page: Page, text: string) {
-	await page.goto('/today')
+	await page.goto('/')
 	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
 	await page.getByRole('button', { name: 'Untangle it' }).click()
 }
@@ -31,7 +33,7 @@ test('nothing opens without the password', async ({ page, request }) => {
 
 	// The server's own calls are shut too, not just the pages.
 	const call = page.waitForRequest(/_serverFn/)
-	await page.goto('/today')
+	await page.goto('/')
 	const headers = { 'x-tsr-serverFn': 'true', 'sec-fetch-site': 'same-origin' }
 	const address = (await call).url()
 	expect((await request.get(address, { headers })).status()).toBe(401)
@@ -52,11 +54,10 @@ test('a list from before the login is still there after it', async ({ page, cont
 	// the browser goes too, to prove the list comes back from the server.
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.evaluate(() => localStorage.clear())
-	await page.goto('/today')
+	await page.goto('/')
 	await expect(page).toHaveURL(/\/login$/)
 	await logIn(page)
 	await expect(page).toHaveURL(/:\d+\/$/)
-	await page.goto('/today')
 	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
 	expect(await spaceOf(page)).toBe(space)
 })
@@ -73,7 +74,6 @@ test('a change made as the login runs out is kept and saved', async ({ page, con
 	await expect(page).toHaveURL(/\/login$/)
 	await logIn(page)
 	await expect(page).toHaveURL(/:\d+\/$/)
-	await page.goto('/today')
 	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 	await page.evaluate(() => localStorage.clear())
 	await page.reload()
@@ -120,7 +120,79 @@ test('the Progress buttons go to the login page once the login runs out', async 
 	// The delete was refused, so nothing went: not on the server, and not in this browser.
 	expect(await page.evaluate(() => localStorage.getItem('nudge_journal_v2'))).toContain('plants')
 	await page.evaluate(() => localStorage.clear())
-	await page.goto('/today')
+	await page.goto('/')
 	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
 	expect(await spaceOf(page)).toBe(space)
+})
+
+test('once the login runs out, no open tab or Back button shows the goals', async ({
+	page,
+	context,
+}) => {
+	await page.goto('/')
+	await logIn(page)
+	await dump(page, 'water the plants today')
+	await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+	const idle = await context.newPage()
+	await idle.goto('/')
+	await expect(idle.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+	const away = await context.newPage()
+	await away.goto('/')
+	await expect(away.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+	await away.goto('about:blank')
+
+	await context.clearCookies({ name: 'nudge_login' })
+	// Coming back to an open tab is enough. The other open tab goes too, though nobody touched it.
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+	for (const tab of [page, idle]) await expect(tab).toHaveURL(/\/login$/)
+
+	// From here on, note any goal that shows, however briefly.
+	await context.addInitScript(() => {
+		new MutationObserver(() => {
+			if (!document.documentElement.hidden && /plants/i.test(document.body?.textContent ?? ''))
+				sessionStorage.setItem('seen', 'yes')
+		}).observe(document, { childList: true, subtree: true, characterData: true })
+	})
+	for (const tab of [page, away]) {
+		await tab.goBack()
+		await expect(tab).toHaveURL(/\/login$/)
+		await expect(tab.getByLabel('Password')).toBeVisible()
+		await expect(tab.getByText(/plants/i)).toHaveCount(0)
+		expect(await tab.evaluate(() => sessionStorage.getItem('seen'))).toBeNull()
+	}
+
+	// They're still kept, and show again after logging in.
+	await logIn(page)
+	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+})
+
+test('a goal waiting in another tab stays hidden, then saves after logging in', async ({
+	page,
+	context,
+}) => {
+	await page.goto('/')
+	await logIn(page)
+	const progress = await context.newPage()
+	await progress.goto('/progress')
+	await expect(progress.getByRole('heading', { name: 'Progress' })).toBeVisible()
+	await context.route(/_serverFn/, (route) => route.abort())
+	await dump(page, 'water the plants today')
+	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+	await page.close()
+	await context.clearCookies({ name: 'nudge_login' })
+	await context.unroute(/_serverFn/)
+
+	let downloads = 0
+	progress.on('download', () => {
+		downloads += 1
+	})
+	await progress.getByRole('button', { name: 'Download everything' }).click()
+	await expect(progress).toHaveURL(/\/login$/)
+	expect(downloads).toBe(0)
+	await logIn(progress)
+	await expect(progress.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
+	await expect(progress.getByText('Saved', { exact: true })).toBeVisible()
+	await progress.evaluate(() => localStorage.clear())
+	await progress.reload()
+	await expect(progress.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
 })

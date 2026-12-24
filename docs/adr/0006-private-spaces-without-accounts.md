@@ -10,7 +10,7 @@ What Nudge stores is personal: what someone is avoiding, how overwhelmed they fe
 
 ## Decision
 
-- Each browser gets a private, anonymous space, named by a random id in an http-only cookie. No names, emails or passwords are stored.
+- Each browser gets a private, anonymous space, named by a random id in an http-only cookie. It's created when there's first something to keep, not when a page is opened. No names, emails or passwords are stored.
 - A short linking code (two words and a number, valid once for 15 minutes) moves another device into the same space.
 - "Delete everything" removes the space and all its events from the server.
 
