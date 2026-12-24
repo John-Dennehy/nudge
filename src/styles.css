@@ -64,6 +64,12 @@
 	html:has([data-quick-add]:not(:focus-within)) {
 		scroll-padding-top: 7rem;
 	}
+	/* With very large text on a phone, Add sits under the box, so there's more to clear. */
+	@media (width < 18rem) {
+		html:has([data-quick-add]:not(:focus-within)) {
+			scroll-padding-top: 13rem;
+		}
+	}
 	/* With words in it, the box can grow to 40dvh. */
 	html:has([data-quick-add]:not(:focus-within) textarea:not(:placeholder-shown)) {
 		scroll-padding-top: calc(40dvh + 6rem);
