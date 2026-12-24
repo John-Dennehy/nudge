@@ -417,8 +417,10 @@ test('a linking code asked for during the very first save is for the same list',
 	const sending = new Promise<void>((resolve) => {
 		sent = resolve
 	})
-	// The server has made the list, but this browser hasn't heard yet.
-	await first.route(SERVER_CALLS, async (route) => {
+	// The server has made the list, but this browser hasn't heard yet. Held up in both tabs, as
+	// either may send the save. Loading isn't held: the second tab may still be doing that.
+	await context.route(SERVER_CALLS, async (route) => {
+		if (route.request().method() === 'GET') return route.continue()
 		const response = await route.fetch()
 		sent()
 		await new Promise((resolve) => setTimeout(resolve, 1500))
