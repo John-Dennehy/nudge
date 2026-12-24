@@ -3,7 +3,7 @@ import { calibrate } from '@/core/calibration'
 import { type Command, type Decision, decide } from '@/core/decide'
 import { apply, emptyState, replay } from '@/core/journal'
 import type { NudgeEvent, NudgeState } from '@/core/types'
-import { appendEvents, loadJournal } from '@/server/journal'
+import { appendEvents, loadJournal, wentQuiet } from './askServer'
 import {
 	type Copy,
 	emptyCopy,
@@ -27,6 +27,7 @@ import { legacyDrafts } from './legacy'
  * longer make sense. Tabs share one local copy (browserCopy.ts) and pick up each other's changes.
  */
 
+const RETRY_MS = 10_000
 const EXPIRE_EVERY_MS = 60_000
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
@@ -164,6 +165,23 @@ export function useJournal() {
 		return server
 	}, [settle, sync])
 
+	/** Catches up in turn with other tabs. If the server goes quiet, tries again until it answers. */
+	const firstLoad = useCallback(
+		async (left: () => boolean) => {
+			while (true) {
+				try {
+					return await oneTabAtATime(catchUp)
+				} catch (error) {
+					if (!wentQuiet(error) || left()) throw error
+					setStatus('offline')
+					await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+					if (left()) throw error
+				}
+			}
+		},
+		[catchUp],
+	)
+
 	/** Sends the next few unsaved changes. Returns false if the server refused them. */
 	const sendNext = useCallback(async (): Promise<boolean> => {
 		// Another tab may have sent them while this one waited its turn.
@@ -210,7 +228,7 @@ export function useJournal() {
 		} catch {
 			setStatus('offline')
 			clearTimeout(retryTimer.current)
-			retryTimer.current = setTimeout(() => void flush(), 10_000)
+			retryTimer.current = setTimeout(() => void flush(), RETRY_MS)
 		} finally {
 			flushing.current = false
 		}
@@ -248,7 +266,7 @@ export function useJournal() {
 		let cancelled = false
 		;(async () => {
 			try {
-				const server = await oneTabAtATime(catchUp)
+				const server = await firstLoad(() => cancelled)
 				if (cancelled) return
 				setAi(server.ai)
 				if (!server.events.length && !ref.current.pending.length) {
@@ -264,7 +282,7 @@ export function useJournal() {
 		return () => {
 			cancelled = true
 		}
-	}, [catchUp, dispatch, flush, round, sync])
+	}, [dispatch, firstLoad, flush, round, sync])
 
 	// Other tabs: show their changes here, and send any they were closed too soon to send.
 	useEffect(

@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as server from '@/server/journal'
+import type { appendEvents } from './askServer'
+
+vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
+
+type Call = { signal: AbortSignal; fetch: typeof fetch }
+const calls: Call[] = []
+
+/** Never answers, but stops when told to. */
+const hang = async (call: Call) => {
+	calls.push(call)
+	return new Promise<never>((_, reject) => {
+		call.signal.addEventListener('abort', () => reject(new Error('stopped')))
+	})
+}
+
+/** Starts a save and says whether it's still going, been given up on, or answered. */
+let save: typeof appendEvents
+let wentQuiet: (error: unknown) => boolean
+function start(data: unknown = { afterSeq: 0, events: [] }) {
+	const saving = { state: 'going' }
+	save({ data } as Parameters<typeof appendEvents>[0]).then(
+		() => {
+			saving.state = 'answered'
+		},
+		(error) => {
+			saving.state = wentQuiet(error) ? 'given up' : 'failed'
+		},
+	)
+	return saving
+}
+
+async function expectGivenUpAfter(ms: number, data?: unknown) {
+	const saving = start(data)
+	await vi.advanceTimersByTimeAsync(ms - 1)
+	expect(saving.state).toBe('going')
+	await vi.advanceTimersByTimeAsync(1)
+	expect(saving.state).toBe('given up')
+}
+
+const SMALL = { afterSeq: 0, events: [] }
+const LIMIT = 15_000 + JSON.stringify(SMALL).length / 2
+
+beforeEach(async () => {
+	vi.resetModules()
+	vi.resetAllMocks()
+	vi.useFakeTimers()
+	calls.length = 0
+	vi.mocked(server.appendEvents).mockImplementation(hang as never)
+	const fresh = await import('./askServer')
+	save = fresh.appendEvents
+	wentQuiet = fresh.wentQuiet
+})
+
+afterEach(() => {
+	vi.useRealTimers()
+	vi.unstubAllGlobals()
+})
+
+it('gives up on a call with no answer, waiting longer each time until there is one', async () => {
+	for (const times of [1, 2, 4, 4]) await expectGivenUpAfter(Math.ceil(LIMIT * times))
+	vi.mocked(server.appendEvents).mockResolvedValueOnce({ ok: true, seq: 1 } as never)
+	const saving = start()
+	await vi.advanceTimersByTimeAsync(0)
+	expect(saving.state).toBe('answered')
+	await expectGivenUpAfter(Math.ceil(LIMIT))
+})
+
+it('passes on any other failure as it is', async () => {
+	vi.mocked(server.appendEvents).mockRejectedValueOnce(new Error('offline'))
+	const saving = start()
+	await vi.advanceTimersByTimeAsync(0)
+	expect(saving.state).toBe('failed')
+	await expectGivenUpAfter(Math.ceil(LIMIT))
+})
+
+it('leaves a slow phone time to send a big change', async () => {
+	const saving = start({ afterSeq: 0, events: ['x'.repeat(100_000)] })
+	await vi.advanceTimersByTimeAsync(60_000)
+	expect(saving.state).toBe('going')
+	await vi.advanceTimersByTimeAsync(10_000)
+	expect(saving.state).toBe('given up')
+})
+
+it('never gives up on an answer that is still arriving, only on one that stops', async () => {
+	let send = (_: string) => {}
+	const body = new ReadableStream<Uint8Array>({
+		start(stream) {
+			send = (text) => stream.enqueue(new TextEncoder().encode(text))
+		},
+	})
+	vi.stubGlobal('fetch', async () => new Response(body))
+	const saving = start()
+	const answer = await calls[0]?.fetch('/')
+	for (let i = 0; i < 10; i++) {
+		await vi.advanceTimersByTimeAsync(10_000)
+		send('piece')
+	}
+	await vi.advanceTimersByTimeAsync(10_000)
+	expect(saving.state).toBe('going')
+	expect(answer?.bodyUsed).toBe(false)
+	await vi.advanceTimersByTimeAsync(10_000)
+	expect(saving.state).toBe('given up')
+})
+
+it('leaves alone a call that brings its own limit', async () => {
+	const { signal } = new AbortController()
+	const options = { data: { afterSeq: 0, events: [] }, signal }
+	void save(options as Parameters<typeof appendEvents>[0])
+	expect(server.appendEvents).toHaveBeenCalledWith(options)
+})
