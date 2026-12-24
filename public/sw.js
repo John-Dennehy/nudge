@@ -135,7 +135,7 @@ const MARK =
 const noConnection = () =>
 	new Response(
 		`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nudge</title>
-<style>:root{color-scheme:light dark}body{max-width:28rem;margin:20vh auto;padding:0 1.5rem;font:1.125rem/1.5 system-ui,sans-serif;background:light-dark(#f7f3ec,#1b1a1f);color:light-dark(#2a2730,#eeeaf2)}header{display:flex;align-items:center;gap:.5rem;font:bold 1.5rem ui-serif,Georgia,serif}svg{width:2rem}a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1.25rem;border-radius:9in;background:light-dark(#3f6f58,#8cc5a6);color:light-dark(#fffdf9,#26242c);font-weight:bold;text-decoration:none}</style>
+<style>:root{color-scheme:light dark}body{max-width:28rem;margin:20vh auto;padding:0 1.5rem;font:1.125rem/1.5 system-ui,sans-serif;background:light-dark(#f7f3ec,#1b1a1f);color:light-dark(#2a2730,#eeeaf2)}header{display:flex;align-items:center;gap:.5rem;font:bold 1.5rem ui-serif,Georgia,serif}h1{font-size:min(2.25rem,12vw);overflow-wrap:break-word}svg{width:2rem}a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 min(1.25rem,7vw);border-radius:9in;background:light-dark(#3f6f58,#8cc5a6);color:light-dark(#fffdf9,#26242c);font-weight:bold;text-decoration:none}</style>
 <header>${MARK}Nudge</header><h1>No connection</h1><p>Go online. Nothing is deleted.</p><p><a href="">Try again</a></p></html>`,
 		{ status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } },
 	)

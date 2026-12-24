@@ -41,7 +41,8 @@ export function moveWhenOutOfSight(askLive: () => Promise<string>) {
 			return
 		}
 		const live = await askLive()
-		if (live === BUILD) return
+		// Anything but a name, such as a Wi-Fi sign-in page, didn't come from Nudge.
+		if (typeof live !== 'string' || live === BUILD) return
 		await oneTabAtATime(async () => {
 			if (going || !outOfSight() || halfDone() || !allKept()) return
 			going = true

@@ -73,8 +73,8 @@ function leave(): boolean {
 /**
  * An open page shows this browser's copy without asking the server, so it checks the login each
  * time someone comes back to it. It asks even while there's no password, as one may be set while
- * the page is open. `check` answers true when Nudge says they may be here. `onStay` is told when
- * the page has to stay open but hidden, and when that's over. Returns a way to stop.
+ * the page is open. `check` answers with the live version's name when they may be here. `onStay`
+ * is told when the page has to stay open but hidden, and when that's over. Returns a way to stop.
  */
 export function watchLogin(check: () => Promise<unknown>, onStay: (staying: boolean) => void) {
 	showStay = onStay
@@ -84,7 +84,7 @@ export function watchLogin(check: () => Promise<unknown>, onStay: (staying: bool
 		busy = true
 		try {
 			// Anything else, such as a Wi-Fi sign-in page, didn't come from Nudge and says nothing.
-			if ((await check()) === true) onStay(false)
+			if (typeof (await check()) === 'string') onStay(false)
 		} catch (error) {
 			if (needsLogin(error)) goToLogin()
 		}

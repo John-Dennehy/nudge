@@ -323,6 +323,16 @@ test('typing straight after coming back is never interrupted by a new version', 
 	expect(await versionOf(page)).toBe(older)
 })
 
+test('a Wi-Fi sign-in page is not taken as a new version', async ({ context, site }) => {
+	const page = await openReady(context, site)
+	const pagesOpened = site.opened
+	await page.route(/_serverFn/, (route) =>
+		route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to the Wi-Fi</h1>' }),
+	)
+	await stays(page, await versionOf(page), () => goAway(page))
+	expect(site.opened).toBe(pagesOpened)
+})
+
 test('coming back while the new version is on its way stops it', async ({ context, site }) => {
 	site.port = OLDER_PORT
 	const page = await openReady(context, site)
@@ -495,6 +505,22 @@ test('a page asked to log in throws away what is kept, even with no page of Nudg
 	await expectOneLine(page.getByRole('heading', { name: 'No connection' }))
 	await expectOneLine(page.getByText('Go online. Nothing is deleted.'))
 	await expectOneLine(page.getByRole('link', { name: 'Try again' }))
+
+	// With text at 200%, the heading takes two lines, but nothing runs off the side.
+	const browser = await context.newCDPSession(page)
+	await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+	const large = await page.evaluate(() => {
+		const words = document.createRange()
+		words.selectNodeContents(document.body)
+		return {
+			text: getComputedStyle(document.body).fontSize,
+			right: Math.max(...[...words.getClientRects()].map((r) => r.right)),
+			page: document.documentElement.scrollWidth,
+		}
+	})
+	expect(large.text).toBe('36px')
+	expect(large.right).toBeLessThanOrEqual(SMALL_PHONE.width)
+	expect(large.page).toBe(SMALL_PHONE.width)
 })
 
 /** Two open tabs with a goal in them, logged in and ready for offline. */

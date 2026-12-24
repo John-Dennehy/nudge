@@ -28,13 +28,14 @@ describe('watchLogin', () => {
 	}
 
 	it('shows the goals again once Nudge says yes', async () => {
-		expect(await comeBack(true)).toEqual([[false]])
+		expect(await comeBack('abc123')).toEqual([[false]])
 	})
 
 	it.each([
 		['a web page', new Response('<p>Sign in to the Wi-Fi</p>')],
 		['data from something else', { error: 'Sign in first' }],
 		['nothing', undefined],
+		['a bare yes', true],
 	])('leaves them as they are if %s answers', async (_, answer) => {
 		expect(await comeBack(answer)).toEqual([])
 	})
