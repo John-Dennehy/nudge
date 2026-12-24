@@ -196,7 +196,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Use Nudge on another device</h3>
 				{code ? (
-					<p>
+					<p data-half-done>
 						On the other device, open Progress and enter{' '}
 						<strong className="font-mono text-lg">{code.code}</strong>. It works once, for 15
 						minutes.
@@ -246,7 +246,13 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					Saves a file with all your goals and everything that happened to them. It’s private, so
 					keep it somewhere safe.
 				</p>
-				<button type="button" className="btn-quiet" aria-disabled={copying} onClick={download}>
+				<button
+					type="button"
+					className="btn-quiet"
+					aria-disabled={copying}
+					data-half-done={copying || undefined}
+					onClick={download}
+				>
 					{copying ? 'Getting everything…' : 'Download everything'}
 				</button>
 				<p role="status" className="text-sm text-apricot">

@@ -2,7 +2,9 @@
  * Lets Nudge open with no connection.
  *
  * TO SWITCH THIS OFF: change true to false on the next line and put it live. Each browser then
- * throws away what's kept here the next time it opens Nudge, and goals aren't touched.
+ * throws away what's kept here the next time it opens Nudge, and goals aren't touched. Do this
+ * before undoing the release: browsers go on using this file, but the server would no longer say
+ * when a login runs out, so a page kept after that would open offline for good.
  */
 const ON = true
 
@@ -10,8 +12,8 @@ const ON = true
  * It keeps one page and the files that page needs, and no goals: the page is empty until its code
  * fills it from this browser's own copy (src/lib/browserCopy.ts). Server calls are never kept.
  *
- * - The server is always asked first. What's kept is only for when it can't be reached or is slow,
- *   so a new version shows the first time Nudge is opened online. That also means this file
+ * - The server is always asked first. What's kept is only for when it can't be reached, is slow or
+ *   is broken, so a new version shows the first time Nudge is opened online. That also means this file
  *   doesn't change with each version.
  * - The page isn't opened after its login's last day (x-nudge-login-until, from src/start.ts), and
  *   everything is thrown away as soon as the server asks for the password. src/lib/needsLogin.ts
@@ -107,14 +109,19 @@ async function withoutServer(path) {
 async function openPage(path, answer) {
 	const answered = answer.catch(() => undefined)
 	const quickest = await Promise.race([answered, wait(SLOW_MS).then(() => withoutServer(path))])
-	return quickest ?? (await withoutServer(path)) ?? (await answered) ?? noConnection()
+	if (quickest && quickest.status < 500) return quickest
+	return (await withoutServer(path)) ?? (await answered) ?? noConnection()
 }
+
+/** public/favicon.svg, which can't be fetched when this shows. */
+const MARK =
+	'<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#3f6f58"/><path d="M18 40c6-14 22-14 28-2" fill="none" stroke="#fffdf9" stroke-width="6" stroke-linecap="round"/><circle cx="46" cy="22" r="5" fill="#f0a274"/></svg>'
 
 const noConnection = () =>
 	new Response(
 		`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nudge</title>
-<style>:root{color-scheme:light dark}body{max-width:28rem;margin:20vh auto;padding:0 1.5rem;font:1.125rem/1.5 system-ui,sans-serif;background:light-dark(#f7f3ec,#1b1a1f);color:light-dark(#2a2730,#eeeaf2)}a{color:light-dark(#3f6f58,#8cc5a6);font-weight:bold}</style>
-<h1>No connection</h1><p>Nudge needs to be online to open this time. Nothing has been deleted.</p><p><a href="">Try again</a></p></html>`,
+<style>:root{color-scheme:light dark}body{max-width:28rem;margin:20vh auto;padding:0 1.5rem;font:1.125rem/1.5 system-ui,sans-serif;background:light-dark(#f7f3ec,#1b1a1f);color:light-dark(#2a2730,#eeeaf2)}header{display:flex;align-items:center;gap:.5rem;font:bold 1.5rem ui-serif,Georgia,serif}svg{width:2rem}a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1.25rem;border-radius:9in;background:light-dark(#3f6f58,#8cc5a6);color:light-dark(#fffdf9,#26242c);font-weight:bold;text-decoration:none}</style>
+<header>${MARK}Nudge</header><h1>No connection</h1><p>Nudge needs to be online to open this time. Nothing has been deleted.</p><p><a href="">Try again</a></p></html>`,
 		{ status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } },
 	)
 

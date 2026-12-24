@@ -12,7 +12,11 @@ import { LOGIN_PORT, OLDER_PORT, PORT, TEST_PASSWORD } from '../playwright.confi
 interface Site {
 	url: string
 	port: number
-	connection: 'on' | 'off' | 'stuck'
+	connection: 'on' | 'off' | 'stuck' | 'broken'
+	/** How long each reply takes, on top of the usual. */
+	delay: number
+	/** How many pages have been asked for. */
+	opened: number
 	/** Whether to send sw.js with its switch turned off. */
 	switchedOff: boolean
 }
@@ -23,9 +27,12 @@ const test = base.extend<{ site: Site }>({
 	// biome-ignore lint/correctness/noEmptyPattern: Playwright needs the braces
 	site: async ({}, use) => {
 		const stuck = new Set<ServerResponse>()
-		const server = createServer((req, res) => {
+		const server = createServer(async (req, res) => {
+			if (req.headers['sec-fetch-mode'] === 'navigate') site.opened++
 			if (site.connection === 'off') return void res.destroy()
 			if (site.connection === 'stuck') return void stuck.add(res)
+			if (site.connection === 'broken') return void res.writeHead(503).end('Made-up failure')
+			if (site.delay) await new Promise((resolve) => setTimeout(resolve, site.delay))
 			const { url, method, headers } = req
 			// Always the whole file, so it can be changed on the way.
 			if (url === '/sw.js') delete headers['if-none-match']
@@ -54,6 +61,8 @@ const test = base.extend<{ site: Site }>({
 			url: `http://localhost:${(server.address() as AddressInfo).port}/`,
 			port: PORT,
 			connection: 'on',
+			delay: 0,
+			opened: 0,
 			switchedOff: false,
 		}
 		await use(site)
@@ -67,13 +76,29 @@ const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
 const goal = (page: Page, title: string) =>
 	page.getByRole('button', { name: new RegExp(`^${title} · `) })
 const saved = (page: Page) => page.getByText('Saved', { exact: true })
-// A moment later, as it may send the page to the login before this call could answer.
-const comeBack = (page: Page) =>
-	page.evaluate(() => {
-		setTimeout(() => window.dispatchEvent(new Event('focus')))
-	})
+/** Playwright's pages always say they can be seen, so this says it for them. */
+const turn = (page: Page, seen: DocumentVisibilityState) =>
+	page.evaluate((seen) => {
+		Object.defineProperty(document, 'visibilityState', { configurable: true, value: seen })
+		// A moment later, as it may send the page to the login before this call could answer.
+		setTimeout(() => {
+			document.dispatchEvent(new Event('visibilitychange'))
+			if (seen === 'visible') window.dispatchEvent(new Event('focus'))
+		})
+	}, seen)
+const goAway = (page: Page) => turn(page, 'hidden')
+const comeBack = (page: Page) => turn(page, 'visible')
 const versionOf = (page: Page) =>
 	page.evaluate(() => document.querySelector<HTMLScriptElement>('script[src*="/index-"]')?.src)
+
+/** Checks the page asks which version is live, and stays on this one all the same. */
+async function stays(page: Page, version: string | undefined, act: () => Promise<void>) {
+	const asked = page.waitForResponse(/_serverFn/)
+	await act()
+	await asked
+	await page.waitForTimeout(500)
+	expect(await versionOf(page)).toBe(version)
+}
 
 async function add(page: Page, text: string) {
 	await box(page).fill(text)
@@ -235,24 +260,28 @@ test('a new version takes over in two open tabs, and nothing typed is lost', asy
 	const title = editing.getByRole('form', { name: 'Change this goal' }).locator('input').first()
 	await title.fill('Water the ferns')
 
+	// Coming back never moves it, only going out of sight does, once the words are added.
 	site.port = PORT
-	await comeBack(typing)
+	for (const away of [goAway, comeBack]) {
+		await stays(typing, older, () => away(typing))
+		await expect(box(typing)).toHaveValue('ring the vet')
+	}
+	await box(typing).press('Enter')
+	await expect(goal(typing, 'Ring the vet')).toBeVisible()
+	await expect(saved(typing)).toBeVisible()
+	await goAway(typing)
 	await expect.poll(() => versionOf(typing).catch(() => older)).not.toBe(older)
 	const newer = await versionOf(typing)
-	await expect(box(typing)).toHaveValue('ring the vet')
 	await expect(goal(typing, 'Water the plants')).toHaveCount(1)
 
 	// Half-written changes to a goal aren't kept anywhere, so this tab waits.
-	const asked = editing.waitForResponse(/_serverFn/)
-	await comeBack(editing)
-	await asked
-	await editing.waitForTimeout(500)
-	expect(await versionOf(editing)).toBe(older)
+	await stays(editing, older, () => goAway(editing))
 	await expect(title).toHaveValue('Water the ferns')
+	await comeBack(editing)
 	await editing.getByRole('button', { name: 'Save' }).click()
 	await expect(goal(typing, 'Water the ferns')).toHaveCount(1)
 	await expect(saved(editing)).toBeVisible()
-	await comeBack(editing)
+	await goAway(editing)
 	await expect.poll(() => versionOf(editing).catch(() => older)).toBe(newer)
 
 	// Offline opens the new one too, and the old one's files go.
@@ -266,6 +295,121 @@ test('a new version takes over in two open tabs, and nothing typed is lost', asy
 	await offline.goto(site.url)
 	await expect(goal(offline, 'Water the ferns')).toHaveCount(1)
 	expect(await versionOf(offline)).toBe(newer)
+})
+
+const LONG = 'ring the vet about the cat and post the letter to Sam'
+
+test('typing straight after coming back is never interrupted by a new version', async ({
+	context,
+	site,
+}) => {
+	site.port = OLDER_PORT
+	const page = await openReady(context, site)
+	const older = await versionOf(page)
+	site.port = PORT
+	site.delay = 800
+	await comeBack(page)
+	await page.waitForTimeout(400)
+	await box(page).click()
+	await page.keyboard.type(LONG, { delay: 60 })
+	await expect(box(page)).toHaveValue(LONG)
+	await expect(box(page)).toBeFocused()
+	expect(await versionOf(page)).toBe(older)
+})
+
+test('coming back while the new version is on its way stops it', async ({ context, site }) => {
+	site.port = OLDER_PORT
+	const page = await openReady(context, site)
+	const older = await versionOf(page)
+	site.port = PORT
+	site.delay = 1500
+	const { opened } = site
+	// Playwright can't talk to a page that's on its way out, so the page is told beforehand.
+	await page.evaluate(() => {
+		const back = () => {
+			Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+			document.dispatchEvent(new Event('visibilitychange'))
+			window.dispatchEvent(new Event('focus'))
+			document.title = 'Back'
+		}
+		window.addEventListener('beforeunload', () => setTimeout(back, 500), { once: true })
+	})
+	await goAway(page)
+	await expect(page).toHaveTitle('Back')
+	expect(site.opened).toBe(opened + 1)
+	await box(page).click()
+	await page.keyboard.type(LONG, { delay: 60 })
+	await expect(box(page)).toHaveValue(LONG)
+	await expect(box(page)).toBeFocused()
+	expect(await versionOf(page)).toBe(older)
+
+	// Not stuck: it goes the next time.
+	await box(page).press('Enter')
+	await expect(goal(page, 'Post the letter to Sam')).toBeVisible()
+	await expect(saved(page)).toBeVisible({ timeout: 25_000 })
+	await goAway(page)
+	await expect.poll(() => versionOf(page).catch(() => older), { timeout: 15_000 }).not.toBe(older)
+})
+
+test('answers and a linking code stay put when a new version is live', async ({
+	context,
+	site,
+}) => {
+	site.port = OLDER_PORT
+	const page = await openReady(context, site)
+	const older = await versionOf(page)
+	await add(page, 'water the plants')
+	await page.getByRole('button', { name: 'Do this' }).first().click()
+	await page.getByRole('button', { name: 'Failed' }).click()
+	const again = page.getByRole('checkbox', { name: /^Try again/ })
+	const no = page.getByRole('group', { name: /reasonable goal/ }).getByText('No')
+	await expect(saved(page)).toBeVisible()
+
+	site.port = PORT
+	await again.uncheck()
+	await stays(page, older, () => goAway(page))
+	await comeBack(page)
+	await expect(again).not.toBeChecked()
+	await again.check()
+	await no.click()
+	await stays(page, older, () => goAway(page))
+	await comeBack(page)
+	await expect(page.getByRole('radio', { name: 'No' }).first()).toBeChecked()
+	await again.uncheck()
+	await page.getByRole('button', { name: 'Save' }).click()
+	await expect(page.getByTestId('feedback')).toHaveCount(0)
+	await expect(page.getByRole('heading', { name: /^Everything/ })).toHaveCount(0)
+
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await page.getByRole('button', { name: 'Get a linking code' }).click()
+	await expect(page.getByText(/It works once/)).toBeVisible()
+	const here = await versionOf(page)
+	site.port = here === older ? PORT : OLDER_PORT
+	await stays(page, here, () => goAway(page))
+	await expect(page.getByText(/It works once/)).toBeVisible()
+})
+
+test('when the server is broken, it opens the kept list, but never with a login run out', async ({
+	context,
+	site,
+}) => {
+	const page = await openReady(context, site)
+	await add(page, 'water the plants')
+	await expect(saved(page)).toBeVisible()
+	site.connection = 'broken'
+	await page.goto(site.url)
+	await expect(goal(page, 'Water the plants')).toBeVisible()
+	await page.goto(`${site.url}progress`)
+	await expect(goal(page, 'Water the plants')).toBeVisible()
+	await page.evaluate(async () => {
+		const cache = await caches.open((await caches.keys())[0] ?? '')
+		const kept = await cache.match('/', { ignoreVary: true })
+		const headers = { 'content-type': 'text/html', 'x-nudge-login-until': '1' }
+		await cache.put('/', new Response(await kept?.text(), { headers }))
+	})
+	await page.goto(site.url)
+	await expect(page.getByText('Made-up failure')).toBeVisible()
+	await expect(page.getByText(/plants/i)).toHaveCount(0)
 })
 
 test('once the login is refused, it does not open offline until logged in again', async ({

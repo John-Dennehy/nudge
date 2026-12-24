@@ -4,36 +4,51 @@ import { allKept } from './needsLogin'
 /** Which build this code came from. The server's is newer once a new version is live. */
 export const BUILD: string = import.meta.env.VITE_BUILD ?? ''
 
-const RELOADED_KEY = 'nudge_reloaded_at'
-const RELOAD_GAP_MS = 60_000
-
-/** Text in a form that nothing keeps. What's in the main box is kept (typedWords.ts). */
-const halfWritten = () =>
-	[
-		...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-			'textarea, input:not([type=checkbox], [type=radio])',
-		),
-	].some((field) => field.value && !field.closest('[data-quick-add]'))
-
-/** At most once a minute, in case a slow connection opens the old version again. */
-function notJustReloaded(): boolean {
-	try {
-		if (Date.now() - Number(sessionStorage.getItem(RELOADED_KEY)) < RELOAD_GAP_MS) return false
-		sessionStorage.setItem(RELOADED_KEY, String(Date.now()))
-		return true
-	} catch {
-		return false
-	}
+/**
+ * Anything typed or chosen that a reload would lose or disturb, or marked `data-half-done`. Words
+ * in the main box would come back, but not the cursor, so they count too.
+ */
+function halfDone(): boolean {
+	const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+		'input, textarea',
+	)
+	return (
+		!!document.querySelector('[data-half-done]') ||
+		[...fields].some((field) =>
+			field.type === 'radio' || field.type === 'checkbox'
+				? (field as HTMLInputElement).checked !== (field as HTMLInputElement).defaultChecked
+				: field.value,
+		)
+	)
 }
 
+const outOfSight = () => document.visibilityState === 'hidden'
+
 /**
- * An installed app can stay open for weeks, so it moves to a new version when someone comes back
- * to it. Only if nothing would be lost: if not, it tries again next time. Waits for saves under
- * way in any tab.
+ * An installed app can stay open for weeks, so when it goes out of sight it asks which version is
+ * live, and reloads if there's a newer one. Never while it can be seen, or with anything half done
+ * or unsaved: it tries again the next time it goes out of sight. Waits for saves under way in any
+ * tab. Returns a way to stop.
  */
-export async function moveToBuild(live: string) {
-	if (live === BUILD) return
-	await oneTabAtATime(async () => {
-		if (!halfWritten() && allKept() && notJustReloaded()) window.location.reload()
-	})
+export function moveWhenOutOfSight(askLive: () => Promise<string>) {
+	let going = false
+	const move = async () => {
+		if (!outOfSight()) {
+			// Someone is back before the new page arrived. Stay on this one, or it would go under them.
+			if (going) window.stop()
+			going = false
+			return
+		}
+		const live = await askLive()
+		if (live === BUILD) return
+		await oneTabAtATime(async () => {
+			if (going || !outOfSight() || halfDone() || !allKept()) return
+			going = true
+			window.location.reload()
+		})
+	}
+	// Offline, or logged out: the page stays as it is.
+	const onChange = () => void move().catch(() => {})
+	document.addEventListener('visibilitychange', onChange)
+	return () => document.removeEventListener('visibilitychange', onChange)
 }
