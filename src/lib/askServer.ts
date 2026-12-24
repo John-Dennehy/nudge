@@ -11,8 +11,13 @@ import * as server from '@/server/journal'
 const QUIET_MS = 15_000
 /** More time for a big change, as there's no telling how much of it a slow phone has sent. */
 const SENT_PER_MS = 2
-/** Each time in a row it's given up on, the next try gets twice as long, up to this many times. */
-const MOST_PATIENCE = 4
+/**
+ * Doubles each time a call is given up on, so that however slow the connection is, a try gets long
+ * enough in the end. Loading and saving share it, as they share the connection. It lasts until an
+ * answer comes without a wait of more than QUIET_MS. An answer that needed longer keeps it, or the
+ * next call would be given up on as well.
+ */
+let patience = 1
 
 interface Options {
 	data: { afterSeq: number }
@@ -35,17 +40,20 @@ async function eachPiece(answer: Response, arrived: () => void) {
 }
 
 function givingUp<O extends Options, T>(call: (options: O) => Promise<T>) {
-	let patience = 1
 	return async (options: O): Promise<T> => {
 		// It comes with a limit of its own.
 		if (options.signal) return call(options)
 		const limit = (QUIET_MS + JSON.stringify(options.data).length / SENT_PER_MS) * patience
 		const giveUp = new AbortController()
 		let ended = false
+		let heard = performance.now()
+		let longest = 0
 		let timer: ReturnType<typeof setTimeout> | undefined
 		const wait = () => {
 			clearTimeout(timer)
 			if (ended) return
+			longest = Math.max(longest, performance.now() - heard)
+			heard = performance.now()
 			timer = setTimeout(
 				() => giveUp.abort(new DOMException('No answer from the server', 'TimeoutError')),
 				limit,
@@ -63,11 +71,12 @@ function givingUp<O extends Options, T>(call: (options: O) => Promise<T>) {
 					return answer
 				},
 			})
-			patience = 1
+			wait()
+			if (longest <= QUIET_MS) patience = 1
 			return result
 		} catch (error) {
 			if (!giveUp.signal.aborted) throw error
-			patience = Math.min(patience * 2, MOST_PATIENCE)
+			patience *= 2
 			// Browsers differ in what they throw once it's stopped.
 			throw giveUp.signal.reason
 		} finally {

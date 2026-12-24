@@ -165,14 +165,20 @@ export function useJournal() {
 		return server
 	}, [settle, sync])
 
-	/** Catches up in turn with other tabs. If the server goes quiet, tries again until it answers. */
+	/**
+	 * Catches up in turn with other tabs. If the server goes quiet, tries again until it answers,
+	 * even if a later try fails outright. Being refused (401) is an answer.
+	 */
 	const firstLoad = useCallback(
 		async (left: () => boolean) => {
+			let quiet = false
 			while (true) {
 				try {
 					return await oneTabAtATime(catchUp)
 				} catch (error) {
-					if (!wentQuiet(error) || left()) throw error
+					quiet ||= wentQuiet(error)
+					const refused = error instanceof Response && error.status === 401
+					if (!quiet || refused || left()) throw error
 					setStatus('offline')
 					await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
 					if (left()) throw error

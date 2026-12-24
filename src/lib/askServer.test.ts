@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as server from '@/server/journal'
-import type { appendEvents } from './askServer'
+import type { appendEvents, loadJournal } from './askServer'
 
 vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
 
@@ -17,6 +17,7 @@ const hang = async (call: Call) => {
 
 /** Starts a save and says whether it's still going, been given up on, or answered. */
 let save: typeof appendEvents
+let load: typeof loadJournal
 let wentQuiet: (error: unknown) => boolean
 function start(data: unknown = { afterSeq: 0, events: [] }) {
 	const saving = { state: 'going' }
@@ -50,6 +51,7 @@ beforeEach(async () => {
 	vi.mocked(server.appendEvents).mockImplementation(hang as never)
 	const fresh = await import('./askServer')
 	save = fresh.appendEvents
+	load = fresh.loadJournal
 	wentQuiet = fresh.wentQuiet
 })
 
@@ -59,12 +61,38 @@ afterEach(() => {
 })
 
 it('gives up on a call with no answer, waiting longer each time until there is one', async () => {
-	for (const times of [1, 2, 4, 4]) await expectGivenUpAfter(Math.ceil(LIMIT * times))
+	for (const times of [1, 2, 4, 8, 16, 32]) await expectGivenUpAfter(Math.ceil(LIMIT * times))
 	vi.mocked(server.appendEvents).mockResolvedValueOnce({ ok: true, seq: 1 } as never)
 	const saving = start()
 	await vi.advanceTimersByTimeAsync(0)
 	expect(saving.state).toBe('answered')
 	await expectGivenUpAfter(Math.ceil(LIMIT))
+})
+
+it('keeps the longer wait until an answer comes within the normal limit', async () => {
+	const answerAfter = (ms: number) =>
+		vi
+			.mocked(server.appendEvents)
+			.mockImplementationOnce((async () => new Promise((done) => setTimeout(done, ms))) as never)
+	await expectGivenUpAfter(Math.ceil(LIMIT))
+	answerAfter(16_000)
+	const slow = start()
+	await vi.advanceTimersByTimeAsync(16_000)
+	expect(slow.state).toBe('answered')
+	await expectGivenUpAfter(Math.ceil(LIMIT * 2))
+	answerAfter(14_000)
+	const normal = start()
+	await vi.advanceTimersByTimeAsync(14_000)
+	expect(normal.state).toBe('answered')
+	await expectGivenUpAfter(Math.ceil(LIMIT))
+})
+
+it('shares the longer wait between loading and saving', async () => {
+	vi.mocked(server.loadJournal).mockImplementation(hang as never)
+	const loading = load({ data: { afterSeq: 0 } }).catch(wentQuiet)
+	await vi.advanceTimersByTimeAsync(16_000)
+	expect(await loading).toBe(true)
+	await expectGivenUpAfter(Math.ceil(LIMIT * 2))
 })
 
 it('passes on any other failure as it is', async () => {

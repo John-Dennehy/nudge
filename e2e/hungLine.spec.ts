@@ -146,3 +146,36 @@ test('a list that hangs while opening is asked for again, and sends what was wai
 	await expect(status(page, /^Saved$/)).toBeVisible()
 	await expectOnServer(context, ['Call the bank'])
 })
+
+test('a list that hangs and then fails while opening is still asked for again', async ({
+	context,
+}) => {
+	const before = await openList(context)
+	line.sendingHangs = true
+	await add(before, 'call the bank')
+	await before.close()
+	line.sendingHangs = false
+
+	const page = await context.newPage()
+	await page.clock.install()
+	let tries = 0
+	await page.route('**/_serverFn/**', async (route) => {
+		tries++
+		// The first never gets an answer, the second fails, then all is well.
+		if (tries === 1) return
+		if (tries === 2) return route.fulfill({ status: 503, body: 'Busy', contentType: 'text/plain' })
+		await route.continue()
+	})
+	await page.goto(`${line.url}/today`)
+	await expect(goal(page, 'Call the bank')).toBeVisible()
+	await expect.poll(() => tries).toBe(1)
+	await page.clock.fastForward(16_000)
+	await expect(status(page, /^Offline/)).toBeVisible()
+	await page.clock.fastForward(10_000)
+	await expect.poll(() => tries).toBe(2)
+	await page.waitForTimeout(500)
+	await expect(status(page, /^Offline/)).toBeVisible()
+	await page.clock.fastForward(10_000)
+	await expect(status(page, /^Saved$/)).toBeVisible()
+	await expectOnServer(context, ['Call the bank'])
+})
