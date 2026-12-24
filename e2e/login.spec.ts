@@ -2,6 +2,7 @@ import { createServer, request as forward } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, type Page, test } from '@playwright/test'
 import { LOGIN_PORT, PORT, TEST_PASSWORD } from '../playwright.config'
+import { expectOneLine, SMALL_PHONE } from './oneLine'
 
 test.use({ baseURL: `http://localhost:${LOGIN_PORT}` })
 
@@ -42,6 +43,15 @@ test('nothing opens without the password', async ({ page, request }) => {
 	expect((await page.request.get(address, { headers })).status()).toBe(200)
 	const crossSite = { ...headers, 'sec-fetch-site': 'cross-site' }
 	expect((await page.request.get(address, { headers: crossSite })).status()).toBe(403)
+})
+
+test('the login page fits on one line each on a small phone', async ({ page }) => {
+	await page.setViewportSize(SMALL_PHONE)
+	await page.goto('/login?wrong=1')
+	await expectOneLine(page.getByRole('heading', { name: 'Log in to Nudge' }))
+	await expectOneLine(page.getByText('Password', { exact: true }))
+	await expectOneLine(page.getByRole('alert'))
+	await expectOneLine(page.getByRole('button', { name: 'Log in' }))
 })
 
 test('a list from before the login is still there after it', async ({ page, context }) => {
@@ -295,12 +305,21 @@ test('a change the browser cannot keep holds its tab open, hidden, until it is s
 	await context.clearCookies({ name: 'nudge_login' })
 	await page.getByRole('textbox', { name: /on your mind/ }).fill('post the letter today')
 	await page.getByRole('button', { name: 'Untangle it' }).click()
-	await expect(page.getByRole('alert')).toContainText('Log in again to save your last change')
+	await expect(page.getByRole('alert')).toContainText('Keep this tab open, or it’s lost.')
 	await expect(page.getByRole('button', { name: /^Post the letter/ })).toBeHidden()
 	await expect(page.getByRole('navigation')).toBeHidden()
 
+	const size = page.viewportSize()
+	await page.setViewportSize(SMALL_PHONE)
+	const newTab = page.getByRole('link', { name: 'Log in, in a new tab' })
+	await expectOneLine(page.getByRole('heading', { name: 'Not saved yet' }))
+	await expectOneLine(page.getByText('Keep this tab open, or it’s lost.'))
+	await expectOneLine(page.getByText('Log in, then come back here.'))
+	await expectOneLine(newTab)
+	if (size) await page.setViewportSize(size)
+
 	const opening = context.waitForEvent('page')
-	await page.getByRole('link', { name: 'Log in, in a new tab' }).click()
+	await newTab.click()
 	const other = await opening
 	await logIn(other)
 	await page.evaluate(() => window.dispatchEvent(new Event('focus')))
