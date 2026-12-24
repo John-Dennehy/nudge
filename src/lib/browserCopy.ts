@@ -1,0 +1,252 @@
+import type { NudgeEvent } from '@/core/types'
+
+/**
+ * The copy of the journal kept in this browser, shared by every open tab.
+ *
+ * Tabs still running the first version write their whole list over OLD_KEY whenever they like, so
+ * nothing here relies on that key. This version keeps its own copy where they never write:
+ * - Saved events sit together under OWN_KEY.
+ * - Each unsaved event has a key of its own, as this may be the only place it exists. A tab only
+ *   ever adds its own, so two tabs writing at once can't drop each other's.
+ *
+ * From OLD_KEY it only takes in events it doesn't have yet, as unsaved ones; any the server does
+ * have are matched by id. It also leaves the whole list there, unsaved events included, so that
+ * nothing is hidden if this release is undone.
+ *
+ * Clearing the copy leaves a new mark behind, so that other tabs let go of theirs, and the ids of
+ * everything let go, so that an old tab can't bring it back. If in doubt, keep it. A deleted goal
+ * coming back does less harm than a new one being lost.
+ */
+
+const OLD_KEY = 'nudge_journal_v2'
+const OWN_KEY = 'nudge_copy_v3'
+const UNSAVED_PREFIX = 'nudge_unsaved_v1:'
+const MARK_KEY = 'nudge_cleared_v1'
+const LET_GO_KEY = 'nudge_let_go_v1'
+const LOCK = 'nudge_save'
+const LOCK_WAIT_MS = 10_000
+
+export interface Copy {
+	seq: number
+	confirmed: NudgeEvent[]
+	pending: NudgeEvent[]
+}
+
+interface Own {
+	/** The mark it was written under. */
+	mark: string | null
+	/** Whether OLD_KEY was there too. If it has gone since, a tab on the first version cleared it. */
+	shared: boolean
+	seq: number
+	confirmed: NudgeEvent[]
+}
+
+interface Unsaved {
+	/** Puts events in the order they were made. */
+	n: number
+	event: NudgeEvent
+}
+
+/** Deleted for good, or left behind on a list this browser was linked away from. */
+type LetGo = 'deleted' | 'left'
+
+export const emptyCopy = (): Copy => ({ seq: 0, confirmed: [], pending: [] })
+
+/** Reads or writes storage, which can be full or blocked. The server copy still works. */
+function attempt<T>(work: () => T, otherwise: T): T {
+	try {
+		return work()
+	} catch {
+		return otherwise
+	}
+}
+
+const read = <T>(key: string) =>
+	attempt(() => JSON.parse(localStorage.getItem(key) ?? 'null') as T | null, null)
+
+const write = (key: string, value: unknown) =>
+	attempt(() => localStorage.setItem(key, JSON.stringify(value)), undefined)
+
+const remove = (key: string) => attempt(() => localStorage.removeItem(key), undefined)
+
+/** Changes whenever this browser's copy is cleared. Undefined if storage can't be read. */
+export const readMark = () =>
+	attempt<string | null | undefined>(() => localStorage.getItem(MARK_KEY), undefined)
+
+/** Everything let go each time the copy was cleared, less any that is back on the list. */
+export const readLetGo = () => new Map(read<[string, LetGo][]>(LET_GO_KEY) ?? [])
+
+const eventsIn = (copy: Copy | null) => (copy ? [...copy.confirmed, ...copy.pending] : [])
+
+/** Saved events, and where the server had got to. */
+function readSaved(): Omit<Copy, 'pending'> {
+	const mark = readMark() ?? null
+	const own = read<Own>(OWN_KEY)
+	if (own) return own.mark === mark ? own : emptyCopy()
+	// Not opened on this version before: carry on from the first version's copy.
+	return (mark === null && read<Copy>(OLD_KEY)) || emptyCopy()
+}
+
+/** What a tab on the first version wrote that isn't here, and wasn't let go. */
+function newIn(old: Copy | null): NudgeEvent[] {
+	const saved = new Set(readSaved().confirmed.map((event) => event.id))
+	const letGo = readLetGo()
+	return eventsIn(old).filter((event) => !saved.has(event.id) && !letGo.has(event.id))
+}
+
+function readUnsaved(): Unsaved[] {
+	const letGo = readLetGo()
+	return attempt(() => Object.keys(localStorage), [])
+		.filter((key) => key.startsWith(UNSAVED_PREFIX))
+		.flatMap((key) => {
+			const entry = read<Unsaved>(key)
+			if (entry && !letGo.has(entry.event.id)) return [entry]
+			// Put back by a tab that hadn't noticed the copy was cleared.
+			remove(key)
+			return []
+		})
+		.sort((a, b) => a.n - b.n)
+}
+
+export function readCopy(): Copy {
+	const { seq, confirmed } = readSaved()
+	const pending = [...newIn(read(OLD_KEY)), ...readUnsaved().map((entry) => entry.event)]
+	return { seq, confirmed, pending }
+}
+
+/**
+ * Events left behind when linking that are in the first version's copy again. While this release
+ * was undone, this browser may have been linked back to the list they are on.
+ */
+export function readLeft(): NudgeEvent[] {
+	const letGo = readLetGo()
+	return eventsIn(read(OLD_KEY)).filter((event) => letGo.get(event.id) === 'left')
+}
+
+/** Leaves the whole list where the first version looks for it, in case this release is undone. */
+export const keepForOld = ({ seq, confirmed, pending }: Copy) =>
+	write(OLD_KEY, { seq, confirmed, pending, by: 'own' })
+
+function writeSaved(mark: string | null, { seq, confirmed }: Copy) {
+	const shared = attempt(() => localStorage.getItem(OLD_KEY) !== null, false)
+	write(OWN_KEY, { mark, shared, seq, confirmed } satisfies Own)
+}
+
+/** Gives any unsaved event without a key of its own one. Never removes any. */
+export function keepUnsaved(pending: NudgeEvent[]) {
+	const held = readUnsaved()
+	const ids = new Set(held.map((entry) => entry.event.id))
+	let n = held.at(-1)?.n ?? 0
+	for (const event of pending) {
+		if (ids.has(event.id)) continue
+		n += 1
+		write(UNSAVED_PREFIX + event.id, { n, event } satisfies Unsaved)
+	}
+}
+
+/**
+ * Records where the server has got to and what's still unsaved, and lets go of `settled` events:
+ * ones the server has saved, or that it never will.
+ */
+export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<string>) {
+	// Linking back to an earlier list brings back what was let go with it.
+	const letGo = readLetGo()
+	const back = eventsIn(copy).filter((event) => letGo.delete(event.id))
+	if (back.length) write(LET_GO_KEY, [...letGo])
+	keepUnsaved(copy.pending)
+	keepForOld(copy)
+	writeSaved(mark, copy)
+	for (const id of settled) remove(UNSAVED_PREFIX + id)
+}
+
+/** Takes note of what tabs on the first version have done to the copy they share. */
+export function noticeOldTabs() {
+	const mark = readMark()
+	if (mark === undefined) return
+	const own = read<Own>(OWN_KEY)
+	const old = attempt(() => localStorage.getItem(OLD_KEY), undefined)
+	// First time on this version: keep a copy of the list before anything can write over it.
+	if (!own && mark === null && old) writeSaved(null, { ...readSaved(), pending: [] })
+	// Deleted or linked there. It can't be told which, so only what was saved is let go.
+	if (own?.shared && own.mark === mark && old === null) clearCopy(new Set(), 'left')
+}
+
+/** Calls back when another tab changes the copy. Returns a way to stop. */
+export function onOtherTab(changed: () => void) {
+	const listen = ({ key, newValue }: StorageEvent) => {
+		if (key === OLD_KEY && newValue) {
+			// By now this tab may have written over what a tab on the first version wrote.
+			const old = attempt(() => JSON.parse(newValue) as Copy & { by?: string }, null)
+			if (!old?.by) keepUnsaved(newIn(old))
+		}
+		if (
+			key === null ||
+			key === OLD_KEY ||
+			key === OWN_KEY ||
+			key === MARK_KEY ||
+			key.startsWith(UNSAVED_PREFIX)
+		)
+			changed()
+	}
+	window.addEventListener('storage', listen)
+	return () => window.removeEventListener('storage', listen)
+}
+
+/**
+ * Runs server work in one tab at a time. If another tab has held on for too long (it may be
+ * asleep), goes ahead anyway: the server still refuses saves that are out of order.
+ */
+export async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
+	if (!navigator.locks) return work()
+	let started = false
+	try {
+		return await navigator.locks.request(
+			LOCK,
+			{ signal: AbortSignal.timeout(LOCK_WAIT_MS) },
+			() => {
+				started = true
+				return work()
+			},
+		)
+	} catch (error) {
+		if (started) throw error
+		return work()
+	}
+}
+
+/**
+ * Deletes this browser's space or swaps it for another, then clears the copy in every tab. Waits
+ * for saves under way in other tabs, so none can land afterwards. Unsaved events go too if they
+ * were here when this was called, unless `takeUnsaved` takes them along: then only those a tab
+ * has recorded as saved stay behind. Later ones always stay in this browser.
+ */
+export function leaveSpace<T extends { ok: boolean }>(
+	leave: () => Promise<T>,
+	{ takeUnsaved = false } = {},
+): Promise<T> {
+	const before = readCopy()
+	const recorded = [...before.confirmed, ...(read<Copy>(OLD_KEY)?.confirmed ?? [])]
+	const going = new Set((takeUnsaved ? recorded : eventsIn(before)).map((event) => event.id))
+	return oneTabAtATime(async () => {
+		const result = await leave()
+		if (result.ok) clearCopy(going, takeUnsaved ? 'left' : 'deleted')
+		return result
+	})
+}
+
+function clearCopy(going: ReadonlySet<string>, how: LetGo) {
+	const { confirmed, pending } = readCopy()
+	const staying = pending.filter((event) => !going.has(event.id))
+	// Added to what earlier clears let go: a tab from before them may still write that back.
+	const letGo = readLetGo()
+	for (const id of [...going, ...confirmed.map((event) => event.id)]) letGo.set(id, how)
+	for (const event of staying) letGo.delete(event.id)
+
+	keepUnsaved(staying)
+	// Before the mark, so that a tab that sees the new mark knows what went.
+	write(LET_GO_KEY, [...letGo])
+	write(MARK_KEY, crypto.randomUUID())
+	remove(OWN_KEY)
+	remove(OLD_KEY)
+	for (const id of going) remove(UNSAVED_PREFIX + id)
+}

@@ -33,6 +33,7 @@ function Today() {
 	const { state, events, calibration, dispatch, status, ai } = useJournal()
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
+	const [opened, setOpened] = useState(false)
 	const now = useNow()
 
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
@@ -66,7 +67,11 @@ function Today() {
 		}
 	}
 
-	if (status === 'loading' && isEmpty) {
+	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
+	// here has to stay.
+	const opening = status === 'loading' && isEmpty
+	if (!opening && !opened) setOpened(true)
+	if (opening && !opened) {
 		return <p className="py-24 text-center text-muted">Opening your list…</p>
 	}
 
