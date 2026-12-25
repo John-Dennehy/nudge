@@ -15,7 +15,7 @@ test('a save answered by a web page waits before it is sent again, and lands onc
 		calls++
 		return route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to the Wi-Fi</h1>' })
 	})
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
+	await page.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
 	await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
 	await expect(status(/^Offline/)).toBeVisible()
 	await expect(goal).toHaveCount(1)

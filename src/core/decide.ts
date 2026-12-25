@@ -4,7 +4,7 @@ import { endOfDay, findDue, parseMinutes } from './dates'
 import { guessSmart } from './guess'
 import { apply, isComplete, listGoals } from './journal'
 import type { EditPatch, Goal, NewGoal, NudgeEvent, NudgeState, Reflection } from './types'
-import type { Draft } from './untangle'
+import type { Draft, Dump } from './untangle'
 
 /**
  * Commands are what a person asks for ("I did it", "this one"). decide() turns a command into
@@ -13,7 +13,7 @@ import type { Draft } from './untangle'
  */
 
 export type Command =
-	| { type: 'dump'; text: string; drafts: Draft[] }
+	| { type: 'dump'; dumps: Dump[] }
 	| { type: 'import'; drafts: Draft[] }
 	| { type: 'answer'; goalId: string; optionId: string }
 	| { type: 'writeIn'; goalId: string; text: string }
@@ -162,18 +162,19 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 	const event = (body: EventBody): NudgeEvent => ({ id: ctx.newId(), at, ...body }) as NudgeEvent
 
 	switch (command.type) {
-		case 'dump':
+		case 'dump': {
+			if (!command.dumps.length) return no('There was nothing to untangle there.')
+			// One command for the lot, so a dump goes in whole or not at all.
+			const events = command.dumps.map(({ text, drafts }) =>
+				event({ type: 'dumped', text, goals: drafts.flatMap((d) => draftToGoals(d, ctx)) }),
+			)
+			return { ok: true, events }
+		}
+
 		case 'import': {
 			if (!command.drafts.length) return no('There was nothing to untangle there.')
 			const goals = command.drafts.flatMap((d) => draftToGoals(d, ctx))
-			return {
-				ok: true,
-				events: [
-					command.type === 'dump'
-						? event({ type: 'dumped', text: command.text, goals })
-						: event({ type: 'imported', goals }),
-				],
-			}
+			return { ok: true, events: [event({ type: 'imported', goals })] }
 		}
 
 		case 'answer':

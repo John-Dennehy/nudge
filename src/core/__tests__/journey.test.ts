@@ -23,6 +23,16 @@ describe('a small goal', () => {
 		expect(new Date(goal.smart.dueAt ?? '').getDay()).toBe(5)
 	})
 
+	it('added for today in the last minute of the day lasts until midnight', () => {
+		const s = session(new Date(2025, 10, 5, 23, 59, 30))
+		s.dump('water the plants today')
+		s.run({ type: 'expire' })
+		expect(s.goal('Water the plants').status).toBe('ready')
+		s.setNow(new Date(2025, 10, 6))
+		s.run({ type: 'expire' })
+		expect(s.goal('Water the plants').status).toBe('failed')
+	})
+
 	it('can have any part changed by the person', () => {
 		const s = session()
 		s.dump('call the dentist')

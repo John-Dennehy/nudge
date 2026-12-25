@@ -1,9 +1,17 @@
-import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import {
+	createRootRoute,
+	HeadContent,
+	Link,
+	Outlet,
+	Scripts,
+	useLocation,
+} from '@tanstack/react-router'
+import { type ReactNode, useEffect, useState } from 'react'
+import { watchLogin } from '@/lib/needsLogin'
+import { checkIn } from '@/server/loginCheck'
 import appCss from '../styles.css?url'
 
-const description =
-	'A gentle second brain for ADHD and autistic minds. Dump what is on your mind, and Nudge turns it into small, doable next steps.'
+const description = 'Dump what is on your mind, and Nudge turns it into small, doable next steps.'
 
 export const Route = createRootRoute({
 	head: () => ({
@@ -47,6 +55,10 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 function RootLayout() {
+	// Its links would open this browser's copy of the list without asking the server first.
+	const onLogin = useLocation({ select: (l) => l.pathname === '/login' })
+	const [staying, setStaying] = useState(false)
+	useEffect(() => (onLogin ? undefined : watchLogin(() => checkIn(), setStaying)), [onLogin])
 	return (
 		<div className="mx-auto flex min-h-dvh max-w-3xl flex-col px-4">
 			<a
@@ -55,13 +67,13 @@ function RootLayout() {
 			>
 				Skip to the main part
 			</a>
-			<header className="flex items-center justify-between py-5">
+			<header hidden={onLogin || staying} className="flex items-center justify-between py-5">
 				<Link to="/" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
 					<img src="/favicon.svg" alt="" className="size-8" />
 					Nudge
 				</Link>
 				<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
-					<Link to="/today" className="btn-ghost [&.active]:text-sage">
+					<Link to="/" activeOptions={{ exact: true }} className="btn-ghost [&.active]:text-sage">
 						Today
 					</Link>
 					<Link to="/progress" className="btn-ghost [&.active]:text-sage">
@@ -70,7 +82,11 @@ function RootLayout() {
 				</nav>
 			</header>
 			<main id="main" className="flex-1 pb-16">
-				<Outlet />
+				{staying && <LogInElsewhere />}
+				{/* Only hidden, as it holds changes that are nowhere else. */}
+				<div hidden={staying}>
+					<Outlet />
+				</div>
 			</main>
 			<footer className="py-6 text-center text-sm text-muted">
 				Made by{' '}
@@ -86,12 +102,25 @@ function RootLayout() {
 	)
 }
 
+function LogInElsewhere() {
+	return (
+		<div role="alert" className="panel mx-auto mt-10 max-w-md space-y-5 p-6">
+			<h1 className="text-3xl font-bold">Not saved yet</h1>
+			<p>Keep this tab open, or it’s lost.</p>
+			<p>Log in, then come back here.</p>
+			<a href="/login" target="_blank" rel="noopener" className="btn-primary">
+				Log in, in a new tab
+			</a>
+		</div>
+	)
+}
+
 function NotFound() {
 	return (
 		<div className="py-24 text-center">
 			<h1 className="text-3xl">Nothing here</h1>
 			<p className="mt-3 text-muted">That page doesn't exist. No harm done.</p>
-			<Link to="/today" className="btn-primary mt-8">
+			<Link to="/" className="btn-primary mt-8">
 				Go to today
 			</Link>
 		</div>
