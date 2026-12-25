@@ -94,6 +94,9 @@ const goTo = (location: string, headers: Record<string, string> = {}) =>
 /**
  * Checks every page and server function before it runs, so new ones are covered without anyone
  * remembering to. Returns the reply to send instead, or null to carry on.
+ *
+ * public/sw.js can't see who sent a redirect, so it asks to be refused outright, with the header
+ * that shows it was Nudge.
  */
 export async function checkLogin(
 	request: Request,
@@ -107,8 +110,11 @@ export async function checkLogin(
 		!password || (await isLoginToken(readCookie(request, LOGIN_COOKIE), password, now))
 	if (allowed) return onLoginPage ? goTo('/') : null
 	if (onLoginPage) return null
-	return isServerFn
-		? new Response('Log in first', { status: 401, headers: { 'cache-control': 'no-store' } })
+	return isServerFn || request.headers.has('x-nudge-sw')
+		? new Response('Log in first', {
+				status: 401,
+				headers: { 'cache-control': 'no-store', 'x-nudge-login-until': '0' },
+			})
 		: goTo(LOGIN_PATH)
 }
 

@@ -22,6 +22,8 @@ interface Site {
 	switchedOff: boolean
 	/** Loses the connection as soon as one reply has said to log in. */
 	offOnceRefused: boolean
+	/** What a Wi-Fi sign-in page answers everything with instead of Nudge, if there is one. */
+	signIn: null | 'redirect' | 'refusal' | 'page'
 }
 
 const test = base.extend<{ site: Site }>({
@@ -31,10 +33,20 @@ const test = base.extend<{ site: Site }>({
 	site: async ({}, use) => {
 		const stuck = new Set<ServerResponse>()
 		const server = createServer(async (req, res) => {
-			if (req.headers['sec-fetch-mode'] === 'navigate') site.opened++
+			// Only opening a page asks for one like this, whether or not the service worker passes it on.
+			if (req.headers.accept?.startsWith('text/html')) site.opened++
 			if (site.connection === 'off') return void res.destroy()
 			if (site.connection === 'stuck') return void stuck.add(res)
 			if (site.connection === 'broken') return void res.writeHead(503).end('Made-up failure')
+			if (site.signIn) {
+				const send = site.signIn === 'redirect' && req.url !== '/sign-in'
+				const status = send ? 302 : site.signIn === 'refusal' ? 401 : 200
+				res.writeHead(status, {
+					'content-type': 'text/html',
+					...(send && { location: '/sign-in' }),
+				})
+				return void res.end('<h1>Sign in to the Wi-Fi</h1>')
+			}
 			if (site.delay) await new Promise((resolve) => setTimeout(resolve, site.delay))
 			const { url, method, headers } = req
 			// Always the whole file, so it can be changed on the way.
@@ -70,6 +82,7 @@ const test = base.extend<{ site: Site }>({
 			opened: 0,
 			switchedOff: false,
 			offOnceRefused: false,
+			signIn: null,
 		}
 		await use(site)
 		for (const res of stuck) res.destroy()
@@ -639,6 +652,38 @@ test('refused at an address Nudge does not have, it throws away what is kept', a
 	await opened.goto(`${site.url}nowhere`)
 	await noGoalsAnywhere(context, site, [opened])
 })
+
+for (const signIn of ['redirect', 'refusal', 'page'] as const) {
+	test(`a Wi-Fi sign-in ${signIn} leaves open tabs and what is kept alone`, async ({
+		context,
+		site,
+	}) => {
+		const [page, other] = await openTwo(context, site)
+		const { paths } = await readKept(page)
+		site.signIn = signIn
+		const opened = await context.newPage()
+		for (const address of ['', 'progress', 'login', 'nowhere']) {
+			await opened.goto(site.url + address)
+			await expect(opened.getByRole('heading', { name: 'Sign in to the Wi-Fi' })).toBeVisible()
+		}
+		// Time for word to reach the other tabs, if any was sent.
+		await page.waitForTimeout(500)
+		for (const tab of [page, other]) {
+			await expect(goal(tab, 'Water the plants')).toBeVisible()
+			await expect(tab).toHaveURL(site.url)
+		}
+		expect((await readKept(page)).paths).toEqual(paths)
+
+		site.signIn = null
+		site.connection = 'off'
+		await opened.goto(site.url)
+		await expect(goal(opened, 'Water the plants')).toBeVisible()
+		site.connection = 'on'
+		await opened.reload()
+		await expect(goal(opened, 'Water the plants')).toBeVisible()
+		await expect(saved(opened)).toBeVisible()
+	})
+}
 
 test('the old address opens the list, and keeps it for offline', async ({ context, site }) => {
 	const [page] = await openTwo(context, site)
