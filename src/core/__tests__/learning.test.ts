@@ -86,8 +86,8 @@ describe('focus cards', () => {
 		)
 		expect(minutesOf(s, picked[0]?.goalId ?? '')).toBe(smallest)
 		for (const n of picked) {
-			expect(n.reason.length).toBeGreaterThan(0)
-			expect(isPlainEnglish(n.reason)).toBe(true)
+			expect(n.smallPrint.length).toBeGreaterThan(0)
+			expect(isPlainEnglish(n.smallPrint)).toBe(true)
 		}
 	})
 
@@ -117,7 +117,7 @@ describe('focus cards', () => {
 		const shown = new Set(picked.map((n) => n.goalId))
 		expect(urgent.filter((g) => !shown.has(g.id))).toEqual([])
 		expect(picked.at(-1)?.kind).toBe('frog')
-		expect(picked.some((n) => n.kind === 'urgent' && /^Due today\.$/.test(n.reason))).toBe(true)
+		expect(picked.some((n) => n.kind === 'urgent' && / Due today\.$/.test(n.smallPrint))).toBe(true)
 	})
 
 	describe('when little fits on the screen', () => {
@@ -216,18 +216,12 @@ describe('focus cards', () => {
 		expect(deal()).toEqual(firstRound[1])
 	})
 
-	it('names the goal that a step is for, wherever it lands', () => {
+	it('says when something is due, and never brings up what already ran out', () => {
 		const s = session()
-		s.dump('book the car MOT\nopen the tax letter\nsort out the garage')
-		expect(cards(s).map((n) => n.reason)).toEqual([
-			'A tiny step towards “Book the car MOT”.',
-			'A tiny step towards “Sort out the garage”.',
-			'A tiny step towards “Open the tax letter”.',
-		])
-		s.dump(`ask the neighbours whether they ${'really '.repeat(6)}want it today`)
-		expect(cards(s).map((n) => n.reason)).toContain(
-			'A tiny step towards “Ask the neighbours…”, due today.',
-		)
+		s.dump('call mum today\ncall dad today')
+		expect(moreDueSoon(s.state(), [], NOW)).toBe('2 more due today')
+		// Before Nudge has noticed that their time is up.
+		expect(moreDueSoon(s.state(), [], at(1))).toBeNull()
 	})
 
 	it('gives short reasons, even for a step of a goal with a very long name', () => {
@@ -236,8 +230,8 @@ describe('focus cards', () => {
 			`sort out the ${'very '.repeat(12)}untidy garage\ntext Jo today\nring the bank\npost the parcel`,
 		)
 		for (const n of cards(s)) {
-			expect(n.reason.length).toBeLessThanOrEqual(65)
-			expect(isPlainEnglish(n.reason)).toBe(true)
+			expect(n.smallPrint.length).toBeLessThanOrEqual(65)
+			expect(isPlainEnglish(n.smallPrint)).toBe(true)
 		}
 	})
 

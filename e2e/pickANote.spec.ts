@@ -37,7 +37,7 @@ const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.s
 
 const notes = (page: Page) => page.getByRole('list', { name: 'Suggestions' }).getByRole('button')
 const notThese = (page: Page) => page.getByRole('button', { name: 'Not these' })
-const names = (page: Page) => notes(page).getByTestId('note-title').allTextContents()
+const names = (page: Page) => notes(page).getByTestId('note-heading').allTextContents()
 
 /** Text at 200%, as set in the browser. */
 async function doubleText(page: Page) {
@@ -118,6 +118,11 @@ async function expectTidy(page: Page, width: number) {
 		(buttons) => buttons.filter((button) => button.scrollWidth > button.clientWidth).length,
 	)
 	expect(wordsPokingOut).toBe(0)
+	// Every word on every note can be read, however tall that makes it.
+	const cutOff = await notes(page)
+		.locator('span:not(.sr-only)')
+		.evaluateAll((all) => all.filter((words) => words.scrollHeight > words.clientHeight + 1).length)
+	expect(cutOff).toBe(0)
 }
 
 for (const { name, width, height, notes: howMany } of SCREENS) {
@@ -233,6 +238,131 @@ test('tapping a note starts it straight away, and shows it', async ({ page }) =>
 	await expect(notes(page)).toHaveCount(0)
 })
 
+/** Words that start on one line and end on another. */
+const splitWords = (page: Page) =>
+	notes(page)
+		.getByTestId('note-heading')
+		.evaluateAll((headings) =>
+			headings.flatMap((heading) => {
+				const text = heading.firstChild as Text
+				return [...text.data.matchAll(/\S+/g)]
+					.filter((word) => {
+						const range = document.createRange()
+						range.setStart(text, word.index)
+						range.setEnd(text, word.index + word[0].length)
+						return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1
+					})
+					.map((word) => word[0])
+			}),
+		)
+
+for (const { width, height } of [
+	{ width: 320, height: 480 },
+	{ width: 390, height: 780 },
+]) {
+	for (const bigText of [false, true]) {
+		test(`no ordinary word is split or cut off on a screen ${width} wide${bigText ? ' with text at 200%' : ''}`, async ({
+			page,
+			browserName,
+		}) => {
+			test.skip(bigText && browserName !== 'chromium', 'Only Chromium can set the text size')
+			await page.setViewportSize({ width, height })
+			if (bigText) await doubleText(page)
+			await openWith(page, [
+				'ring the dentist',
+				'book the car MOT',
+				'ask the neighbours about the garden',
+			])
+			await expectTidy(page, width)
+			expect(await splitWords(page)).toEqual([])
+			for (const note of await notes(page).all()) {
+				const wide = await note.evaluate((element) => (element as HTMLElement).offsetWidth)
+				expect(wide).toBeGreaterThan(width * 0.7)
+			}
+		})
+	}
+}
+
+test('the first two goals say what they are, not just "two minutes"', async ({ page }) => {
+	await openWith(page, ['book the car MOT', 'plan mum’s 70th birthday party'])
+	expect((await names(page)).sort()).toEqual(['Book the car MOT', 'Plan mum’s 70th birthday party'])
+	await page.getByRole('button', { name: /Book the car MOT Just two minutes to get going/ }).click()
+	const doing = page.getByTestId('agreed')
+	await expect(doing.getByRole('heading', { name: 'Book the car MOT' })).toBeFocused()
+	await expect(doing).toContainText('Give it just two minutes')
+})
+
+test('what was just started is on screen, even with older questions waiting', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 780 })
+	await openWith(page, SEVEN_GOALS)
+	await notes(page).first().click()
+	await page.getByRole('button', { name: 'Done', exact: true }).click()
+	await expect(page.getByTestId('feedback')).toBeVisible()
+	const [title = ''] = await names(page)
+	await notes(page).first().click()
+	const heading = page.getByTestId('agreed').getByRole('heading', { name: title })
+	await expect(heading).toBeFocused()
+	await expect(heading).toBeInViewport({ ratio: 1 })
+	await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeInViewport({ ratio: 1 })
+	// The older questions are still there, below it.
+	const doing = await page.getByTestId('agreed').boundingBox()
+	const questions = await page.getByTestId('feedback').boundingBox()
+	expect(questions?.y).toBeGreaterThan((doing?.y ?? 0) + (doing?.height ?? 0))
+})
+
+test('goals turned down are not brought up again as due', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 780 })
+	await openWith(page, [
+		'ring the dentist today',
+		'clean the bathroom next week',
+		'find my passport next week',
+		'water the plants next week',
+	])
+	expect(await names(page)).toContain('Ring the dentist')
+	await notThese(page).click()
+	expect(await names(page)).not.toContain('Ring the dentist')
+	await expect(page.getByText(/more due/)).toHaveCount(0)
+})
+
+for (const { name, width, height } of SCREENS) {
+	test(`"Not these" stays under the finger on ${name}`, async ({ page }) => {
+		await page.setViewportSize({ width, height })
+		await page.emulateMedia({ reducedMotion: 'reduce' })
+		await openWith(page, [...SEVEN_GOALS, LONG_NAMES[0] ?? '', LONG_NAMES[3] ?? ''])
+		await page.evaluate(() => window.scrollTo(0, 0))
+		await notThese(page).scrollIntoViewIfNeeded()
+		const before = await notThese(page).boundingBox()
+		for (let deal = 0; deal < 8; deal++) {
+			// Pressed where it is, without looking for it again.
+			await page.mouse.click((before?.x ?? 0) + 20, (before?.y ?? 0) + 20)
+			const after = await notThese(page).boundingBox()
+			expect(after?.y).toBeCloseTo(before?.y ?? 0, 0)
+			expect(after?.x).toBeCloseTo(before?.x ?? 0, 0)
+		}
+	})
+}
+
+test('a picked note leaves with the others thrown aside, and the start waits for none of it', async ({
+	page,
+}) => {
+	await openWith(page, SEVEN_GOALS)
+	await expect.poll(() => movements(page)).toEqual([])
+	const picked = notes(page).first()
+	const straightAfter = await picked.evaluate((note) => {
+		;(note as HTMLElement).click()
+		const layer = document.querySelector('[data-leaving]')
+		return {
+			hasStarted: Boolean(document.querySelector('[data-testid=agreed]')),
+			moving: layer?.getAnimations({ subtree: true }).length,
+			isOutOfTheWay: layer?.matches('[inert][aria-hidden=true]'),
+		}
+	})
+	expect(straightAfter.hasStarted).toBe(true)
+	expect(straightAfter.moving).toBeGreaterThan(1)
+	expect(straightAfter.isOutOfTheWay).toBe(true)
+	await expect(page.locator('[data-leaving]')).toHaveCount(0)
+})
+
 test('"Not these" deals different ones, then brings the first ones round again', async ({
 	page,
 }) => {
@@ -283,6 +413,16 @@ test('the notes are dealt in, one gives a single nudge, then all is still', asyn
 	await notThese(page).click()
 	expect(await movements(page)).not.toContain('note-nudge')
 	await expect.poll(() => movements(page)).toEqual([])
+
+	// Nor after a look at Progress, or after starting something and putting it back.
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible()
+	await page.getByRole('link', { name: 'Today' }).click()
+	await expect(notes(page).first()).toBeVisible()
+	expect(await movements(page)).not.toContain('note-nudge')
+	await notes(page).first().click()
+	await page.getByRole('button', { name: 'Put it back for now' }).click()
+	expect(await movements(page)).not.toContain('note-nudge')
 })
 
 test('with reduced motion, nothing moves', async ({ page }) => {
@@ -295,6 +435,13 @@ test('with reduced motion, nothing moves', async ({ page }) => {
 	await note.hover()
 	await expect(note).toHaveCSS('scale', 'none')
 	expect(await movements(page)).toEqual([])
+	// Nor when one is picked.
+	const leaving = await note.evaluate((element) => {
+		;(element as HTMLElement).click()
+		return document.querySelectorAll('[data-leaving]').length
+	})
+	expect(leaving).toBe(0)
+	await expect(page.getByTestId('agreed')).toBeVisible()
 })
 
 test('a note works from the keyboard, and shows where you are', async ({ page }) => {

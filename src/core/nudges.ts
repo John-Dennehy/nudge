@@ -1,6 +1,7 @@
 import type { Calibration } from './calibration'
-import { describeDue } from './dates'
+import { describeDue, describeMinutes } from './dates'
 import { listGoals } from './journal'
+import { parentOf, startWithCapital, wayInLine, wordsForEach } from './noteWords'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
@@ -8,7 +9,7 @@ import type { Goal, NudgeState } from './types'
  * Focus Cards (ADR 9): a few goals to choose from, never a ranked backlog. They run from a tiny
  * quick win to the frog (the important thing most likely being avoided), with steps in between.
  * Anything urgent always gets a place before anything that isn't, and important things come next.
- * Every card says why it's there, in a few kind words.
+ * Every card says what it's about, how long it takes and why it's there, in a few kind words.
  */
 
 export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
@@ -16,7 +17,10 @@ export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
 export interface Nudge {
 	goalId: string
 	kind: NudgeKind
-	reason: string
+	/** What it's about, in big letters. */
+	heading: string
+	/** How long it takes, and the way in or why it's there. */
+	smallPrint: string
 }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -38,6 +42,10 @@ const dueIn = (g: Goal, now: Date) =>
 	g.smart.dueAt ? Date.parse(g.smart.dueAt) - now.getTime() : Number.POSITIVE_INFINITY
 
 const isUrgent = (g: Goal, now: Date) => dueIn(g, now) <= URGENT_WITHIN
+
+/** The day it's due, if that's soon enough to mention. */
+const dueSoon = (g: Goal, now: Date) =>
+	isUrgent(g, now) && g.smart.dueAt ? describeDue(g.smart.dueAt, now) : null
 
 /**
  * Nudge can't yet be told what matters (#25), so it guesses: a second try at something that
@@ -62,12 +70,10 @@ function avoidance(goal: Goal, now: Date): number {
 /** One short, kind line. It never orders, nags or guilts. */
 function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonContext): string {
 	const size = minutesFor(goal)
-	const due =
-		isUrgent(goal, ctx.now) && goal.smart.dueAt ? describeDue(goal.smart.dueAt, ctx.now) : null
-	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
-	const parentName = parent && shortName(parent.title)
-	// A step's own name, such as "Give it just two minutes", doesn't say what it's for.
-	if (parentName) {
+	const due = dueSoon(goal, ctx.now)
+	const parent = parentOf(goal, state)
+	if (parent) {
+		const parentName = shortName(parent.title)
 		const step = size <= TINY_MINUTES ? 'A tiny step' : 'A step'
 		const line = `${step} towards “${parentName}”`
 		if (due) return `${line}, due ${due}.`
@@ -80,7 +86,6 @@ function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonCo
 			if (size <= TINY_MINUTES) return 'A tiny one to get going.'
 			return size <= LITTLE_MINUTES ? 'A little one to get going.' : 'Any start is a good start.'
 		case 'step':
-			if (parent) return 'A step towards something bigger.'
 			if (size <= TINY_MINUTES) return 'Over before you know it.'
 			return size <= LITTLE_MINUTES
 				? 'Not too big, not too small.'
@@ -177,22 +182,30 @@ export function curateNudges(
 
 	// Shown from the quick win, through the steps, to the frog.
 	const rank = (kind: NudgeKind) => (kind === 'quick' ? 0 : kind === 'frog' ? 2 : 1)
-	return [...picked]
+	const hand = [...picked]
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
 		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutesFor(a.goal) - minutesFor(b.goal))
-		.map(({ goal, kind }) => {
-			return {
-				goalId: goal.id,
-				kind,
-				reason: reasonFor(kind, goal, state, ctx),
-			}
-		})
+	const words = wordsForEach(
+		hand.map(({ goal }) => goal),
+		state,
+	)
+	return hand.map(({ goal, kind }, i) => {
+		const { heading, wayIn } = words[i] as (typeof words)[number]
+		const minutes = minutesFor(goal)
+		const smallPrint = wayIn
+			? wayInLine(wayIn, minutes, dueSoon(goal, now))
+			: `${startWithCapital(describeMinutes(minutes))}. ${reasonFor(kind, goal, state, ctx)}`
+		return { goalId: goal.id, kind, heading, smallPrint }
+	})
 }
 
-/** "2 more due today", for urgent goals there was no room to show. Null when they all fit. */
-export function moreDueSoon(state: NudgeState, shown: readonly string[], now: Date): string | null {
+/**
+ * "2 more due today", for urgent goals there was no room to show. Null when there are none. `seen`
+ * is what's on show and what was turned down: bringing that up again would be nagging.
+ */
+export function moreDueSoon(state: NudgeState, seen: readonly string[], now: Date): string | null {
 	const days = readyGoals(state)
-		.filter((g) => isUrgent(g, now) && dueIn(g, now) > 0 && !shown.includes(g.id))
+		.filter((g) => isUrgent(g, now) && dueIn(g, now) > 0 && !seen.includes(g.id))
 		.map((g) => describeDue(g.smart.dueAt as string, now))
 	if (!days.length) return null
 	const everyDay = new Set(days)

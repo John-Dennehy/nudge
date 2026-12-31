@@ -202,7 +202,6 @@ export function useJournal() {
 			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
 			show({ ...emptyCopy(), pending: unsavedOn([], added) })
 			stale.current = null
-			setCouldNotSave([])
 			setStatus('loading')
 			setRound((n) => n + 1)
 			return null
@@ -224,6 +223,11 @@ export function useJournal() {
 		const here = new Set(stored.pending.map((e) => e.id))
 		keepUnsaved(next.pending.filter((e) => here.has(e.id)))
 		if (!sameCopy(mine, next)) show(next)
+		// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
+		if (!next.pending.length) {
+			setCouldNotSave((before) => (before.length ? [] : before))
+			setStatus((before) => (before === 'problem' ? 'saved' : before))
+		}
 		return known
 	}, [show])
 

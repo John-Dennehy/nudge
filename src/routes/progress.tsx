@@ -4,7 +4,9 @@ import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
+import { wordsFor } from '@/core/noteWords'
 import { quietProgress } from '@/core/progress'
+import type { Goal, NudgeState } from '@/core/types'
 import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
 import { firstVersionTasks } from '@/lib/legacy'
@@ -21,6 +23,12 @@ export const Route = createFileRoute('/progress')({
 const FAILED = 'That didn’t work. Try again.'
 /** A call can go unanswered for good, so after this long another press tries again. */
 const WAIT_MS = 15_000
+
+/** Its name, with the goal it was for if it doesn't say: "Book the car MOT: give it just two minutes". */
+function fullName(goal: Goal, state: NudgeState) {
+	const { heading, wayIn } = wordsFor(goal, state)
+	return wayIn ? `${heading}: ${wayIn.charAt(0).toLowerCase()}${wayIn.slice(1)}` : heading
+}
 
 function ProgressPage() {
 	const { state, events, calibration, gatherAll } = useJournal()
@@ -113,7 +121,7 @@ function ProgressPage() {
 								key={goal.id}
 								className="flex flex-wrap justify-between gap-2 rounded-2xl bg-surface px-4 py-3"
 							>
-								<span className="min-w-0 font-bold wrap-anywhere">{goal.title}</span>
+								<span className="min-w-0 font-bold wrap-anywhere">{fullName(goal, state)}</span>
 								<span className={goal.status === 'succeeded' ? 'text-accent' : 'text-ink'}>
 									{goal.status === 'succeeded'
 										? 'Done'

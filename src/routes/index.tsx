@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { AgreedTask } from '@/components/AgreedTask'
+import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
 import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
 import { Everything, FULL_LIST_ID } from '@/components/Everything'
@@ -19,6 +19,7 @@ import { untangleDump } from '@/lib/untangleDump'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useNotesToPick } from '@/lib/useNotesToPick'
 import { useNotSaved } from '@/lib/useNotSaved'
+import { useNudgeOnce } from '@/lib/useNudgeOnce'
 
 export const Route = createFileRoute('/')({
 	ssr: false,
@@ -53,7 +54,7 @@ function Goals() {
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
-	const [hasNudged, setHasNudged] = useState(false)
+	const { hasNudged, nudged } = useNudgeOnce()
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
 	const { notes, moreDue, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
@@ -112,6 +113,18 @@ function Goals() {
 			<InHeader>
 				<SavingNote saving={savingNow(status, notSaved !== null)} />
 			</InHeader>
+			{/* First, whatever else is waiting: it's what a tap on a note leads to. */}
+			{agreed && (
+				<AgreedTask
+					goal={agreed}
+					state={state}
+					now={now}
+					onDone={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
+					onFailed={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
+					onPutBack={() => changeScreen({ type: 'putBack', goalId: agreed.id })}
+				/>
+			)}
+
 			<SaveProblem
 				isOffline={status === 'offline'}
 				notSaved={notSaved}
@@ -131,17 +144,6 @@ function Goals() {
 					onSave={(reflection, retry) =>
 						changeScreen({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
 					}
-				/>
-			)}
-
-			{agreed && (
-				<AgreedTask
-					goal={agreed}
-					state={state}
-					now={now}
-					onDone={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
-					onFailed={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
-					onPutBack={() => changeScreen({ type: 'putBack', goalId: agreed.id })}
 				/>
 			)}
 
@@ -171,8 +173,9 @@ function Goals() {
 						setAnnouncement('No problem. How about these?')
 					}}
 					onStart={start}
+					startsInId={DOING_NOW_ID}
 					hasNudged={hasNudged}
-					onNudged={() => setHasNudged(true)}
+					onNudged={nudged}
 					fullListHref={`#${FULL_LIST_ID}`}
 					onAdd={() => document.getElementById(NEW_THOUGHT_ID)?.focus()}
 				/>

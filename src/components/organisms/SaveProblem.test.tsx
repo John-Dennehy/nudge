@@ -6,7 +6,7 @@ import { SaveProblem } from './SaveProblem'
 
 afterEach(cleanup)
 
-const fence = { what: '“Paint the fence”', otherwise: 'Add it again.', isNews: true }
+const fence = { about: 'one', what: '“Paint the fence”', otherwise: 'Add it again.', isNews: true }
 
 function problem(props: Partial<ComponentProps<typeof SaveProblem>> = {}) {
 	return (
@@ -42,6 +42,17 @@ it('names what could not be saved, says where it still is, and offers another tr
 	expect(screen.getByRole('button', { name: 'Trying…' })).toHaveFocus()
 	rerender(problem({ notSaved: fence }))
 	expect(screen.getByText('Not this time, sorry.')).toBeInTheDocument()
+})
+
+it('never says sorry about a try that was for an earlier problem', async () => {
+	const { rerender } = render(problem({ notSaved: fence }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+	expect(screen.getByText('Not this time, sorry.')).toBeInTheDocument()
+	// It saved, and later something else didn't.
+	rerender(problem())
+	rerender(problem({ notSaved: { ...fence, about: 'two' } }))
+	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+	expect(screen.queryByText('Not this time, sorry.')).toBeNull()
 })
 
 it('is one quiet line once they have been told', () => {

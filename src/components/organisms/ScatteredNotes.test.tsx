@@ -1,12 +1,17 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { type NoteToPick, ScatteredNotes } from './ScatteredNotes'
 
-afterEach(cleanup)
+// jsdom draws nothing, so nothing moves. The movement is tested in e2e/pickANote.spec.ts.
+beforeEach(() => void vi.stubGlobal('matchMedia', () => ({ matches: true })))
+afterEach(() => {
+	cleanup()
+	vi.unstubAllGlobals()
+})
 
-const plants = { id: 'a', title: 'Water the plants', minutes: 2, reason: 'A tiny one.' }
-const dentist = { id: 'b', title: 'Ring the dentist', minutes: 5, reason: 'Due today.' }
+const plants = { id: 'a', heading: 'Water the plants', smallPrint: '2 minutes. A tiny one.' }
+const dentist = { id: 'b', heading: 'Ring the dentist', smallPrint: '5 minutes. Due today.' }
 
 function show(notes: NoteToPick[], { canDealAgain = true, moreDue = null as string | null } = {}) {
 	const onStart = vi.fn()
@@ -19,6 +24,7 @@ function show(notes: NoteToPick[], { canDealAgain = true, moreDue = null as stri
 			canDealAgain={canDealAgain}
 			onDealAgain={onDealAgain}
 			onStart={onStart}
+			startsInId="doing"
 			hasNudged={false}
 			onNudged={() => {}}
 			fullListHref="#everything"

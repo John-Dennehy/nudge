@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 
 export interface NotSaved {
+	/** Differs for each problem, so that words about one never turn up beside another. */
+	about: string
 	/** Starts a sentence, such as “Paint the fence” or Your change to “Paint the fence”. */
 	what: string
 	/** What the person can do themselves if trying again doesn't work. */
@@ -23,10 +25,10 @@ interface Props {
  * the server won't take is hard to miss at first, and one quiet line after that.
  */
 export function SaveProblem({ isOffline, notSaved, isTrying, onTryAgain, onUnderstood }: Props) {
-	const [hasTried, setHasTried] = useState(false)
+	const [triedAbout, setTriedAbout] = useState<string | null>(null)
 	const isNews = !isOffline && notSaved?.isNews
 	const tryAgain = () => {
-		setHasTried(true)
+		setTriedAbout(notSaved?.about ?? null)
 		onTryAgain()
 	}
 
@@ -61,7 +63,7 @@ export function SaveProblem({ isOffline, notSaved, isTrying, onTryAgain, onUnder
 							OK, got it
 						</Button>
 					)}
-					{hasTried && !isTrying && <p role="status">Not this time, sorry.</p>}
+					{triedAbout === notSaved.about && !isTrying && <p role="status">Not this time, sorry.</p>}
 				</div>
 			)}
 		</div>

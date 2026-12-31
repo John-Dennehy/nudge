@@ -2,13 +2,17 @@ import { shortName } from './shortName'
 import type { NudgeEvent, NudgeState } from './types'
 
 export interface NotSavedYet {
-	/** The goals it's about. */
-	goalIds: string[]
+	/** What someone needs telling about once: their own changes, if any are among them. */
+	changeIds: string[]
 	/** Starts a sentence, such as “Paint the fence” or Your change to “Paint the fence”. */
 	what: string
-	/** True if the goals themselves aren't saved, rather than changes to them. */
-	isNew: boolean
+	/** Whether the goals themselves aren't saved, or a change to them, or only that their time ran out. */
+	kind: 'new' | 'change' | 'ranOut'
 }
+
+/** Rather than something Nudge recorded by itself. */
+const isSomeonesDoing = (change: NudgeEvent) =>
+	change.type !== 'asked' && !(change.type === 'finished' && change.auto)
 
 /**
  * Puts changes the server wouldn't take into words. Null if they no longer matter: a goal that was
@@ -26,22 +30,23 @@ export function whatIsNotSaved(
 		const parentId = made.has(id) ? state.goals[id]?.parentId : null
 		return parentId ? mainGoal(parentId) : id
 	}
-	const about = new Set(
-		changes
-			.flatMap((change) =>
-				'goals' in change ? change.goals.map((goal) => goal.id) : [change.goalId],
-			)
-			.filter((id) => state.goals[id] && !(made.has(id) && state.goals[id].status === 'removed'))
-			.map(mainGoal),
-	)
-	const goalIds = [...about]
+	const goalsIn = (change: NudgeEvent) =>
+		('goals' in change ? change.goals.map((goal) => goal.id) : [change.goalId]).filter(
+			(id) => state.goals[id] && !(made.has(id) && state.goals[id].status === 'removed'),
+		)
+	const mattering = changes.filter((change) => goalsIn(change).length > 0)
+	const theirs = mattering.filter(isSomeonesDoing)
+	const toTell = theirs.length ? theirs : mattering
+	const goalIds = [...new Set(toTell.flatMap(goalsIn).map(mainGoal))]
 	const [first] = goalIds
 	if (!first) return null
 
-	const isNew = goalIds.every((id) => made.has(id))
-	const name = shortName(state.goals[first]?.title ?? '')
+	const changeIds = toTell.map((change) => change.id)
+	const name = `“${shortName(state.goals[first]?.title ?? '')}”`
 	const others = goalIds.length > 1 ? ` and ${goalIds.length - 1} more` : ''
-	if (isNew)
-		return { goalIds, isNew, what: `${name ? `“${name}”` : 'Something you added'}${others}` }
-	return { goalIds, isNew, what: `Your change to ${name ? `“${name}”` : 'a goal'}${others}` }
+	if (!theirs.length)
+		return { changeIds, kind: 'ranOut', what: `The news that ${name}${others} ran out of time` }
+	if (goalIds.every((id) => made.has(id)))
+		return { changeIds, kind: 'new', what: `${name}${others}` }
+	return { changeIds, kind: 'change', what: `Your change to ${name}${others}` }
 }

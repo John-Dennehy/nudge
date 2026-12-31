@@ -1,5 +1,9 @@
 import { describeDue, describeMinutes } from '@/core/dates'
+import { parentOf, wordsFor } from '@/core/noteWords'
 import type { Goal, NudgeState } from '@/core/types'
+
+/** What a picked note grows into. */
+export const DOING_NOW_ID = 'doing-now'
 
 interface Props {
 	goal: Goal
@@ -12,10 +16,12 @@ interface Props {
 
 /** The one thing being worked on. No timer: the due date is a date, never a countdown. */
 export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Props) {
-	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
+	const parent = parentOf(goal, state)
+	const { heading, wayIn } = wordsFor(goal, state)
 	const { smart } = goal
 	return (
 		<section
+			id={DOING_NOW_ID}
 			aria-labelledby="now"
 			className="panel space-y-5 border-accent p-6 sm:p-8"
 			data-testid="agreed"
@@ -23,9 +29,10 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 			<div>
 				<p className="eyebrow text-accent">Doing now</p>
 				<h2 id="now" className="mt-2 text-3xl font-bold wrap-anywhere">
-					{goal.title}
+					{heading}
 				</h2>
-				{parent && <p className="mt-1 text-muted">A step towards “{parent.title}”</p>}
+				{wayIn && <p className="mt-2 text-xl font-bold">{wayIn}</p>}
+				{parent && !wayIn && <p className="mt-1 text-muted">A step towards “{parent.title}”</p>}
 			</div>
 			<dl className="grid gap-3 sm:grid-cols-2">
 				{smart.specific && smart.specific !== goal.title && (

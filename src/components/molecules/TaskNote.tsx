@@ -1,12 +1,11 @@
 import type { AnimationEventHandler } from 'react'
 import { type NoteColour, NoteSurface } from '@/components/atoms/NoteSurface'
-import { describeMinutes } from '@/core/dates'
 
 interface Props {
-	title: string
-	minutes: number
-	/** One short, kind line. */
-	reason: string
+	/** What it's about, in big letters. */
+	heading: string
+	/** How long it takes, and the way in or why it's here. */
+	smallPrint: string
 	colour: NoteColour
 	/** In degrees. */
 	tilt: number
@@ -16,23 +15,20 @@ interface Props {
 	onStart: () => void
 }
 
-/** A name longer than this is written smaller, to fit on its note. */
-const LONG_TITLE = 32
+/** A heading longer than this is written smaller, to fit on its note. */
+const LONG_HEADING = 32
 
-const startWithCapital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
-
-/** One thing to do: its name, its minutes and why it's here. Tapping it starts it. */
+/** One thing to do. Tapping it starts it. The note grows to fit its words: none are ever cut off. */
 export function TaskNote({
-	title,
-	minutes,
-	reason,
+	heading,
+	smallPrint,
 	colour,
 	tilt,
 	nudging = false,
 	onNudged,
 	onStart,
 }: Props) {
-	const titleSize = title.length > LONG_TITLE ? 'text-note-title-long' : 'text-note-title'
+	const headingSize = heading.length > LONG_HEADING ? 'text-note-title-long' : 'text-note-title'
 	return (
 		<NoteSurface
 			colour={colour}
@@ -43,13 +39,13 @@ export function TaskNote({
 		>
 			<span className="sr-only">Start: </span>
 			<span
-				className={`line-clamp-4 font-bold tracking-tight wrap-anywhere ${titleSize}`}
-				data-testid="note-title"
+				className={`font-bold tracking-tight wrap-anywhere ${headingSize}`}
+				data-testid="note-heading"
 			>
-				{title}
+				{heading}
 			</span>
 			<span className="text-pretty wrap-anywhere very-small:text-sm very-small:leading-snug">
-				{startWithCapital(describeMinutes(minutes))}. {reason}
+				{smallPrint}
 			</span>
 		</NoteSurface>
 	)

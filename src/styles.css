@@ -80,6 +80,10 @@
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
 	--spacing-note-wide: 11.5rem;
 
+	/* The same as ever with ordinary text. With very large text, words get the room instead. */
+	--spacing-note-side: min(1.25rem, 5.2vw);
+	--spacing-board-side: min(1.5rem, 6.2vw);
+
 	--shadow-note: 0 10px 20px rgb(0 0 0 / 0.2);
 	--shadow-note-lifted: 0 18px 30px rgb(0 0 0 / 0.27);
 	--shadow-note-pressed: 0 3px 6px rgb(0 0 0 / 0.3);
@@ -185,6 +189,11 @@
 	:is(h1, h2)[tabindex="-1"]:focus {
 		outline: none;
 	}
+}
+
+/* Most of the width, or all of it if large text needs that. */
+@utility most-of-the-width {
+	width: max(80%, min(100%, 16rem));
 }
 
 @utility panel {

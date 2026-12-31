@@ -3,7 +3,7 @@ import type { ComponentProps, CSSProperties } from 'react'
 
 const noteLook = cva(
 	[
-		'flex min-h-note min-w-0 flex-1 flex-col justify-between gap-3 border-3 px-5 py-4 text-start very-small:gap-1.5 very-small:px-4 very-small:py-3 wide:min-h-note-wide',
+		'flex min-h-note min-w-0 flex-1 flex-col justify-between gap-3 border-3 px-note-side py-4 text-start very-small:gap-1.5 very-small:py-3 wide:min-h-note-wide',
 		'rotate-(--note-tilt) shadow-note hover:shadow-note-lifted active:shadow-note-pressed',
 		'springy motion-safe:hover:scale-103 motion-safe:active:scale-97',
 		'disabled:pointer-events-none disabled:opacity-50',

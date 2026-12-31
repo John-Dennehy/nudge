@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shortName } from '../shortName'
+import { shorten, shortName } from '../shortName'
 import { kindOf, templateFor } from '../templates'
 import { untangle } from '../untangle'
 import { NOW } from './helpers'
@@ -86,8 +86,20 @@ describe('a name inside a sentence', () => {
 		expect(shortName(title)).toBe(name)
 	})
 
-	it('is left out if no part of it makes sense by itself', () => {
-		expect(shortName(`Read https://example.com/${'long'.repeat(20)}`)).toBeNull()
-		expect(shortName(`Sort out the ${'very '.repeat(12)}untidy garage`)).toBeNull()
+	it('stops at a whole word when there is no better place', () => {
+		expect(shortName('Clear out grandads old wooden summerhouse this spring')).toBe(
+			'Clear out grandads old wooden…',
+		)
+		// The last word ends right on the limit, so it all fits.
+		expect(shortName('Clear out grandads old wooden greenhouse behind number twelve')).toBe(
+			'Clear out grandads old wooden greenhouse…',
+		)
+		expect(shorten('Clear out grandads greenhouse', 20)).toBe('Clear out grandads…')
+	})
+
+	it('only goes through the middle of one long word, such as a web address', () => {
+		expect(shortName(`Read https://example.com/${'long'.repeat(20)}`)).toBe(
+			'Read https://example.com/longlonglonglon…',
+		)
 	})
 })

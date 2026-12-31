@@ -106,6 +106,9 @@ function about(title: string, withThing: (thing: string) => string, without: str
 	return thing ? withThing(thing) : without
 }
 
+/** The first step of a goal that Nudge can't guess one for. */
+export const JUST_TWO_MINUTES = 'Give it just two minutes'
+
 const GENERIC_WHY = [
 	"Someone's counting on it",
 	"It'll take a weight off my mind",
@@ -305,7 +308,7 @@ const TEMPLATES: Record<Kind, Template> = {
 	},
 	other: {
 		starters: () => [
-			{ title: 'Give it just two minutes', minutes: 2 },
+			{ title: JUST_TWO_MINUTES, minutes: 2 },
 			{ title: 'Write down the very first step', minutes: 5 },
 			{ title: 'Do the first step and stop there', minutes: 10 },
 		],
@@ -317,6 +320,40 @@ const TEMPLATES: Record<Kind, Template> = {
 
 export function templateFor(kind: Kind): Template {
 	return TEMPLATES[kind]
+}
+
+/** How steps with a goal's words in them can read, and the same step without. */
+const WORDED: [RegExp, string][] = [
+	[/^Spend two minutes looking at (.+)$/, JUST_TWO_MINUTES],
+	[/^Find where the paperwork for (.+) is$/, 'Find the paperwork'],
+	[/^Open the website or app for (.+) and log in$/, 'Open the website or app and log in'],
+	[/^Open a blank page and give (.+) a title$/, 'Open a blank page and write a title'],
+	[/^Open (.+) and read where I left off$/, 'Open it and read where I left off'],
+	[/^Do just the dishes or laundry part of (.+)$/, 'Do one small corner and stop there'],
+]
+
+/**
+ * How to begin on a goal, if this step of it is one of Nudge's that doesn't say what it's about.
+ * That includes steps saved before Nudge checked that they read well, such as "Spend two minutes
+ * looking at book the car MOT". Null for a step that says what it's about.
+ */
+export function wayInto(step: string, goal: string): string | null {
+	// A second try at a step that never got started.
+	const again = /^Just start: (.)(.*)$/.exec(step)
+	if (again) return wayInto(`${again[1]?.toUpperCase()}${again[2]}`, goal)
+	const saysNothing = Object.values(TEMPLATES).some(({ starters }) =>
+		starters('').some(({ title }) => title === step),
+	)
+	if (saysNothing) return step
+	const readsWell = templateFor(kindOf(goal))
+		.starters(goal)
+		.some(({ title }) => title === step)
+	if (readsWell) return null
+	for (const [worded, plain] of WORDED) {
+		const words = worded.exec(step)?.[1]
+		if (words && goal.toLowerCase().includes(words.toLowerCase())) return plain
+	}
+	return null
 }
 
 /** Every template string, for the plain-English check. */

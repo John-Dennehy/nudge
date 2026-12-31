@@ -9,9 +9,8 @@ it('says what tapping it does, how long it takes and why it is here', async () =
 	const onStart = vi.fn()
 	render(
 		<TaskNote
-			title="Text Jo"
-			minutes={60}
-			reason="Due today."
+			heading="Text Jo"
+			smallPrint="An hour. Due today."
 			colour="yellow"
 			tilt={-3}
 			onStart={onStart}
