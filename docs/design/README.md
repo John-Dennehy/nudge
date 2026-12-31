@@ -17,4 +17,13 @@ Screens are built from small shared parts, so the same thing looks and behaves t
 - **The look above wins.** Nothing should look like an unstyled library.
 - **Reuse first:** extend an existing part before adding a new one. Older screens move over when their piece of the new journey replaces them.
 
+## Code
+
+Modular, clean and self-documenting: someone new should follow it by reading it.
+- **One job each:** per file, component and function. Rules, such as which notes to offer, are plain functions in `src/core`, apart from display and storage.
+- **Names do the explaining:** use the product's own words from `CONTEXT.md`. Typed props document a component. No unexplained numbers or abbreviations.
+- **Comments say why, not what:** shared components and non-obvious functions get a line or two on their purpose and any catch. If a comment only explains confusing code, rewrite the code.
+- **Tests describe the behaviour** in plain sentences.
+- **Nothing spare:** no dead code, and no abstractions for needs we don't have yet.
+
 All of it is built on the `new-nudge` branch. `main` is the live site, so nothing merges there until the owner has seen the real thing and said yes.
