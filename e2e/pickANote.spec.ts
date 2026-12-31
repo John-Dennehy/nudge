@@ -185,7 +185,7 @@ test('the full list, and adding something, are each one tap away', async ({ page
 	await expect(list).toBeInViewport()
 
 	await page.evaluate(() => window.scrollTo(0, 0))
-	await page.getByRole('link', { name: 'Add something' }).click()
+	await page.getByRole('button', { name: 'Add something' }).click()
 	const box = page.getByRole('textbox', { name: /on your mind/ })
 	await expect(box).toBeInViewport()
 	await expect(box).toBeFocused()
@@ -245,8 +245,9 @@ test('pressing shows, even with reduced motion, and everything is big enough to 
 	await expect(note).toHaveCSS('scale', 'none')
 	await page.mouse.move(0, 0)
 	await page.mouse.up()
-	const links = ['Full list', 'Add something'].map((name) => page.getByRole('link', { name }))
-	for (const target of [note, notThese(page), ...links]) {
+	const fullList = page.getByRole('link', { name: 'Full list' })
+	const addSomething = page.getByRole('button', { name: 'Add something' })
+	for (const target of [note, notThese(page), fullList, addSomething]) {
 		const box = await target.boundingBox()
 		expect(box?.height).toBeGreaterThanOrEqual(48)
 		expect(box?.width).toBeGreaterThanOrEqual(48)

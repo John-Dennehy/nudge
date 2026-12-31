@@ -83,8 +83,11 @@ function Row({
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				{/* Breaking up very long names holds up the whole page, so those are left as they are. */}
-				<div className={goal.title.length > USUAL_LONGEST ? undefined : 'min-w-0 wrap-break-word'}>
+				<div
+					className={
+						goal.title.length > LONGEST_TO_BREAK_UP ? undefined : 'min-w-0 wrap-break-word'
+					}
+				>
 					{canEdit ? (
 						<button
 							type="button"
@@ -131,6 +134,9 @@ function Row({
 }
 
 const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
+
+/** Breaking up a list of names longer than this holds up the whole page. */
+const LONGEST_TO_BREAK_UP = 1000
 
 /** The most letters a part of a goal usually has. */
 const USUAL_LONGEST = 200

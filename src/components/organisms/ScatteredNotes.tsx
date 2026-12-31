@@ -22,7 +22,7 @@ interface Props {
 	hasNudged: boolean
 	onNudged: () => void
 	fullListHref: string
-	addHref: string
+	onAdd: () => void
 }
 
 /** In degrees, by place. Small enough that neighbours never touch. */
@@ -45,7 +45,7 @@ export function ScatteredNotes({
 	hasNudged,
 	onNudged,
 	fullListHref,
-	addHref,
+	onAdd,
 }: Props) {
 	const { dealNumber, arriving, nudgingPlace, landed, nudged, startDeal } = useNotesArriving({
 		howMany: notes.length,
@@ -104,8 +104,8 @@ export function ScatteredNotes({
 				<Button asChild look="link">
 					<a href={fullListHref}>Full list</a>
 				</Button>
-				<Button asChild look="link">
-					<a href={addHref}>Add something</a>
+				<Button look="link" onClick={onAdd}>
+					Add something
 				</Button>
 			</div>
 		</section>

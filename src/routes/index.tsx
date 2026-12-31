@@ -153,7 +153,7 @@ function Goals() {
 					hasNudged={hasNudged}
 					onNudged={() => setHasNudged(true)}
 					fullListHref={`#${FULL_LIST_ID}`}
-					addHref={`#${NEW_THOUGHT_ID}`}
+					onAdd={() => document.getElementById(NEW_THOUGHT_ID)?.focus()}
 				/>
 			)}
 

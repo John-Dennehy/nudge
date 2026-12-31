@@ -11,6 +11,7 @@ const dentist = { id: 'b', title: 'Ring the dentist', minutes: 5, reason: 'Due t
 function show(notes: NoteToPick[], canDealAgain = true) {
 	const onStart = vi.fn()
 	const onDealAgain = vi.fn()
+	const onAdd = vi.fn()
 	render(
 		<ScatteredNotes
 			notes={notes}
@@ -20,10 +21,10 @@ function show(notes: NoteToPick[], canDealAgain = true) {
 			hasNudged={false}
 			onNudged={() => {}}
 			fullListHref="#everything"
-			addHref="#new-thought"
+			onAdd={onAdd}
 		/>,
 	)
-	return { onStart, onDealAgain }
+	return { onStart, onDealAgain, onAdd }
 }
 
 it('offers each note in order, and starts the one that is tapped', async () => {
@@ -38,13 +39,11 @@ it('offers each note in order, and starts the one that is tapped', async () => {
 	expect(onDealAgain).toHaveBeenCalledOnce()
 })
 
-it('links to the full list and to adding something', () => {
-	show([plants])
+it('leads to the full list and to adding something', async () => {
+	const { onAdd } = show([plants])
 	expect(screen.getByRole('link', { name: 'Full list' })).toHaveAttribute('href', '#everything')
-	expect(screen.getByRole('link', { name: 'Add something' })).toHaveAttribute(
-		'href',
-		'#new-thought',
-	)
+	await userEvent.click(screen.getByRole('button', { name: 'Add something' }))
+	expect(onAdd).toHaveBeenCalledOnce()
 })
 
 it('has no "Not these" when there is nothing else to offer', () => {

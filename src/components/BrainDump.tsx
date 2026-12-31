@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
-/** Links to this go straight to the box, ready to type in. */
+/** For moving straight to the box, ready to type in. */
 export const NEW_THOUGHT_ID = 'new-thought'
 
 interface Props {
