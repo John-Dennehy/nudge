@@ -1,4 +1,7 @@
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useState } from 'react'
+
+/** Links to this go straight to the box, ready to type in. */
+export const NEW_THOUGHT_ID = 'new-thought'
 
 interface Props {
 	onDump: (text: string) => Promise<void>
@@ -10,7 +13,6 @@ interface Props {
 export function BrainDump({ onDump, ai, first }: Props) {
 	const [text, setText] = useState('')
 	const [busy, setBusy] = useState(false)
-	const id = useId()
 
 	const submit = async (e?: FormEvent) => {
 		e?.preventDefault()
@@ -27,13 +29,13 @@ export function BrainDump({ onDump, ai, first }: Props) {
 	return (
 		<form onSubmit={submit} className="panel space-y-3 p-5 sm:p-6">
 			<label
-				htmlFor={id}
-				className={first ? 'block font-display text-2xl font-bold' : 'eyebrow block'}
+				htmlFor={NEW_THOUGHT_ID}
+				className={first ? 'block text-2xl font-bold' : 'eyebrow block'}
 			>
 				{first ? "What's on your mind?" : 'Anything else on your mind?'}
 			</label>
 			<textarea
-				id={id}
+				id={NEW_THOUGHT_ID}
 				value={text}
 				onChange={(e) => setText(e.target.value)}
 				onKeyDown={(e) => {
@@ -42,7 +44,7 @@ export function BrainDump({ onDump, ai, first }: Props) {
 				rows={first ? 5 : 2}
 				maxLength={4000}
 				placeholder="Call the dentist, sort out my taxes by the end of the month, reply to Sam…"
-				className="w-full resize-y rounded-2xl border border-edge bg-paper p-4 text-lg leading-relaxed"
+				className="w-full scroll-mt-16 resize-y rounded-2xl border border-edge bg-paper p-4 text-lg leading-relaxed"
 			/>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<p className="text-sm text-muted">

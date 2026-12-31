@@ -9,7 +9,6 @@ import { Nudges } from '@/components/Nudges'
 import { QuietProgress } from '@/components/QuietProgress'
 import { SyncNote } from '@/components/SyncNote'
 import { listGoals } from '@/core/journal'
-import { curateNudges } from '@/core/nudges'
 import { quietProgress } from '@/core/progress'
 import { untangleDump } from '@/lib/untangleDump'
 import { useJournal } from '@/lib/useJournal'
@@ -33,6 +32,7 @@ function Goals() {
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
+	const [hasNudged, setHasNudged] = useState(false)
 	const now = useNow()
 
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
@@ -46,7 +46,6 @@ function Goals() {
 		(g) =>
 			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
 	).reverse()
-	const nudges = useMemo(() => curateNudges(state, calibration, now), [state, calibration, now])
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
 		() => quietProgress(events, state, startOfToday),
@@ -66,6 +65,14 @@ function Goals() {
 		}
 	}
 
+	/** What's being done shows at the top, so go there: the notes and the list are further down. */
+	const start = (goalId: string) => {
+		const result = dispatch({ type: 'agree', goalId })
+		if (!result.ok) return
+		setAnnouncement(`Doing now: ${state.goals[goalId]?.title}`)
+		window.scrollTo(0, 0)
+	}
+
 	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
 	// here has to stay.
 	const opening = status === 'loading' && isEmpty
@@ -75,7 +82,7 @@ function Goals() {
 	}
 
 	return (
-		<div className="space-y-6">
+		<div className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
 			<SyncNote status={status} />
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
@@ -120,10 +127,13 @@ function Goals() {
 
 			{!agreed && !isEmpty && (
 				<Nudges
-					nudges={nudges}
 					state={state}
+					calibration={calibration}
 					now={now}
-					onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+					hasNudged={hasNudged}
+					onNudged={() => setHasNudged(true)}
+					onPick={start}
+					onDealAgain={() => setAnnouncement('No problem. How about these?')}
 				/>
 			)}
 
@@ -134,7 +144,7 @@ function Goals() {
 			<Everything
 				state={state}
 				now={now}
-				onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+				onPick={start}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
 				onEdit={(goalId, title, patch) => {
 					const result = dispatch({ type: 'edit', goalId, title, patch })

@@ -111,11 +111,11 @@ export function ClarificationDeck({ goal, waiting, onChoose, onWriteIn, onLater 
 							onFocus={() => setFocused(i)}
 							onClick={() => onChoose(option.id)}
 							style={{ '--tilt': `${tilt}deg` } as React.CSSProperties}
-							className="group relative flex min-h-36 w-44 shrink-0 snap-center flex-col justify-between rounded-2xl border-2 border-edge bg-paper p-4 text-left transition duration-300 ease-spring [transform:rotate(var(--tilt))] hover:-translate-y-2 hover:rotate-0 hover:border-sage hover:shadow-lg focus-visible:-translate-y-2 focus-visible:rotate-0 focus-visible:border-sage focus-visible:shadow-lg sm:w-auto"
+							className="group relative flex min-h-36 w-44 shrink-0 snap-center flex-col justify-between rounded-2xl border-2 border-edge bg-paper p-4 text-left transition duration-300 ease-spring [transform:rotate(var(--tilt))] hover:-translate-y-2 hover:rotate-0 hover:border-accent hover:shadow-lg focus-visible:-translate-y-2 focus-visible:rotate-0 focus-visible:border-accent focus-visible:shadow-lg sm:w-auto"
 						>
 							<span
 								aria-hidden="true"
-								className="mb-3 inline-flex size-7 items-center justify-center rounded-full bg-sage-soft text-sm font-bold text-sage"
+								className="mb-3 inline-flex size-7 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent"
 							>
 								{i + 1}
 							</span>
@@ -139,7 +139,7 @@ export function ClarificationDeck({ goal, waiting, onChoose, onWriteIn, onLater 
 					}}
 					placeholder={WRITE_IN_PROMPT[card.about]}
 					maxLength={200}
-					className="min-h-11 flex-1 rounded-full border border-edge bg-paper px-4"
+					className="min-h-11 flex-1 border-2 border-edge bg-paper px-4"
 					aria-describedby={problem ? `${writeInId}-problem` : undefined}
 				/>
 				<button type="submit" className="btn-quiet" disabled={!writeIn.trim()}>
@@ -147,7 +147,7 @@ export function ClarificationDeck({ goal, waiting, onChoose, onWriteIn, onLater 
 				</button>
 			</form>
 			{problem && (
-				<p id={`${writeInId}-problem`} role="alert" className="text-sm text-apricot">
+				<p id={`${writeInId}-problem`} role="alert" className="text-sm font-bold text-ink">
 					{problem}
 				</p>
 			)}

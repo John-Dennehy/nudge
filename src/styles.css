@@ -1,87 +1,105 @@
 @import "tailwindcss";
 
+/* The look approved in docs/design: yellow, blue, near-black and white, with square corners. */
 @theme {
-	--font-display: "Fraunces", ui-serif, Georgia, serif;
-	--font-sans:
-		"Atkinson Hyperlegible Next", "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+	--font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+	--font-weight-bold: 800;
+
+	--color-yellow: #ffd23f;
+	--color-blue: #1f4fff;
+	--color-near-black: #161616;
 
 	--color-paper: var(--paper);
 	--color-surface: var(--surface);
 	--color-edge: var(--edge);
 	--color-ink: var(--ink);
 	--color-muted: var(--muted);
-	--color-sage: var(--sage);
-	--color-sage-soft: var(--sage-soft);
-	--color-apricot: var(--apricot);
-	--color-apricot-soft: var(--apricot-soft);
-	--color-plum: var(--plum);
-	--color-plum-soft: var(--plum-soft);
+	--color-accent: var(--accent);
+	--color-accent-soft: var(--accent-soft);
+
+	--radius-2xl: 0;
+	--radius-3xl: 0;
 
 	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+@supports (animation-timing-function: linear(0, 1)) {
+	:root {
+		--ease-spring: linear(
+			0,
+			0.32 9%,
+			0.82 20%,
+			1.07 31%,
+			1.11 38%,
+			1.05 50%,
+			0.99 62%,
+			0.985 70%,
+			1
+		);
+	}
+}
+
 :root {
-	--paper: #f7f3ec;
-	--surface: #fffdf9;
-	--edge: #e4dccf;
-	--ink: #2a2730;
-	--muted: #6a6572;
-	--sage: #3f6f58;
-	--sage-soft: #e1ede5;
-	--apricot: #b8561f;
-	--apricot-soft: #fbe6d6;
-	--plum: #6b4a8a;
-	--plum-soft: #ece4f4;
+	--paper: #ffffff;
+	--surface: #ffffff;
+	--edge: #161616;
+	--ink: #161616;
+	--muted: #55555a;
+	--accent: #1f4fff;
+	--accent-soft: #e6ebff;
 	color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--paper: #1b1a1f;
-		--surface: #24232a;
-		--edge: #39363f;
-		--ink: #eeeaf2;
-		--muted: #a8a2b0;
-		--sage: #8cc5a6;
-		--sage-soft: #24362d;
-		--apricot: #f0a274;
-		--apricot-soft: #3b2a20;
-		--plum: #c7a8e6;
-		--plum-soft: #312840;
+		--paper: #161616;
+		--surface: #161616;
+		--edge: #6f6f76;
+		--ink: #ffffff;
+		--muted: #c3c3ca;
+		--accent: #9db2ff;
+		--accent-soft: #232b4d;
 		color-scheme: dark;
 	}
 }
 
 @layer base {
 	body {
-		@apply bg-paper font-sans text-ink antialiased;
+		@apply bg-paper font-sans font-medium text-ink antialiased;
 		min-height: 100dvh;
 	}
 	h1,
 	h2,
 	h3 {
-		@apply font-display;
-		font-optical-sizing: auto;
+		letter-spacing: -0.02em;
+		line-height: 1.1;
 	}
 	:focus-visible {
-		@apply outline-2 outline-offset-2 outline-sage;
+		@apply outline-4 outline-offset-4 outline-accent;
 	}
 }
 
 @utility panel {
-	@apply rounded-3xl border border-edge bg-surface shadow-[0_1px_0_var(--edge),0_8px_24px_-16px_rgb(0_0_0/0.25)];
+	@apply border-3 border-edge bg-surface;
 }
 
 @utility btn {
-	@apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 font-bold transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
+	@apply inline-flex min-h-11 items-center justify-center gap-2 px-5 py-2.5 font-bold disabled:cursor-not-allowed disabled:opacity-50;
+	transition: scale 0.35s var(--ease-spring);
+
+	@media (prefers-reduced-motion: no-preference) {
+		&:active:not(:disabled) {
+			scale: 0.95;
+		}
+	}
 }
 
 @utility btn-primary {
-	@apply btn bg-sage text-surface hover:brightness-110;
+	@apply btn bg-ink text-paper;
 }
 
 @utility btn-quiet {
-	@apply btn border border-edge bg-surface text-ink hover:border-sage;
+	@apply btn border-3 border-ink bg-surface text-ink;
 }
 
 @utility btn-ghost {
@@ -90,6 +108,123 @@
 
 @utility eyebrow {
 	@apply text-xs font-bold uppercase tracking-[0.16em] text-muted;
+}
+
+@layer components {
+	/*
+ * The scattered notes to pick from. Sizes and breakpoints follow the size of the text, so bigger
+ * text gets fewer notes to a row. lib/useNoteCount.ts uses the same breakpoints.
+ */
+	.notes {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+		/* Room for tilted corners, and for a note swinging in, without widening the page. */
+		overflow-x: clip;
+		margin-inline: -1rem;
+		padding: 0.75rem 1.5rem 1rem;
+
+		> li {
+			display: flex;
+			inline-size: 80%;
+			max-inline-size: 22rem;
+		}
+		> li:nth-child(even) {
+			align-self: flex-end;
+		}
+
+		@media (width >= 56.25em) {
+			flex-flow: row wrap;
+			justify-content: center;
+			gap: 1.875rem 1.75rem;
+			padding-block: 1.75rem 1rem;
+
+			> li {
+				inline-size: 19.5rem;
+			}
+			> li:nth-child(even) {
+				align-self: auto;
+				position: relative;
+				inset-block-start: -0.875rem;
+			}
+		}
+	}
+
+	.note {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		justify-content: space-between;
+		gap: 0.75rem;
+		min-inline-size: 0;
+		min-block-size: clamp(5.75rem, 19dvh, 10.75rem);
+		padding: 1rem 1.25rem;
+		border: 3px solid transparent;
+		text-align: start;
+		cursor: pointer;
+		rotate: var(--tilt);
+		box-shadow: 0 10px 20px rgb(0 0 0 / 0.2);
+
+		@media (width >= 56.25em) {
+			min-block-size: 11.5rem;
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			transition:
+				scale 0.3s var(--ease-spring),
+				box-shadow 0.2s;
+
+			&:active {
+				scale: 0.97;
+			}
+			@media (hover: hover) {
+				&:hover {
+					scale: 1.03;
+					box-shadow: 0 18px 30px rgb(0 0 0 / 0.27);
+				}
+			}
+		}
+	}
+
+	.note-title {
+		display: -webkit-box;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		font-size: clamp(1.5rem, 1rem + 2.6vw, 2.125rem);
+		font-weight: 800;
+		letter-spacing: -0.025em;
+		line-height: 1.12;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 4;
+
+		&.note-title-long {
+			font-size: 1.375rem;
+		}
+	}
+
+	/* Dealt in, then one note gives a single nudge. Nothing here runs with reduced motion on. */
+	@media (prefers-reduced-motion: no-preference) {
+		.notes-arriving > li {
+			animation: note-deal 0.75s var(--ease-spring) calc(var(--place) * 95ms) backwards;
+		}
+		.notes-arriving .note-nudging {
+			animation: note-nudge 0.7s 1.9s ease-in-out;
+		}
+	}
+}
+
+@keyframes note-deal {
+	from {
+		transform: translateY(110vh) rotate(24deg);
+	}
+}
+
+@keyframes note-nudge {
+	30% {
+		transform: translateX(-12px) rotate(-1.5deg);
+	}
+	60% {
+		transform: translateX(5px);
+	}
 }
 
 /*
@@ -104,12 +239,14 @@ header:has(> nav) {
 	> nav {
 		flex-wrap: wrap;
 	}
+	@container (width < 20rem) {
+		> nav > a {
+			padding-inline: 0.5rem;
+		}
+	}
 	@container (width < 18rem) {
 		> nav {
 			margin-inline: -0.5rem;
-		}
-		> nav > a {
-			padding-inline: 0.5rem;
 		}
 	}
 }

@@ -5,6 +5,9 @@ import { listGoals } from '@/core/journal'
 import { MAX_TEXT } from '@/core/limits'
 import type { EditPatch, Goal, NudgeState } from '@/core/types'
 
+/** Links to this go straight to the full list. */
+export const FULL_LIST_ID = 'everything'
+
 interface Props {
 	state: NudgeState
 	now: Date
@@ -27,8 +30,8 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 	)
 
 	return (
-		<section aria-labelledby="everything" className="panel p-5">
-			<h2 id="everything" className="text-xl font-bold">
+		<section aria-labelledby={FULL_LIST_ID} className="panel p-5">
+			<h2 id={FULL_LIST_ID} tabIndex={-1} className="scroll-mt-4 text-xl font-bold">
 				Everything ({open.length})
 			</h2>
 			<p className="mt-2 text-sm text-muted">
@@ -39,7 +42,7 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 					<li key={goal.id}>
 						{row(goal)}
 						{children(goal.id).length > 0 && (
-							<ul className="mt-2 ml-5 space-y-2 border-l-2 border-edge pl-4">
+							<ul className="mt-2 ml-1 space-y-2 border-l-2 border-edge pl-1 sm:ml-5 sm:pl-4">
 								{children(goal.id).map((step) => (
 									<li key={step.id}>{row(step)}</li>
 								))}
@@ -80,11 +83,11 @@ function Row({
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
+				<div className="min-w-0 wrap-break-word">
 					{canEdit ? (
 						<button
 							type="button"
-							className="text-left font-bold underline-offset-4 hover:underline"
+							className="max-w-full text-left font-bold underline-offset-4 hover:underline"
 							aria-expanded={editing}
 							onClick={() => setEditing((e) => !e)}
 						>
@@ -95,7 +98,7 @@ function Row({
 					)}
 					{status && <p className="text-sm text-muted">{status}</p>}
 				</div>
-				<div className="flex gap-1">
+				<div className="flex flex-wrap gap-1">
 					{goal.status === 'ready' && (
 						<button type="button" className="btn-ghost text-sm" onClick={() => onPick(goal.id)}>
 							Do this
@@ -258,7 +261,7 @@ function EditGoal({
 				/>,
 			)}
 			{problem && (
-				<p role="alert" className="text-sm text-apricot sm:col-span-2">
+				<p role="alert" className="text-sm font-bold text-ink sm:col-span-2">
 					{problem}
 				</p>
 			)}

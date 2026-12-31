@@ -17,18 +17,11 @@ test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
 	const suggestions = page.getByRole('list', { name: 'Suggestions' })
 	await expect(suggestions.getByRole('listitem').first()).toBeVisible()
 	const first = suggestions.getByRole('listitem').first()
-	for (const detail of [
-		/Fails .* if not done/,
-		/^(A lot|A little|Part of something bigger)$/,
-		/waiting on this/,
-		/^\d+ min$/,
-		/^Why:/,
-	]) {
-		await expect(first.getByText(detail)).toBeVisible()
-	}
-	// The full list is open below the cards, with no extra tap.
+	// Each note has its minutes and one short reason.
+	await expect(first.getByText(/^\d+ minutes?\. .+\.$/)).toBeVisible()
+	// The full list is open below the notes.
 	await expect(page.getByRole('heading', { name: /^Everything \(3\)$/ })).toBeVisible()
-	await suggestions.getByRole('button', { name: 'Do this one' }).first().click()
+	await suggestions.getByRole('button').first().click()
 
 	const agreed = page.getByTestId('agreed')
 	await expect(agreed).toBeVisible()
@@ -197,7 +190,7 @@ test('only opening the pages keeps nothing on the server', async ({ page }) => {
 
 test('a miss is shown plainly as feedback and leads to a fresh try', async ({ page }) => {
 	await dump(page, 'text Jo today')
-	await page.getByRole('button', { name: 'Do this one' }).click()
+	await page.getByRole('button', { name: /^Start: Text Jo/ }).click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
 
 	const feedback = page.getByTestId('feedback')
@@ -245,7 +238,7 @@ test('another device can be linked with a code', async ({ page, browser }) => {
 
 test('delete everything starts afresh', async ({ page }) => {
 	await dump(page, 'post the letter today')
-	await expect(page.getByRole('button', { name: 'Do this one' })).toBeVisible()
+	await expect(page.getByRole('button', { name: /^Start: Post the letter/ })).toBeVisible()
 	await page.goto('/progress')
 	await page.getByRole('button', { name: 'Delete everything' }).click()
 	await page.getByRole('button', { name: 'Yes, delete it all' }).click()

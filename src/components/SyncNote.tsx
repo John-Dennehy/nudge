@@ -10,7 +10,12 @@ const TEXT: Record<SyncStatus, string> = {
 
 export function SyncNote({ status }: { status: SyncStatus }) {
 	return (
-		<p role="status" aria-live="polite" className="text-right text-sm text-muted">
+		<p
+			role="status"
+			aria-live="polite"
+			data-wide
+			className="-mt-2 mb-2 text-right text-sm text-muted"
+		>
 			{TEXT[status]}
 		</p>
 	)

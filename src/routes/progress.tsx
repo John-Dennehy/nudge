@@ -35,7 +35,7 @@ function ProgressPage() {
 	const lines = progressLines(progress.allTime)
 
 	return (
-		<div className="@container space-y-10 pt-4">
+		<div className="@container mx-auto max-w-3xl space-y-10 pt-4">
 			<section className="space-y-3">
 				<h1 className="text-4xl font-bold @max-[8.5rem]:-ml-2">Progress</h1>
 				<p className="text-lg text-muted">
@@ -44,7 +44,10 @@ function ProgressPage() {
 				<ul className="grid gap-3 sm:grid-cols-2">
 					{(lines.length ? lines : ['Nothing yet. It all starts with one brain dump.']).map(
 						(line) => (
-							<li key={line} className="rounded-3xl bg-plum-soft p-5 text-lg font-bold">
+							<li
+								key={line}
+								className="rounded-3xl bg-yellow text-near-black p-5 text-lg font-bold"
+							>
 								{line}
 							</li>
 						),
@@ -111,7 +114,7 @@ function ProgressPage() {
 								className="flex flex-wrap justify-between gap-2 rounded-2xl bg-surface px-4 py-3"
 							>
 								<span className="font-bold">{goal.title}</span>
-								<span className={goal.status === 'succeeded' ? 'text-sage' : 'text-apricot'}>
+								<span className={goal.status === 'succeeded' ? 'text-accent' : 'text-ink'}>
 									{goal.status === 'succeeded'
 										? 'Done'
 										: goal.cause === 'never-started'
@@ -241,7 +244,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					</button>
 				)}
 				{failed === 'code' && (
-					<p role="alert" className="text-sm text-apricot">
+					<p role="alert" className="text-sm font-bold text-ink">
 						{FAILED}
 					</p>
 				)}
@@ -267,7 +270,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 							setMessage(null)
 						}}
 						placeholder="maple-otter-42"
-						className="min-h-11 flex-1 rounded-full border border-edge bg-paper px-4"
+						className="min-h-11 flex-1 border-2 border-edge bg-paper px-4"
 						autoComplete="off"
 					/>
 					<button type="submit" className="btn-quiet" disabled={entered.trim().length < 3}>
@@ -275,7 +278,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					</button>
 				</div>
 				{message && (
-					<p role="alert" className="text-sm text-apricot">
+					<p role="alert" className="text-sm font-bold text-ink">
 						{message}
 					</p>
 				)}
@@ -287,7 +290,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 				<button type="button" className="btn-quiet" aria-disabled={copying} onClick={download}>
 					{copying ? 'Getting everything…' : 'Download everything'}
 				</button>
-				<p role="status" className="text-sm text-apricot">
+				<p role="status" className="text-sm text-ink">
 					{copyNote}
 				</p>
 			</div>
@@ -299,7 +302,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 						<p>This can’t be undone. All goals, reflections and progress will go.</p>
 						<button
 							type="button"
-							className="btn bg-apricot text-surface"
+							className="btn bg-ink text-paper"
 							onClick={() => press('delete', remove)}
 						>
 							Yes, delete it all
@@ -321,7 +324,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					</button>
 				)}
 				{failed === 'delete' && (
-					<p role="alert" className="text-sm text-apricot">
+					<p role="alert" className="text-sm font-bold text-ink">
 						{FAILED}
 					</p>
 				)}

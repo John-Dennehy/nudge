@@ -17,12 +17,12 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 	return (
 		<section
 			aria-labelledby="now"
-			className="panel space-y-5 border-sage p-6 sm:p-8"
+			className="panel space-y-5 border-accent p-6 sm:p-8"
 			data-testid="agreed"
 		>
 			<div>
-				<p className="eyebrow text-sage">Doing now</p>
-				<h2 id="now" className="mt-2 text-3xl font-bold">
+				<p className="eyebrow text-accent">Doing now</p>
+				<h2 id="now" className="mt-2 text-3xl font-bold wrap-anywhere">
 					{goal.title}
 				</h2>
 				{parent && <p className="mt-1 text-muted">A step towards “{parent.title}”</p>}

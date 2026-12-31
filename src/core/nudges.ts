@@ -6,8 +6,8 @@ import type { Goal, NudgeState } from './types'
 /**
  * Focus Cards (ADR 9): a few goals to choose from, never a ranked backlog. They run from a tiny
  * quick win to the frog (the important thing most likely being avoided), with steps in between.
- * Anything urgent or important is always there, even if that makes five. Every card says why
- * it's there, in plain words.
+ * Anything urgent or important takes the places in between first. Every card says why it's there,
+ * in a few kind words.
  */
 
 export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
@@ -21,9 +21,10 @@ export interface Nudge {
 
 const DAY = 24 * 60 * 60 * 1000
 
-/** Three cards normally; anything urgent or important can push it up to five. */
-const USUAL = 3
+/** As many as a wide screen has room for. */
 const MOST = 5
+/** A bigger goal with a longer name than this would make the reason too long to take in. */
+const SHORT_TITLE = 40
 
 /** Due within this long counts as close to failing. */
 const URGENT_WITHIN = DAY
@@ -63,29 +64,37 @@ function avoidance(goal: Goal, now: Date): number {
 	)
 }
 
+/** One short, kind line. It never orders, nags or guilts. */
 function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonContext): string {
-	const due = goal.smart.dueAt ? describeDue(goal.smart.dueAt, ctx.now) : null
+	const size = minutes(goal)
+	const due =
+		isUrgent(goal, ctx.now) && goal.smart.dueAt ? describeDue(goal.smart.dueAt, ctx.now) : null
 	switch (kind) {
 		case 'quick':
-			return ctx.startingIsHard
-				? 'Starting is the hard part, so start tiny.'
-				: 'Something tiny to get things moving.'
+			if (due) return size <= 5 ? `A tiny one, due ${due}.` : `Due ${due}.`
+			if (ctx.startingIsHard) return 'Any start is a good start.'
+			if (size <= 5) return 'A tiny one to get going.'
+			return size <= 15 ? 'A little one to get going.' : 'Any start is a good start.'
 		case 'step': {
 			const parent = goal.parentId ? state.goals[goal.parentId] : undefined
-			return parent
-				? `A step towards “${parent.title}”.`
-				: 'A middle-sized step for when you’re ready.'
+			if (parent) {
+				return parent.title.length <= SHORT_TITLE
+					? `A step towards “${parent.title}”.`
+					: 'A step towards something bigger.'
+			}
+			if (size <= 5) return 'Over before you know it.'
+			return size <= 15 ? 'Not too big, not too small.' : 'For when you’ve a bit more in you.'
 		}
 		case 'urgent':
-			return `Due ${due ?? 'soon'}, so it’s close to failing.`
+			return `Due ${due ?? 'soon'}.`
 		case 'important':
-			return goal.retryOf
-				? 'A second go at something that didn’t happen. You know more about it now.'
-				: `Put back ${goal.timesPutBack} times, so it still matters.`
+			return goal.retryOf ? 'A second go. You know more now.' : 'You’ve come back to this one.'
 		case 'frog':
-			return goal.timesPutBack > 0 || goal.retryOf
-				? 'The one most likely being put off. Doing it first lightens everything else.'
-				: 'The biggest thing here. Doing it first lightens everything else.'
+			if (due) return `Due ${due}. It’ll feel good after.`
+			if (goal.retryOf) return 'A second go. You know more now.'
+			return goal.timesPutBack > 0
+				? 'You’ve come back to this one.'
+				: 'This one will feel good after.'
 	}
 }
 
@@ -94,15 +103,34 @@ interface ReasonContext {
 	startingIsHard: boolean
 }
 
-/** Why a card is there when it's both its own kind and urgent or important. */
-function withExtra(reason: string, goal: Goal, now: Date): string {
-	if (isUrgent(goal, now) && goal.smart.dueAt)
-		return `${reason} Due ${describeDue(goal.smart.dueAt, now)}.`
-	return reason
+interface Hand {
+	/** How many there's room for. */
+	count?: number
+	/** Goals already turned down with "Not these". */
+	passedOver?: readonly string[]
 }
 
-export function curateNudges(state: NudgeState, calibration: Calibration, now: Date): Nudge[] {
-	const ready = listGoals(state, (g) => g.status === 'ready')
+/** The goals turned down so far. Once they all have been, they start coming round again. */
+export function passOver(
+	passedOver: readonly string[],
+	turnedDown: readonly string[],
+	ready: readonly string[],
+): string[] {
+	const allSeen = ready.every((id) => passedOver.includes(id))
+	return [...(allSeen ? [] : passedOver), ...turnedDown]
+}
+
+export const readyGoals = (state: NudgeState) => listGoals(state, (g) => g.status === 'ready')
+
+export function curateNudges(
+	state: NudgeState,
+	calibration: Calibration,
+	now: Date,
+	{ count = MOST, passedOver = [] }: Hand = {},
+): Nudge[] {
+	const all = readyGoals(state)
+	const notSeen = all.filter((g) => !passedOver.includes(g.id))
+	const ready = notSeen.length ? notSeen : all
 	if (!ready.length) return []
 
 	const ctx: ReasonContext = {
@@ -120,21 +148,21 @@ export function curateNudges(state: NudgeState, calibration: Calibration, now: D
 	const frog = rest().sort((a, b) => avoidance(b, now) - avoidance(a, now))[0]
 	if (frog) picked.set(frog.id, 'frog')
 
-	// Anything urgent or important is always shown, the most pressing first, up to five cards.
+	// Then anything urgent or important, the most pressing first.
 	const pressing = rest()
 		.filter((g) => isUrgent(g, now) || isImportant(g))
 		.sort((a, b) => dueIn(a, now) - dueIn(b, now))
 	for (const g of pressing) {
-		if (picked.size >= MOST) break
+		if (picked.size >= count) break
 		picked.set(g.id, isUrgent(g, now) ? 'urgent' : 'important')
 	}
 
-	// Steps in between, to make at least three: steps of bigger goals first, then the smallest.
+	// Steps in between, to fill the places left: steps of bigger goals first, then the smallest.
 	const between = rest().sort(
 		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutes(a) - minutes(b),
 	)
 	for (const g of between) {
-		if (picked.size >= USUAL) break
+		if (picked.size >= count) break
 		picked.set(g.id, 'step')
 	}
 
@@ -144,12 +172,11 @@ export function curateNudges(state: NudgeState, calibration: Calibration, now: D
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
 		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutes(a.goal) - minutes(b.goal))
 		.map(({ goal, kind }) => {
-			const base = reasonFor(kind, goal, state, ctx)
 			return {
 				goalId: goal.id,
 				kind,
 				label: LABELS[kind],
-				reason: kind === 'quick' || kind === 'frog' ? withExtra(base, goal, now) : base,
+				reason: reasonFor(kind, goal, state, ctx),
 			}
 		})
 }

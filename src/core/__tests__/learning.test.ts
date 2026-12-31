@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { CARD_QUESTIONS } from '../cards'
-import { cardDetails, curateNudges } from '../nudges'
+import { cardDetails, curateNudges, passOver, readyGoals } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
 import { quietProgress } from '../progress'
 import { allTemplateText } from '../templates'
@@ -117,7 +117,7 @@ describe('focus cards', () => {
 		const shown = new Set(picked.map((n) => n.goalId))
 		expect(urgent.filter((g) => !shown.has(g.id))).toEqual([])
 		expect(picked.at(-1)?.kind).toBe('frog')
-		expect(picked.some((n) => n.kind === 'urgent' && /close to failing/.test(n.reason))).toBe(true)
+		expect(picked.some((n) => n.kind === 'urgent' && /^Due today\.$/.test(n.reason))).toBe(true)
 	})
 
 	it('keeps a second try on the cards because it still matters', () => {
@@ -135,6 +135,44 @@ describe('focus cards', () => {
 		const shown = cards(s).map((n) => n.goalId)
 		expect(shown).toContain(desk.id)
 		expect(shown).toContain(report.id)
+	})
+
+	it.each([2, 3, 5])('fills a screen with room for %i, from the quick win to the frog', (count) => {
+		const s = readyList()
+		s.dump('post the parcel\nwater the plants\nring the dentist')
+		const picked = curateNudges(s.state(), calibrate(s.state()), NOW, { count })
+		expect(picked).toHaveLength(count)
+		expect(picked[0]?.kind).toBe('quick')
+		expect(picked.at(-1)?.kind).toBe('frog')
+	})
+
+	it('deals different ones until they run out, then brings them round again', () => {
+		const s = readyList()
+		s.dump('post the parcel\nwater the plants\nring the dentist')
+		const ready = readyGoals(s.state()).map((g) => g.id)
+		let passedOver: string[] = []
+		const deal = () => {
+			const ids = curateNudges(s.state(), calibrate(s.state()), NOW, { count: 3, passedOver }).map(
+				(n) => n.goalId,
+			)
+			passedOver = passOver(passedOver, ids, ready)
+			return ids
+		}
+		const firstRound = Array.from({ length: Math.ceil(ready.length / 3) }, deal)
+		expect(firstRound.flat().sort()).toEqual([...ready].sort())
+		expect(deal()).toEqual(firstRound[0])
+		expect(deal()).toEqual(firstRound[1])
+	})
+
+	it('gives short reasons, even for a step of a goal with a very long name', () => {
+		const s = session()
+		s.dump(
+			`sort out the ${'very '.repeat(12)}untidy garage\ntext Jo today\nring the bank\npost the parcel`,
+		)
+		for (const n of cards(s)) {
+			expect(n.reason.length).toBeLessThanOrEqual(65)
+			expect(isPlainEnglish(n.reason)).toBe(true)
+		}
 	})
 
 	it('shows the one thing there is when there is only one', () => {
