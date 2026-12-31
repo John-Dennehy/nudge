@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import appCss from '../styles.css?url'
+import lettering from '../assets/bricolage-grotesque-english.woff2?url'
+import '../styles.css'
 
 const description = 'Dump what is on your mind, and Nudge turns it into small, doable next steps.'
 
@@ -17,13 +18,15 @@ export const Route = createRootRoute({
 		],
 		links: [
 			{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
-			{ rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-			{ rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
 			{
-				rel: 'stylesheet',
-				href: 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap',
+				rel: 'preload',
+				href: lettering,
+				as: 'font',
+				type: 'font/woff2',
+				crossOrigin: 'anonymous',
+				// The words show first in the matched fallback, so the app itself can come before this.
+				fetchPriority: 'low',
 			},
-			{ rel: 'stylesheet', href: appCss },
 		],
 	}),
 	component: RootLayout,
@@ -68,7 +71,8 @@ function RootLayout() {
 					</Link>
 				</nav>
 			</header>
-			<main id="main" className="flex-1 pb-16">
+			{/* A screen high from the start, so the footer doesn't jump when the list opens. */}
+			<main id="main" className="min-h-dvh flex-1 pb-16">
 				<Outlet />
 			</main>
 			<footer className="py-6 text-center text-sm text-muted">

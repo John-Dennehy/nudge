@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { AgreedTask } from '@/components/AgreedTask'
 import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
@@ -9,6 +10,7 @@ import { NothingToPick } from '@/components/organisms/NothingToPick'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
 import { SyncNote } from '@/components/SyncNote'
+import type { Command } from '@/core/decide'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
 import { untangleDump } from '@/lib/untangleDump'
@@ -18,7 +20,13 @@ import { useNotesToPick } from '@/lib/useNotesToPick'
 export const Route = createFileRoute('/')({
 	ssr: false,
 	component: Goals,
+	pendingComponent: Opening,
+	pendingMinMs: 0,
 })
+
+function Opening() {
+	return <p className="py-24 text-center text-muted">Opening your list…</p>
+}
 
 function useNow(everyMs = 60_000) {
 	const [now, setNow] = useState(() => new Date())
@@ -35,6 +43,7 @@ function Goals() {
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
 	const [hasNudged, setHasNudged] = useState(false)
+	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
 	const { notes, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
 
@@ -68,24 +77,27 @@ function Goals() {
 		}
 	}
 
-	/** What's being done shows at the top, so go there: the notes and the list are further down. */
-	const start = (goalId: string) => {
-		const result = dispatch({ type: 'agree', goalId })
-		if (!result.ok) return
-		setAnnouncement(`Doing now: ${state.goals[goalId]?.title}`)
+	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
+	const changeScreen = (command: Command) => {
+		const result = flushSync(() => dispatch(command))
+		const heading = page.current?.querySelector<HTMLElement>('h1, h2')
+		if (!result.ok || !heading) return
 		window.scrollTo(0, 0)
+		heading.tabIndex = -1
+		heading.focus({ preventScroll: true })
 	}
+	const start = (goalId: string) => changeScreen({ type: 'agree', goalId })
 
 	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
 	// here has to stay.
 	const opening = status === 'loading' && isEmpty
 	if (!opening && !opened) setOpened(true)
 	if (opening && !opened) {
-		return <p className="py-24 text-center text-muted">Opening your list…</p>
+		return <Opening />
 	}
 
 	return (
-		<div className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
+		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
 			<SyncNote status={status} />
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
@@ -97,7 +109,7 @@ function Goals() {
 					goal={unreflected[0]}
 					waiting={unreflected.length - 1}
 					onSave={(reflection, retry) =>
-						dispatch({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
+						changeScreen({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
 					}
 				/>
 			)}
@@ -107,9 +119,9 @@ function Goals() {
 					goal={agreed}
 					state={state}
 					now={now}
-					onDone={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
-					onFailed={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
-					onPutBack={() => dispatch({ type: 'putBack', goalId: agreed.id })}
+					onDone={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
+					onFailed={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
+					onPutBack={() => changeScreen({ type: 'putBack', goalId: agreed.id })}
 				/>
 			)}
 

@@ -6,5 +6,13 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
-	plugins: [nitro(), tailwindcss(), tanstackStart(), viteReact()],
+	plugins: [
+		nitro(),
+		tailwindcss(),
+		tanstackStart({
+			// Saves a slow phone a whole trip to the server before anything shows.
+			server: { build: { inlineCss: true } },
+		}),
+		viteReact(),
+	],
 })

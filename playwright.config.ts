@@ -18,6 +18,10 @@ export default defineConfig({
 	projects: [
 		{ name: 'desktop', use: { ...devices['Desktop Chrome'] } },
 		{ name: 'mobile', use: { ...devices['Pixel 7'] } },
+		// WebKit can't run on every computer, so it's asked for: `WEBKIT=1 pnpm test:e2e`.
+		...(process.env.CI || process.env.WEBKIT
+			? [{ name: 'webkit', use: { ...devices['iPhone 14'] }, testMatch: 'pickANote.spec.ts' }]
+			: []),
 	],
 	webServer: {
 		// No DATABASE_URL or GEMINI_API_KEY here: memory storage and the built-in rules

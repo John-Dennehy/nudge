@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
 /** The screen for picking what to do: a few scattered notes, in the look from docs/design. */
@@ -124,7 +125,9 @@ for (const { name, width, height, notes: howMany } of SCREENS) {
 		for (const bigText of [false, true]) {
 			test(`long names stay on their notes${bigText ? ' with text at 200%' : ''}`, async ({
 				page,
+				browserName,
 			}) => {
+				test.skip(bigText && browserName !== 'chromium', 'Only Chromium can set the text size')
 				if (bigText) await doubleText(page)
 				await openWith(page, LONG_NAMES)
 				await expectTidy(page, width)
@@ -146,7 +149,9 @@ test('tapping a note starts it straight away, and shows it', async ({ page }) =>
 	const [title = ''] = await names(page)
 	await notes(page).first().click()
 	const doing = page.getByTestId('agreed')
-	await expect(doing.getByRole('heading', { name: title })).toBeInViewport()
+	const heading = doing.getByRole('heading', { name: title })
+	await expect(heading).toBeInViewport()
+	await expect(heading).toBeFocused()
 	await expect(notes(page)).toHaveCount(0)
 })
 
@@ -247,3 +252,20 @@ test('pressing shows, even with reduced motion, and everything is big enough to 
 		expect(box?.width).toBeGreaterThanOrEqual(48)
 	}
 })
+
+test('putting a goal back carries on from the notes', async ({ page }) => {
+	await openWith(page, SEVEN_GOALS)
+	await notes(page).first().click()
+	await page.getByRole('button', { name: 'Put it back for now' }).click()
+	await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeFocused()
+	await expect(notes(page).first()).toBeVisible()
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+	test(`the notes pass an accessibility check in ${colorScheme}`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+		await openWith(page, SEVEN_GOALS)
+		const { violations } = await new AxeBuilder({ page }).analyze()
+		expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([])
+	})
+}
