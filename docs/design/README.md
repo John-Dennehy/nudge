@@ -10,7 +10,6 @@
 ## Components
 
 Screens are built from small shared parts, so the same thing looks and behaves the same everywhere.
-
 - **Foundation:** the shadcn/ui approach on Radix primitives. The component code lives in this repo; Radix supplies keyboard, focus and screen reader behaviour. Use native HTML where it already does the job. Material Design 3 is a reference for interaction states and 48px touch targets, not a dependency.
 - **Layers in `src/components`:** `atoms/` (a button), `molecules/` (one task note), `organisms/` (the scattered board). Routes are the pages: they fetch data and put organisms together. Imports only go down a layer.
 - **Tokens:** colours, font, radius, spacing, shadow and motion are named once in `src/styles.css` and used by name. No raw colour values in components.
