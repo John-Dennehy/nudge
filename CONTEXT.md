@@ -19,7 +19,7 @@ A small goal (about 2 to 15 minutes) under a bigger goal. Nudge tracks the bigge
 _Avoid_: Subtask, child ticket
 
 **Clarification Card** (retired, ADR 9):
-Nudge used to ask one question per missing part. It now guesses every part and the user can tap to change one. Don't build new questions for the user to answer.
+Nudge used to ask one question per missing part. It now guesses every part and the user can tap to change one. Asking "is that right?" about a guess is fine; don't build blank questions for the user to answer.
 _Avoid_: Form wizard, setup questionnaire, planning modal, question cards
 
 **Ready**:
