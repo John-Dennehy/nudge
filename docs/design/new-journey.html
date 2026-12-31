@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>Nudge, click-through</title>
+<meta name="claude:search" content="A click-through version of Nudge, an app for people who have given up on to-do lists. Tip out what's in your head, check what it understood one thing at a time, pick a tilted note, do it, or fail and try another way. Bold yellow, blue and black notes on white. Made-up tasks.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap">
+<style>
+:root{color-scheme:light;--yellow:#ffd23f;--blue:#1f4fff;--ink:#161616;--spring:cubic-bezier(.34,1.56,.64,1)}
+@supports (animation-timing-function:linear(0,1)){:root{--spring:linear(0,.32 9%,.82 20%,1.07 31%,1.11 38%,1.05 50%,.99 62%,.985 70%,1)}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#fff;color:var(--ink);font:500 19px/1.35 'Bricolage Grotesque',system-ui,sans-serif;overflow-x:clip}
+h1{font-weight:800;font-size:clamp(34px,9vw,56px);line-height:1;letter-spacing:-.025em;margin:0;text-wrap:balance}
+h1:focus{outline:0}p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}
+:focus-visible{outline:4px solid var(--blue);outline-offset:4px}
+main{min-height:100dvh;display:flex;flex-direction:column;gap:22px;padding:30px 24px 20px;max-width:1180px;margin:auto}
+main.narrow{max-width:520px}
+.push{margin-top:auto}.stack{display:grid;gap:12px}
+.yellow{background:var(--yellow)}.blue{background:var(--blue);color:#fff}.black{background:var(--ink);color:#fff}.white{background:#fff;box-shadow:inset 0 0 0 3px var(--ink),0 10px 20px #0003!important}
+.blue :focus-visible,.black :focus-visible{outline-color:var(--yellow)}
+.main{background:var(--ink);color:#fff;font-weight:800;font-size:21px;text-align:center;padding:17px 20px;min-height:58px;transition:scale .35s var(--spring)}
+.line{box-shadow:inset 0 0 0 3px currentColor;font-weight:800;text-align:center;padding:14px 18px;min-height:52px;transition:scale .35s var(--spring)}
+.link{font-weight:800;text-decoration:underline;text-underline-offset:4px;text-align:center;padding:12px;min-height:48px}
+.main:active,.line:active{scale:.95}
+.note{display:flex;flex-direction:column;justify-content:space-between;gap:14px;padding:20px 22px;box-shadow:0 10px 20px #0003;rotate:var(--tilt);transition:scale .3s var(--spring),box-shadow .2s}
+.note b{font-weight:800;font-size:clamp(29px,8vw,39px);line-height:.98;letter-spacing:-.025em}
+@media (hover:hover){.note:is(button):hover{scale:1.03;box-shadow:0 18px 30px #0004}}
+.board{display:flex;flex-direction:column;gap:14px}
+.board .note{width:78%;min-height:clamp(118px,21dvh,172px);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;position:relative}
+.board .note:nth-child(even){align-self:flex-end}
+.board .drag{z-index:5;cursor:grabbing;scale:1.06!important;box-shadow:0 26px 40px #0005;transition:none}
+@media(min-width:900px){main{padding:48px 40px 26px}.board{flex-flow:row wrap;justify-content:center;gap:30px 28px;padding-block:12px}.board .note{width:310px;height:196px}.board .note:nth-child(even){align-self:auto;top:-14px}}
+.words{font-size:26px;line-height:1.4;min-height:6em}.words span{display:inline}
+.dot{width:46px;height:46px;border-radius:50%;background:var(--blue);margin:10px auto 26px}
+textarea,input{font:inherit;font-size:22px;width:100%;border:3px solid var(--ink);border-radius:0;padding:14px;background:#fff;color:var(--ink)}
+.card{padding:26px 24px;gap:18px}.card.unsure{background:#fff;color:var(--ink);box-shadow:none!important;border:4px dashed var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:10px}.chips button{padding:10px 16px;min-height:46px;box-shadow:inset 0 0 0 3px var(--ink);font-weight:800}.chips [aria-pressed=true]{background:var(--ink);color:#fff}
+.doing{position:fixed;inset:0;overflow:auto;view-transition-name:hero}.doing main{min-height:100%}
+.doing .main{background:#fff;color:var(--ink)}.doing.yellow .main,.doing.white .main{background:var(--ink);color:#fff}
+.doing .big{font-size:clamp(28px,8vw,40px);font-weight:800;line-height:1.1;letter-spacing:-.02em}
+.stamp{font-size:clamp(76px,24vw,150px);font-weight:800;line-height:.9;letter-spacing:-.04em;color:var(--blue);rotate:-6deg;padding:30px 0}
+.torn{position:relative;height:190px;margin:14px 6px}.torn .note{position:absolute;inset:0;rotate:0deg;box-shadow:none}
+.torn .l{clip-path:polygon(0 0,54% 0,46% 22%,55% 45%,45% 68%,52% 100%,0 100%);translate:-5px 4px;rotate:-5deg}
+.torn .r{clip-path:polygon(54% 0,100% 0,100% 100%,52% 100%,45% 68%,55% 45%,46% 22%);translate:7px 10px;rotate:6deg}
+#say{position:fixed;left:50%;bottom:26px;translate:-50% 0;background:var(--ink);color:#fff;padding:14px 20px;font-weight:800;width:max-content;max-width:90vw;z-index:20;box-shadow:0 0 0 3px #fff}#say:empty{display:none}
+.small{font-size:16px;text-align:center}
+@media (prefers-reduced-motion:no-preference){
+ .in{animation:rise .5s var(--spring) backwards;animation-delay:calc(var(--i,0)*70ms)}
+ .deal .note{animation:deal .75s var(--spring) backwards;animation-delay:calc(var(--i)*95ms)}
+ .deal.board .note:nth-child(2){animation:deal .75s var(--spring) calc(2*95ms) backwards,nudge .7s 1.9s ease-in-out}
+ .words span{animation:word .28s ease-out backwards}.dot{animation:breathe 2.6s ease-in-out infinite alternate}
+ .stamp{animation:slam .55s var(--spring) backwards}
+ .torn .l{animation:tearl .7s .25s var(--spring) backwards}.torn .r{animation:tearr .7s .25s var(--spring) backwards}
+ #say{animation:rise .4s var(--spring)}
+}
+@keyframes rise{from{opacity:0;transform:translateY(26px)}}
+@keyframes deal{from{transform:translateY(110vh) rotate(24deg)}}
+@keyframes nudge{30%{transform:translateX(-12px) rotate(-1.5deg)}60%{transform:translateX(5px)}}
+@keyframes word{from{opacity:0}}
+@keyframes breathe{from{transform:scale(.8)}to{transform:scale(1.2)}}
+@keyframes slam{from{opacity:0;transform:scale(2.6) rotate(14deg)}}
+@keyframes tearl{from{translate:0 0;rotate:0deg}}@keyframes tearr{from{translate:0 0;rotate:0deg}}
+::view-transition-group(hero){animation-duration:.5s;animation-timing-function:cubic-bezier(.2,.9,.2,1)}
+::view-transition-old(hero),::view-transition-new(hero){height:100%;width:100%;object-fit:cover;object-position:top left}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}.main,.line,.note{transition:none}}
+</style></head><body>
+<div id="app"></div><div id="say" role="status"></div>
+<script>{
+const app=document.getElementById('app'),say=document.getElementById('say');
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const wait=ms=>new Promise(r=>setTimeout(r,calm.matches?0:ms));
+const mins=n=>n+(n===1?' minute':' minutes');
+const tilts=[-3,2,-1.5,1.5,-2];
+// Made-up tasks. `after` is how many words must have been said before Nudge has heard it.
+const ramble="so the car needs its MOT by Friday, um… and I still haven't rung the dentist. Oh, and Sam texted, like, a week ago… and there's that tax letter I'm not opening";
+const heard=[
+ {id:'car',after:7,kind:'urgent',colour:'black',heard:"Book the car's MOT",t:'Ring the garage',m:3,by:'Friday',why:"MOT's up Friday.",goes:0,number:'01632 960 456',from:'From your emails. Open until 6.',line:'“Hi, can I book an MOT this week?”',hard:'Ringing is the hard bit.',alt:{t:'Book the MOT online',m:3,why:'No talking needed.',tip:'Their booking page is ready. Pick any day.',button:'Open the booking page'}},
+ {id:'dentist',after:14,kind:'frog',colour:'blue',heard:'Ring the dentist',t:'Ring the dentist',m:5,by:'Friday',why:'Two goes so far.',goes:2,number:'01632 960 123',from:'From your contacts. Open until 5:30.',line:"“Hi, I'd like to book a check-up.”",hard:'Ringing is the hard bit.',alt:{t:'Book the dentist online',m:3,why:'No talking needed.',tip:'Their form is ready. It wants your name and a day.',button:'Open the form'}},
+ {id:'sam',after:18,kind:'quick',colour:'white',heard:'Something for Sam. Text back?',unsure:true,t:'Text Sam back',m:1,by:'today',why:"A quick hello.",goes:0,tip:'“Sorry mate, lost track. You free this week?”',button:'Send that',hard:'You want to write it well.',alt:{t:'Send Sam a thumbs up',m:1,why:'Better than nothing.',tip:'👍',button:'Send it'}},
+ {id:'tax',after:26,kind:'dread',colour:'yellow',heard:'Open the tax letter',t:'Open the tax letter',m:2,by:'Sunday',why:'Opening it is enough.',goes:0,tip:"You don't have to sort it. Open it, read the top line, put it down.",hard:"It's the not knowing.",alt:{t:'Put the letter by the kettle',m:1,why:"You'll see it later.",tip:"That's all. Pick it up, walk to the kettle."}}];
+const starters=[['One mug in the sink','Still counts.','Just the one. Leave the rest.'],['Drink a glass of water','Good warm-up.','Tap, glass, done.'],['Open the curtains','Lets the day in.','One tug each side.'],['One sock in the wash','Yes, one.','Whichever is nearest.']]
+ .map(([t,why,tip],i)=>({id:'s'+i,kind:'tiny',colour:'yellow',t,why,tip,m:1,goes:0,hard:'Today is just heavy.',alt:null}));
+let S={screen:'home',queue:[],at:0,tasks:[],order:[],now:null,done:0,liked:{},starter:0,spoken:0},talk=0;
+const task=id=>[...S.tasks,...starters].find(x=>x.id===id);
+const room=()=>innerWidth>=900?5:(innerHeight<560||innerWidth<340)?2:3;
+const tell=t=>{say.textContent='';requestAnimationFrame(()=>say.textContent=t);clearTimeout(tell.t);tell.t=setTimeout(()=>say.textContent='',2600)};
+
+const screens={
+home:()=>`<main class="narrow"><h1 tabindex="-1" class="in">What's in<br>your head?</h1><div class="stack deal" style="gap:20px;margin-top:10px">
+ <button class="note blue" style="--tilt:-3deg;--i:1;width:86%;min-height:168px" data-go="listen"><b>Say it</b><span>I'll just listen.</span></button>
+ <button class="note yellow" style="--tilt:2deg;--i:2;width:86%;min-height:168px;justify-self:end" data-go="type"><b>Type it</b><span>As messy as you like.</span></button></div>
+ <button class="link push in" style="--i:5" data-do="just">Or give me a small idea</button>
+ <p class="small">Click-through version. Made-up tasks, and it isn't really listening: it acts out an example.</p></main>`,
+listen:()=>`<main class="narrow"><h1 tabindex="-1" class="in">I'm listening.</h1><p class="in" style="--i:1">Take your time.</p><p class="words" id="words" aria-live="off"></p>
+ <div class="push stack"><div class="dot" aria-hidden="true"></div><button class="main" data-do="heard">I'm done</button><button class="link" data-go="type">Type instead</button></div></main>`,
+type:()=>`<main class="narrow"><h1 tabindex="-1" class="in">Whenever you're ready.</h1><label class="in" for="dump" style="--i:1">One thing or twenty. A new line for each helps.</label><textarea id="dump" rows="7" class="in" style="--i:2"></textarea>
+ <div class="push stack"><button class="main" data-do="typed">I'm done</button><button class="link" data-go="home">Back</button></div></main>`,
+check:()=>{const x=S.queue[S.at];return `<main class="narrow"><p class="in">${S.at+1} of ${S.queue.length}</p><h1 tabindex="-1" class="in">${x.unsure?'Not sure about this one.':'Is that right?'}</h1>
+ <div class="deal"><div class="note card ${x.colour} ${x.unsure?'unsure':''}" style="--tilt:${tilts[S.at%5]}deg;--i:0"><b>${esc(x.heard)}</b><span>${x.t===x.heard?'':`Start: ${esc(x.t.replace(/^./,c=>c.toLowerCase()))}<br>`}Takes: ${mins(x.m)}<br>By: ${esc(x.by)}</span></div></div>
+ <div class="push stack"><button class="main" data-do="right">${x.unsure?"Yes, that's it":'Yes'}</button><button class="line" data-go="fix">Not quite</button><button class="link" data-do="later">Leave the rest for later</button></div></main>`},
+fix:()=>{const x=S.queue[S.at];return `<main class="narrow"><h1 tabindex="-1" class="in">What should it be?</h1><div class="stack in" style="--i:1"><label for="title">What is it?</label><input id="title" value="${esc(x.t)}" maxlength="60"></div>
+ <div class="stack in" style="--i:2"><p id="long">How long?</p><div class="chips" role="group" aria-labelledby="long">${[1,2,5,15,30].map(m=>`<button data-mins="${m}" aria-pressed="${m===x.m}">${m} min</button>`).join('')}</div></div>
+ <div class="push stack"><button class="main" data-do="fixed">That's better</button><button class="link" data-do="drop">Forget this one</button></div></main>`},
+pick:()=>`<main><h1 tabindex="-1" class="in">Fancy one of these?</h1><div class="board ${S.still?'':'deal'}">${S.order.map((id,i)=>{const x=task(id);return `<button class="note ${x.colour}" data-task="${id}" style="--tilt:${tilts[i%5]}deg;--i:${i}" aria-keyshortcuts="ArrowUp ArrowDown"><b>${esc(x.t)}</b><span>${mins(x.m)}. ${esc(x.why)}</span></button>`}).join('')}</div>
+ <p class="small">Tap to start. Drag to change the order.</p><button class="link push" data-do="none">${'Not these'}</button></main>`,
+doing:()=>{const x=task(S.now);return `<div class="doing ${x.colour}"><main class="narrow"><p>Doing now</p><h1 tabindex="-1">${esc(x.t)}</h1>
+ <div class="stack in" style="--i:4;margin-top:14px;gap:16px">${x.number?`<p>Got this ready for you:</p><p class="big">${x.number}</p><p>${x.from}</p><button class="main" data-pretend="It would ring them now.">Call now</button><p>You could say:<br>${x.line}</p>`:`<p class="big">${esc(x.tip)}</p>${x.button?`<button class="main" data-pretend="It would do that for you now.">${x.button}</button>`:''}`}</div>
+ <div class="push stack"><button class="line" data-do="done">Done</button><button class="link" data-do="missed">Not this time</button></div></main></div>`},
+done:()=>`<main class="narrow"><div class="stamp">Done.</div><h1 tabindex="-1" class="in" style="--i:4">${S.done===1?'And that counts.':S.done===2?"That's two. You're rolling.":S.done+' down. Lovely.'}</h1>
+ <div class="push stack in" style="--i:6"><button class="main" data-do="next">Another little one?</button><button class="link" data-go="end">That'll do for now</button></div></main>`,
+missed:()=>{const x=task(S.now),n=['','First','Second','Third','Fourth','Fifth'][x.goes]||x.goes+'th',half=c=>`<div class="note ${x.colour} ${c}" ${c==='r'?'aria-hidden="true"':''}><b>${esc(x.t)}</b></div>`;
+ return `<main class="narrow"><h1 tabindex="-1" class="in">That one failed.</h1><p class="in" style="--i:1">${n} go. ${x.goes>1?'You keep trying.':'Good. You tried.'}</p><div class="torn">${half('l')}${half('r')}</div>
+ <div class="in stack" style="--i:5"><p>My guess:</p><p style="font-weight:800;font-size:27px;line-height:1.1">${esc(x.hard)}</p><p>${x.alt?`Next time: ${esc(x.alt.t.replace(/^./,c=>c.toLowerCase()))}?`:'Next time: something else tiny?'}</p></div>
+ <div class="push stack"><button class="main" data-do="other">Try it that way</button><button class="line" data-go="why">It was something else</button><button class="link" data-do="letgo">Let it go</button></div></main>`},
+why:()=>`<main class="narrow"><h1 tabindex="-1" class="in">What got in the way?</h1><div class="stack">${[['Too big','It was too big. I\'ll shrink it.','small'],['Too tired','Fair. It\'ll wait.','wait'],['Got distracted','Happens. It\'ll keep.','wait'],["Don't want to",'That\'s allowed. It\'s gone.','go']].map(([t,r,k],i)=>`<button class="line in" style="--i:${i+1}" data-why="${k}" data-reply="${esc(r)}">${t}</button>`).join('')}</div></main>`,
+end:()=>`<main class="narrow"><h1 tabindex="-1" class="in">${S.done?`${S.done} done today.`:'No rush.'}</h1><p class="in" style="--i:1;font-size:24px">${S.done?"Nicely done.":"It'll all keep until you're ready."}</p><button class="main push in" style="--i:3" data-do="reset">Start again</button></main>`
+};
+
+function render(screen){S.screen=screen;app.innerHTML=screens[screen]();S.still=false;scrollTo(0,0);talk++;if(screen==='listen')speak(talk);window.claude?.hot?.snapshot?.(()=>S)}
+const focus=()=>app.querySelector(screen()==='type'?'#dump':'h1')?.focus({preventScroll:true});const screen=()=>S.screen;
+let busy=false;
+async function go(to){if(busy)return;busy=true;try{
+ if(!calm.matches){const kids=[...app.querySelectorAll('main > *')].slice(0,8);await Promise.all(kids.map((k,i)=>k.animate({opacity:0,transform:`translateY(-30px) rotate(${i%2?2:-2}deg)`},{duration:170,delay:i*18,easing:'ease-in',fill:'forwards'}).finished))}
+ render(to);focus()}finally{busy=false}}
+async function speak(run){const box=document.getElementById('words'),w=ramble.split(' ');S.spoken=0;await wait(900);
+ for(const word of w){if(run!==talk)return;const s=document.createElement('span');s.textContent=word+' ';box.append(s);S.spoken++;await wait(/…/.test(word)?1500:/[.,]/.test(word)?520:190)}}
+function deal(){const n=room(),score=x=>(S.liked[x.kind]||0);
+ const real=S.tasks.filter(x=>!x.gone&&!x.finished&&!x.skipped).sort((a,b)=>score(b)-score(a)).slice(0,n-1).map(x=>x.id);
+ const picks=[];while(picks.length+real.length<n&&picks.length<starters.length)picks.push(starters[S.starter++%starters.length].id);
+ S.order=[picks[0],...real,...picks.slice(1)]}
+const guess=(t,i)=>{const ring=/\b(ring|call|phone)\b/i.test(t),T=t.replace(/^\s*(i\s+)?(really\s+)?(need|have|want|got|ought)\s+to\s+/i,'').replace(/^./,c=>c.toUpperCase());return {id:'t'+i+'-'+Math.random().toString(36).slice(2,7),kind:ring?'frog':'mine',colour:['blue','black','white','yellow'][i%4],heard:T,t:T,m:ring?5:t.length>45?15:5,by:/today/i.test(t)?'today':/tomorrow/i.test(t)?'tomorrow':'Sunday',why:'Off your chest already.',goes:0,tip:'Just the first two minutes. Stop after that if you like.',hard:'It was too much in one go.',alt:{t:'Two minutes of: '+T.replace(/^./,c=>c.toLowerCase()),m:2,why:'Then stop.',tip:'Two minutes. Then you can walk away.'}}};
+const keep=()=>{const x=S.queue[S.at];S.tasks=S.tasks.filter(y=>y.id!==x.id).concat(x)};
+const onward=()=>{if(++S.at<S.queue.length)go('check');else{deal();go('pick')}};
+const again=()=>{deal();go('pick')};
+const act={
+ just(){S.tasks=structuredClone(heard);deal();go('pick')},
+ heard(){S.queue=structuredClone(heard.filter(x=>x.after<=S.spoken));S.at=0;if(!S.queue.length)return tell("Didn't catch anything yet. No rush.");go('check')},
+ typed(){const v=document.getElementById('dump').value.split(/\n|;|,|\.\s/).map(s=>s.trim()).filter(Boolean).slice(0,20);if(!v.length)return tell('Nothing there yet. No rush.');S.queue=v.map(guess);S.at=0;go('check')},
+ right(){keep();onward()},
+ later(){for(;S.at<S.queue.length;S.at++)keep();deal();go('pick')},
+ fixed(){const x=S.queue[S.at],t=document.getElementById('title').value.trim();if(t){if(t!==x.t){delete x.number;delete x.button;x.tip='Just the first two minutes. Stop after that if you like.';x.alt={t:'Two minutes of: '+t.replace(/^./,c=>c.toLowerCase()),m:2,why:'Then stop.',tip:'Two minutes. Then you can walk away.'};x.hard='It was too much in one go.';x.why='You said so.'}x.t=x.heard=t}x.m=+app.querySelector('[aria-pressed=true]').dataset.mins;x.unsure=false;keep();onward()},
+ drop(){tell('Gone.');onward()},
+ none(){const left=S.tasks.filter(x=>!x.gone&&!x.finished);S.order.forEach(id=>{const x=S.tasks.find(y=>y.id===id);if(x)x.skipped=true});if(left.every(x=>x.skipped))left.forEach(x=>x.skipped=false);tell('No problem. How about these?');again()},
+ done(){const x=S.tasks.find(y=>y.id===S.now);if(x)x.finished=true;S.done++;go('done')},
+ missed(){task(S.now).goes++;go('missed')},
+ other(){const x=S.tasks.find(y=>y.id===S.now);if(x&&x.alt){const {number,from,line,button,...rest}=x;Object.assign(x,{button:undefined,number:undefined},x.alt,{alt:null,goes:x.goes,hard:'Today just isn\'t the day for it.'});tell("Swapped. It's there if you fancy it.")}again()},
+ letgo(){const x=S.tasks.find(y=>y.id===S.now);if(x)x.gone=true;tell('Gone. No hard feelings.');again()},
+ next:again,
+ reset(){S={screen:'home',queue:[],at:0,tasks:[],order:[],now:null,done:0,liked:{},starter:0,spoken:0};go('home')}};
+
+async function start(el){if(busy)return;busy=true;try{const id=el.dataset.task,x=task(id);S.now=id;S.liked[x.kind]=(S.liked[x.kind]||0)+1;
+ if(!calm.matches)await Promise.all([...app.querySelectorAll('.board .note')].filter(n=>n!==el).map((n,i)=>n.animate({transform:`translate(${i%2?120:-120}vw,${i*40}px) rotate(${i%2?40:-40}deg)`},{duration:300,easing:'ease-in',fill:'forwards'}).finished));
+ el.style.viewTransitionName='hero';
+ if(document.startViewTransition&&!calm.matches){const v=document.startViewTransition(()=>render('doing'));await v.finished.catch(()=>{})}else render('doing');focus()}finally{busy=false}}
+
+function reorder(from,to,offset){const notes=[...app.querySelectorAll('.board .note')],was=new Map(notes.map(n=>[n.dataset.task,n.getBoundingClientRect()]));
+ const [id]=S.order.splice(from,1);S.order.splice(to,0,id);S.still=true;const y=scrollY;const shown=app.querySelector('.board');
+ S.order.forEach((k,i)=>{const n=notes.find(m=>m.dataset.task===k);n.style.setProperty('--tilt',tilts[i%5]+'deg');n.style.translate='';n.classList.remove('drag');shown.append(n)});shown.classList.remove('deal');scrollTo(0,y);
+ if(!calm.matches)notes.forEach(n=>{const a=was.get(n.dataset.task),b=n.getBoundingClientRect(),dx=a.x-b.x,dy=a.y-b.y;if(dx||dy)n.animate([{translate:`${dx}px ${dy}px`},{translate:'0px 0px'}],{duration:550,easing:getComputedStyle(document.documentElement).getPropertyValue('--spring')})});
+ if(from!==to){const x=task(id);S.liked[x.kind]=(S.liked[x.kind]||0)+(to<from?1:-1);tell(to<from?`Noted. More like “${x.t}”.`:`Noted. Less like “${x.t}”.`)}
+ return id}
+let d=null,skip=false;
+app.addEventListener('pointerdown',e=>{const n=e.target.closest('[data-task]');if(!n||e.button||d||busy)return;d={n,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};n.setPointerCapture(e.pointerId)});
+app.addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;const x=e.clientX-d.x,y=e.clientY-d.y;if(!d.moved&&Math.hypot(x,y)<9)return;if(!d.moved){d.moved=true;d.n.getAnimations().forEach(a=>a.finish());d.n.classList.add('drag')}d.n.style.translate=`${x}px ${y}px`});
+const drop=(e,cancel)=>{if(!d||e.pointerId!==d.id)return;const {n,moved}=d;d=null;if(!moved)return;skip=true;setTimeout(()=>skip=false,60);
+ const notes=[...app.querySelectorAll('.board .note')],from=notes.indexOf(n);let to=from;
+ if(!cancel){const mid=(m,ax)=>ax?m.offsetLeft+m.offsetWidth/2:m.offsetTop+m.offsetHeight/2,b=app.querySelector('.board').getBoundingClientRect(),o=n.offsetParent.getBoundingClientRect();
+  to=notes.map((m,i)=>[Math.hypot(e.clientX-o.x-mid(m,1),(e.clientY-o.y-mid(m,0))*1.4),i]).sort((p,q)=>p[0]-q[0])[0][1]}
+ reorder(from,to)};
+app.addEventListener('pointerup',e=>drop(e));app.addEventListener('pointercancel',e=>drop(e,true));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&d?.moved){const n=d.n;d=null;skip=true;setTimeout(()=>skip=false,300);const i=S.order.indexOf(n.dataset.task);reorder(i,i)}
+ const n=e.target.closest?.('[data-task]'),step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];if(n&&step&&!busy){e.preventDefault();const i=S.order.indexOf(n.dataset.task),to=i+step;if(to>=0&&to<S.order.length){reorder(i,to);n.focus()}}});
+app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||skip||busy)return;const s=b.dataset;
+ if(s.task)start(b);else if(s.go)go(s.go);else if(s.do)act[s.do]();else if(s.pretend)tell(s.pretend);
+ else if(s.mins)b.parentNode.querySelectorAll('button').forEach(k=>k.setAttribute('aria-pressed',k===b));
+ else if(s.why){const x=S.tasks.find(y=>y.id===S.now);if(x){if(s.why==='go')x.gone=true;if(s.why==='wait')x.skipped=true;if(s.why==='small'&&x.alt)Object.assign(x,{number:undefined,button:undefined},x.alt,{alt:null})}tell(s.reply);again()}});
+const boot=saved=>{if(saved?.screen&&screens[saved.screen])S=saved;render(S.screen)};
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+}</script></body></html>
