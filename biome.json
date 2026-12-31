@@ -6,7 +6,14 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!src/routeTree.gen.ts", "!drizzle", "!.cta.json", "!.zed"]
+		"includes": [
+			"**",
+			"!src/routeTree.gen.ts",
+			"!drizzle",
+			"!.cta.json",
+			"!.zed",
+			"!docs/design/new-journey.html"
+		]
 	},
 	"formatter": {
 		"indentStyle": "tab",
