@@ -113,7 +113,7 @@ function ProgressPage() {
 								key={goal.id}
 								className="flex flex-wrap justify-between gap-2 rounded-2xl bg-surface px-4 py-3"
 							>
-								<span className="font-bold">{goal.title}</span>
+								<span className="min-w-0 font-bold wrap-anywhere">{goal.title}</span>
 								<span className={goal.status === 'succeeded' ? 'text-accent' : 'text-ink'}>
 									{goal.status === 'succeeded'
 										? 'Done'

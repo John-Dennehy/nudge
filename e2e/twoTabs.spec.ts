@@ -417,8 +417,12 @@ test('a linking code asked for during the very first save is for the same list',
 	const sending = new Promise<void>((resolve) => {
 		sent = resolve
 	})
-	// The server has made the list, but this browser hasn't heard yet.
-	await first.route(SERVER_CALLS, async (route) => {
+	// The server has made the list, but this browser hasn't heard yet. Either tab may be the one to
+	// send it: Progress sends what other tabs are waiting to save, and sometimes gets there first.
+	let isFirstSave = true
+	await context.route(SERVER_CALLS, async (route) => {
+		if (route.request().method() !== 'POST' || !isFirstSave) return route.continue()
+		isFirstSave = false
 		const response = await route.fetch()
 		sent()
 		await new Promise((resolve) => setTimeout(resolve, 1500))

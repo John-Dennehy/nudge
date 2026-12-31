@@ -165,6 +165,8 @@ export function useJournal() {
 	const [cache, setCache] = useState<Copy>(emptyCopy)
 	const [status, setStatus] = useState<SyncStatus>('loading')
 	const [ai, setAi] = useState(false)
+	// What was still waiting when the server last refused something. It stays through another try.
+	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
@@ -200,6 +202,7 @@ export function useJournal() {
 			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
 			show({ ...emptyCopy(), pending: unsavedOn([], added) })
 			stale.current = null
+			setCouldNotSave([])
 			setStatus('loading')
 			setRound((n) => n + 1)
 			return null
@@ -354,9 +357,11 @@ export function useJournal() {
 				await oneTabAtATime(sendWhatFits)
 			}
 			if (ref.current.pending.length) {
+				setCouldNotSave(ref.current.pending)
 				setStatus('problem')
 				return
 			}
+			setCouldNotSave((before) => (before.length ? [] : before))
 			setStatus('saved')
 		} catch {
 			setStatus('offline')
@@ -367,6 +372,12 @@ export function useJournal() {
 			oneAtATime.current = false
 		}
 	}, [sendWhatFits])
+
+	/** Has another go at what the server refused. */
+	const tryAgain = useCallback(() => {
+		refused.current.clear()
+		void flush()
+	}, [flush])
 
 	const state = useMemo(() => safeReplay([...cache.confirmed, ...cache.pending]), [cache])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
@@ -465,13 +476,11 @@ export function useJournal() {
 	// Coming back to Nudge tries again what was refused: a change from a fast clock is fine by then.
 	useEffect(() => {
 		const onVisible = () => {
-			if (document.visibilityState !== 'visible' || !refused.current.size) return
-			refused.current.clear()
-			void flush()
+			if (document.visibilityState === 'visible' && refused.current.size) tryAgain()
 		}
 		document.addEventListener('visibilitychange', onVisible)
 		return () => document.removeEventListener('visibilitychange', onVisible)
-	}, [flush])
+	}, [tryAgain])
 
 	// Deadlines: goals fail by themselves once their date passes.
 	useEffect(() => {
@@ -487,5 +496,5 @@ export function useJournal() {
 		}
 	}, [status, dispatch])
 
-	return { state, events, calibration, dispatch, gatherAll, status, ai }
+	return { state, events, calibration, dispatch, gatherAll, status, couldNotSave, tryAgain, ai }
 }

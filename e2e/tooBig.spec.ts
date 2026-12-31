@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import AxeBuilder from '@axe-core/playwright'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 /**
@@ -22,6 +23,11 @@ async function add(page: Page, text: string) {
 	await box(page).fill(text)
 	await box(page).press('Control+Enter')
 	await expect(box(page)).toHaveValue('')
+}
+
+async function expectAccessible(page: Page) {
+	const { violations } = await new AxeBuilder({ page }).analyze()
+	expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([])
 }
 
 /** Every goal on the list, whole and in order. */
@@ -91,6 +97,17 @@ test('thoughts of any length stay one goal, and a link stays whole', async ({ pa
 	expect(await titles(page)).toEqual(typed.map((text) => text.replace('read', 'Read')))
 })
 
+test('a very long name is cut short on the list, and whole when tapped', async ({ page }) => {
+	await page.goto('/today')
+	await expect(saved(page)).toBeVisible()
+	const title = `Read ${link(3000)}`
+	await add(page, title)
+	const name = row(page, title).getByRole('button', { name: /^Read / })
+	await expect(name).toHaveText(new RegExp(`^${title.slice(0, 40).replace('?', '\\?')}\\S*… · `))
+	await name.click()
+	await expect(page.getByRole('textbox', { name: 'What it is' })).toHaveValue(title)
+})
+
 test.describe('a list that was stuck', () => {
 	test('a long thought that was removed stays removed', async ({ page, context }) => {
 		await page.goto('/today')
@@ -107,7 +124,6 @@ test.describe('a list that was stuck', () => {
 		await savesAsShown(page, ['Ring the bank'])
 	})
 
-	// By keyboard, as one long word makes a phone's page too wide to tap these.
 	test('a long link that was done stays done', async ({ page, context }) => {
 		await page.goto('/today')
 		await expect(saved(page)).toBeVisible()
@@ -276,6 +292,41 @@ test('the download has a goal the server refused, online or not', async ({ page,
 	expect(await downloaded()).toEqual(all)
 	await stopSaving(context)
 	expect(await downloaded()).toEqual(all)
+})
+
+test('a goal that could not be saved is named, once loudly, and can be put right', async ({
+	page,
+}) => {
+	await leaveWaiting(page, [
+		dumped('bad', [badGoal]),
+		dumped('after', [newGoal('milk', 'Buy milk')]),
+	])
+	const nothingLost = page.getByText(/still here on this device/)
+	await page.goto('/today')
+	await expect(leftOut(page)).toHaveText('“Paint the fence” couldn’t be saved.')
+	await expect(nothingLost).toBeVisible()
+	await expectAccessible(page)
+	await page.getByRole('button', { name: 'Try again' }).click()
+	await expect(page.getByText('Not this time, sorry.')).toBeVisible()
+	await page.getByRole('button', { name: 'OK, got it' }).click()
+	await expect(nothingLost).toHaveCount(0)
+
+	// The next visit doesn't raise it afresh, but doesn't hide it either.
+	await page.reload()
+	await expect(leftOut(page)).toHaveText(/^“Paint the fence” still couldn’t be saved\./)
+	await expect(nothingLost).toHaveCount(0)
+	await expectAccessible(page)
+
+	// As it suggests: add it again, then remove the one that won't go.
+	await add(page, 'paint the garden fence')
+	await row(page, 'Paint the fence')
+		.getByRole('button', { name: /^Remove/ })
+		.click()
+	await expect(leftOut(page)).toHaveCount(0)
+	await expect(saved(page)).toBeVisible()
+	await openFromServer(page)
+	expect(await titles(page)).toEqual(expect.arrayContaining(['Buy milk', 'Paint the garden fence']))
+	expect(await titles(page)).not.toContain('Paint the fence')
 })
 
 test('picking another goal sticks, even if the one before it could not be saved', async ({

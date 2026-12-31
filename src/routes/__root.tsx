@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import lettering from '../assets/bricolage-grotesque-english.woff2?url'
+import { HeaderSlot, HeaderSlotProvider } from '@/components/molecules/HeaderSlot'
+import { USE_KEPT_LETTERING, useLettering } from '@/lib/useLettering'
 import '../styles.css'
 
 const description = 'Dump what is on your mind, and Nudge turns it into small, doable next steps.'
@@ -16,18 +17,8 @@ export const Route = createRootRoute({
 			{ property: 'og:title', content: 'Nudge' },
 			{ property: 'og:description', content: description },
 		],
-		links: [
-			{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
-			{
-				rel: 'preload',
-				href: lettering,
-				as: 'font',
-				type: 'font/woff2',
-				crossOrigin: 'anonymous',
-				// The words show first in the matched fallback, so the app itself can come before this.
-				fetchPriority: 'low',
-			},
-		],
+		links: [{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }],
+		scripts: [{ children: USE_KEPT_LETTERING }],
 	}),
 	component: RootLayout,
 	shellComponent: RootDocument,
@@ -36,7 +27,8 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
 	return (
-		<html lang="en">
+		// The script in the head may have added a class by the time React takes over.
+		<html lang="en" suppressHydrationWarning>
 			<head>
 				<HeadContent />
 			</head>
@@ -49,43 +41,54 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 function RootLayout() {
+	useLettering()
 	return (
-		<div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4">
-			<a
-				href="#main"
-				className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-surface focus:px-4 focus:py-2"
-			>
-				Skip to the main part
-			</a>
-			<header className="flex items-center justify-between py-3 sm:py-5">
-				<Link to="/" className="flex items-center gap-2 text-2xl font-bold text-ink">
-					<img src="/favicon.svg" alt="" className="size-8" />
-					Nudge
-				</Link>
-				<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
-					<Link to="/" activeOptions={{ exact: true }} className="btn-ghost [&.active]:text-accent">
-						Today
-					</Link>
-					<Link to="/progress" className="btn-ghost [&.active]:text-accent">
-						Progress
-					</Link>
-				</nav>
-			</header>
-			{/* A screen high from the start, so the footer doesn't jump when the list opens. */}
-			<main id="main" className="min-h-dvh flex-1 pb-16">
-				<Outlet />
-			</main>
-			<footer className="py-6 text-center text-sm text-muted">
-				Made by{' '}
-				<a className="underline hover:text-ink" href="https://johndennehy.dev">
-					John Dennehy
-				</a>{' '}
-				·{' '}
-				<a className="underline hover:text-ink" href="https://github.com/John-Dennehy/nudge">
-					Source on GitHub
+		<HeaderSlotProvider>
+			<div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4">
+				<a
+					href="#main"
+					className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:bg-surface focus:px-4 focus:py-2"
+				>
+					Skip to the main part
 				</a>
-			</footer>
-		</div>
+				<header className="flex items-center justify-between py-3 very-small:py-2 sm:py-5">
+					<div className="relative">
+						<Link to="/" className="flex items-center gap-2 text-2xl font-bold text-ink">
+							<img src="/favicon.svg" alt="" className="size-8" />
+							Nudge
+						</Link>
+						{/* Under the name, in space the taller menu leaves anyway. */}
+						<HeaderSlot className="absolute top-full left-10 -mt-1" />
+					</div>
+					<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
+						<Link
+							to="/"
+							activeOptions={{ exact: true }}
+							className="btn-ghost [&.active]:text-accent"
+						>
+							Today
+						</Link>
+						<Link to="/progress" className="btn-ghost [&.active]:text-accent">
+							Progress
+						</Link>
+					</nav>
+				</header>
+				{/* A screen high from the start, so the footer doesn't jump when the list opens. */}
+				<main id="main" className="min-h-dvh flex-1 pb-16">
+					<Outlet />
+				</main>
+				<footer className="py-6 text-center text-sm text-muted">
+					Made by{' '}
+					<a className="underline hover:text-ink" href="https://johndennehy.dev">
+						John Dennehy
+					</a>{' '}
+					·{' '}
+					<a className="underline hover:text-ink" href="https://github.com/John-Dennehy/nudge">
+						Source on GitHub
+					</a>
+				</footer>
+			</div>
+		</HeaderSlotProvider>
 	)
 }
 

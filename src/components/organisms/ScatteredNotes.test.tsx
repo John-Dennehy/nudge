@@ -8,13 +8,14 @@ afterEach(cleanup)
 const plants = { id: 'a', title: 'Water the plants', minutes: 2, reason: 'A tiny one.' }
 const dentist = { id: 'b', title: 'Ring the dentist', minutes: 5, reason: 'Due today.' }
 
-function show(notes: NoteToPick[], canDealAgain = true) {
+function show(notes: NoteToPick[], { canDealAgain = true, moreDue = null as string | null } = {}) {
 	const onStart = vi.fn()
 	const onDealAgain = vi.fn()
 	const onAdd = vi.fn()
 	render(
 		<ScatteredNotes
 			notes={notes}
+			moreDue={moreDue}
 			canDealAgain={canDealAgain}
 			onDealAgain={onDealAgain}
 			onStart={onStart}
@@ -47,6 +48,14 @@ it('leads to the full list and to adding something', async () => {
 })
 
 it('has no "Not these" when there is nothing else to offer', () => {
-	show([plants], false)
+	show([plants], { canDealAgain: false })
 	expect(screen.queryByRole('button', { name: 'Not these' })).toBeNull()
+})
+
+it('says how many more are due soon, and leads to them', () => {
+	show([plants], { moreDue: '2 more due today' })
+	expect(screen.getByRole('link', { name: '2 more due today' })).toHaveAttribute(
+		'href',
+		'#everything',
+	)
 })

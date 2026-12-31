@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { CARD_QUESTIONS } from '../cards'
-import { curateNudges, passOver, readyGoals } from '../nudges'
+import { curateNudges, moreDueSoon, passOver, readyGoals } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
 import { quietProgress } from '../progress'
 import { allTemplateText } from '../templates'
@@ -120,6 +120,58 @@ describe('focus cards', () => {
 		expect(picked.some((n) => n.kind === 'urgent' && /^Due today\.$/.test(n.reason))).toBe(true)
 	})
 
+	describe('when little fits on the screen', () => {
+		const deal = (s: ReturnType<typeof session>, count: number, now = NOW) => {
+			const shown = curateNudges(s.state(), calibrate(s.state()), now, { count })
+			const titles = shown.map((n) => s.state().goals[n.goalId]?.title)
+			const more = moreDueSoon(
+				s.state(),
+				shown.map((n) => n.goalId),
+				now,
+			)
+			return { titles, more }
+		}
+
+		it('gives every place to urgent goals if there are more than fit, and says how many more', () => {
+			const s = session()
+			s.dump('write the report next week\ncall mum today\ncall dad today\ncall Jo today')
+			s.dump('call Sam today\ncall Priya today\ntidy the desk by Friday')
+			const { titles, more } = deal(s, 3)
+			expect(titles).toHaveLength(3)
+			for (const title of titles) expect(title).toMatch(/^Call /)
+			expect(more).toBe('2 more due today')
+			expect(deal(s, 5).more).toBeNull()
+		})
+
+		it('never leaves out an urgent goal for one that can wait', () => {
+			const s = session()
+			// The report is the frog, and the desk isn't urgent either.
+			s.dump('write the report next week\ntidy the desk by Friday\ncall mum today')
+			for (const count of [2, 3]) {
+				expect(deal(s, count).titles).toContain('Call mum')
+				expect(deal(s, count).more).toBeNull()
+			}
+		})
+
+		it('says so for tomorrow too, and for a mix of days', () => {
+			const lateOn = new Date(2025, 10, 5, 23, 59, 0)
+			const s = session()
+			s.dump('call mum tomorrow\ncall dad tomorrow\ncall Jo tomorrow')
+			expect(deal(s, 2, lateOn).more).toBe('1 more due tomorrow')
+			const lateAtNight = new Date(2025, 10, 5, 23, 59, 30)
+			const mixed = session()
+			mixed.dump('call mum today\ncall dad tomorrow')
+			mixed.events.push({
+				id: 'soon',
+				at: NOW.toISOString(),
+				type: 'edited',
+				goalId: mixed.goal('Call mum').id,
+				patch: { dueAt: new Date(2025, 10, 5, 23, 59, 45).toISOString() },
+			})
+			expect(moreDueSoon(mixed.state(), [], lateAtNight)).toBe('2 more due by tomorrow')
+		})
+	})
+
 	it('keeps a second try on the cards because it still matters', () => {
 		const s = readyList()
 		const desk = s.goal('Tidy the desk')
@@ -162,6 +214,20 @@ describe('focus cards', () => {
 		expect(firstRound.flat().sort()).toEqual([...ready].sort())
 		expect(deal()).toEqual(firstRound[0])
 		expect(deal()).toEqual(firstRound[1])
+	})
+
+	it('names the goal that a step is for, wherever it lands', () => {
+		const s = session()
+		s.dump('book the car MOT\nopen the tax letter\nsort out the garage')
+		expect(cards(s).map((n) => n.reason)).toEqual([
+			'A tiny step towards “Book the car MOT”.',
+			'A tiny step towards “Sort out the garage”.',
+			'A tiny step towards “Open the tax letter”.',
+		])
+		s.dump(`ask the neighbours whether they ${'really '.repeat(6)}want it today`)
+		expect(cards(s).map((n) => n.reason)).toContain(
+			'A tiny step towards “Ask the neighbours…”, due today.',
+		)
 	})
 
 	it('gives short reasons, even for a step of a goal with a very long name', () => {

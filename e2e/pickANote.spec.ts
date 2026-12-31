@@ -26,6 +26,15 @@ const LONG_NAMES = [
 	'post the parcel with the shoes that were too small back to the shop before the month ends',
 ]
 
+/** Longer than anyone would type, but a pasted address can be. */
+const HUGE_NAMES = [
+	`read https://example.com/${'averylongaddress'.repeat(80)}`,
+	`ring ${'x'.repeat(3900)}`,
+	`sort out tax-${'y'.repeat(1500)}`,
+]
+
+const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth)
+
 const notes = (page: Page) => page.getByRole('list', { name: 'Suggestions' }).getByRole('button')
 const notThese = (page: Page) => page.getByRole('button', { name: 'Not these' })
 const names = (page: Page) => notes(page).getByTestId('note-title').allTextContents()
@@ -96,7 +105,7 @@ function areApart(one: Corners, other: Corners): boolean {
 async function expectTidy(page: Page, width: number) {
 	await page.evaluate(() => document.fonts.ready)
 	await expect.poll(() => movements(page)).toEqual([])
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+	expect(await pageWidth(page)).toBeLessThanOrEqual(width)
 	const shapes = await Promise.all((await notes(page).all()).map(corners))
 	for (const [i, shape] of shapes.entries()) {
 		for (const { x } of shape) {
@@ -132,6 +141,25 @@ for (const { name, width, height, notes: howMany } of SCREENS) {
 				await openWith(page, LONG_NAMES)
 				await expectTidy(page, width)
 			})
+
+			test(`no name is long enough to widen any screen${bigText ? ' with text at 200%' : ''}`, async ({
+				page,
+				browserName,
+			}) => {
+				test.skip(bigText && browserName !== 'chromium', 'Only Chromium can set the text size')
+				if (bigText) await doubleText(page)
+				await openWith(page, HUGE_NAMES)
+				await expectTidy(page, width)
+				await notes(page).last().click()
+				await expect(page.getByTestId('agreed')).toBeVisible()
+				expect(await pageWidth(page)).toBeLessThanOrEqual(width)
+				await page.getByRole('button', { name: 'Done', exact: true }).click()
+				await expect(page.getByTestId('feedback')).toBeVisible()
+				expect(await pageWidth(page)).toBeLessThanOrEqual(width)
+				await page.goto('/progress')
+				await expect(page.getByRole('heading', { name: 'Recently' })).toBeVisible()
+				expect(await pageWidth(page)).toBeLessThanOrEqual(width)
+			})
 		}
 
 		test('the only goal is offered by itself, with nothing to swap it for', async ({ page }) => {
@@ -140,9 +168,59 @@ for (const { name, width, height, notes: howMany } of SCREENS) {
 			await expect(page.getByRole('heading', { name: 'Fancy this one?' })).toBeVisible()
 			await expect(notThese(page)).toHaveCount(0)
 			await expectTidy(page, width)
+			// The ways on from here are right under it, not at the far end of the screen.
+			const note = await notes(page).boundingBox()
+			const fullList = await page.getByRole('link', { name: 'Full list' }).boundingBox()
+			expect((fullList?.y ?? 0) - ((note?.y ?? 0) + (note?.height ?? 0))).toBeLessThan(80)
 		})
 	})
 }
+
+test('on a very small screen, two notes and "Not these" fit without scrolling', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 480 })
+	await openWith(page, [
+		'reply to the school email today',
+		'book the dentist',
+		'post the parcel',
+		'buy milk',
+	])
+	await page.evaluate(() => window.scrollTo(0, 0))
+	await expect.poll(() => movements(page)).toEqual([])
+	await expect(notes(page)).toHaveCount(2)
+	for (const part of [notes(page).first(), notes(page).last(), notThese(page)])
+		await expect(part).toBeInViewport({ ratio: 1 })
+})
+
+test('more due today than fit: they take every note, and a line leads to the rest', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 780 })
+	const urgent = ['mum', 'dad', 'Jo', 'Sam', 'Priya'].map((who) => `call ${who} today`)
+	await openWith(page, ['write the report next week', ...urgent, 'tidy the desk next week'])
+	await expect(notes(page)).toHaveCount(3)
+	for (const title of await names(page)) expect(title).toMatch(/^Call /)
+	await page.getByRole('link', { name: '2 more due today' }).click()
+	await expect(page.getByRole('heading', { name: /^Everything/ })).toBeInViewport()
+})
+
+test('"Saved" shows in the header for a moment after a change, and takes up no room', async ({
+	page,
+}) => {
+	await openWith(page, SEVEN_GOALS)
+	const saved = page.getByRole('banner').getByRole('status')
+	await expect(saved).toHaveText('Saved')
+	await expect(saved).toHaveCSS('opacity', '1')
+	const heading = page.getByRole('heading', { name: 'Fancy one of these?' })
+	const before = await heading.boundingBox()
+	await expect(saved).toHaveCSS('opacity', '0')
+	expect(await heading.boundingBox()).toEqual(before)
+	// Just opening Nudge again changes nothing, so there is nothing to say.
+	await page.reload()
+	await expect(saved).toHaveText('Saved')
+	await expect(saved).toHaveCSS('opacity', '0')
+})
 
 test('tapping a note starts it straight away, and shows it', async ({ page }) => {
 	await openWith(page, SEVEN_GOALS)

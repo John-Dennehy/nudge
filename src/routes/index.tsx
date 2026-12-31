@@ -6,16 +6,19 @@ import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
 import { Everything, FULL_LIST_ID } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
+import { InHeader } from '@/components/molecules/HeaderSlot'
+import { SavingNote } from '@/components/molecules/SavingNote'
 import { NothingToPick } from '@/components/organisms/NothingToPick'
+import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
-import { SyncNote } from '@/components/SyncNote'
 import type { Command } from '@/core/decide'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
 import { untangleDump } from '@/lib/untangleDump'
-import { useJournal } from '@/lib/useJournal'
+import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useNotesToPick } from '@/lib/useNotesToPick'
+import { useNotSaved } from '@/lib/useNotSaved'
 
 export const Route = createFileRoute('/')({
 	ssr: false,
@@ -28,6 +31,13 @@ function Opening() {
 	return <p className="py-24 text-center text-muted">Opening your list…</p>
 }
 
+/** What the header says about saving. Trouble has a place of its own (SaveProblem). */
+function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
+	if (status === 'loading') return 'opening'
+	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
+	return status === 'offline' ? null : status
+}
+
 function useNow(everyMs = 60_000) {
 	const [now, setNow] = useState(() => new Date())
 	useEffect(() => {
@@ -38,14 +48,15 @@ function useNow(everyMs = 60_000) {
 }
 
 function Goals() {
-	const { state, events, calibration, dispatch, status, ai } = useJournal()
+	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = useJournal()
+	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
 	const [hasNudged, setHasNudged] = useState(false)
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
-	const { notes, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
+	const { notes, moreDue, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
 
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
 	const asking = listGoals(state, (g) => g.card !== null)
@@ -98,7 +109,16 @@ function Goals() {
 
 	return (
 		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
-			<SyncNote status={status} />
+			<InHeader>
+				<SavingNote saving={savingNow(status, notSaved !== null)} />
+			</InHeader>
+			<SaveProblem
+				isOffline={status === 'offline'}
+				notSaved={notSaved}
+				isTrying={status === 'saving'}
+				onTryAgain={tryAgain}
+				onUnderstood={understood}
+			/>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>
@@ -144,6 +164,7 @@ function Goals() {
 			{!agreed && notes.length > 0 && (
 				<ScatteredNotes
 					notes={notes}
+					moreDue={moreDue}
 					canDealAgain={canDealAgain}
 					onDealAgain={() => {
 						dealAgain()

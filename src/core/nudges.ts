@@ -1,13 +1,14 @@
 import type { Calibration } from './calibration'
 import { describeDue } from './dates'
 import { listGoals } from './journal'
+import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
 /**
  * Focus Cards (ADR 9): a few goals to choose from, never a ranked backlog. They run from a tiny
  * quick win to the frog (the important thing most likely being avoided), with steps in between.
- * Anything urgent or important takes the places in between first. Every card says why it's there,
- * in a few kind words.
+ * Anything urgent always gets a place before anything that isn't, and important things come next.
+ * Every card says why it's there, in a few kind words.
  */
 
 export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
@@ -22,8 +23,6 @@ const DAY = 24 * 60 * 60 * 1000
 
 /** As many as a wide screen has room for. */
 const MOST = 5
-/** A bigger goal with a longer name than this would make the reason too long to take in. */
-const SHORT_TITLE = 40
 
 /** Due within this long counts as close to failing. */
 const URGENT_WITHIN = DAY
@@ -65,24 +64,27 @@ function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonCo
 	const size = minutesFor(goal)
 	const due =
 		isUrgent(goal, ctx.now) && goal.smart.dueAt ? describeDue(goal.smart.dueAt, ctx.now) : null
+	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
+	const parentName = parent && shortName(parent.title)
+	// A step's own name, such as "Give it just two minutes", doesn't say what it's for.
+	if (parentName) {
+		const step = size <= TINY_MINUTES ? 'A tiny step' : 'A step'
+		const line = `${step} towards “${parentName}”`
+		if (due) return `${line}, due ${due}.`
+		return parentName.endsWith('…') ? line : `${line}.`
+	}
 	switch (kind) {
 		case 'quick':
 			if (due) return size <= TINY_MINUTES ? `A tiny one, due ${due}.` : `Due ${due}.`
 			if (ctx.startingIsHard) return 'Any start is a good start.'
 			if (size <= TINY_MINUTES) return 'A tiny one to get going.'
 			return size <= LITTLE_MINUTES ? 'A little one to get going.' : 'Any start is a good start.'
-		case 'step': {
-			const parent = goal.parentId ? state.goals[goal.parentId] : undefined
-			if (parent) {
-				return parent.title.length <= SHORT_TITLE
-					? `A step towards “${parent.title}”.`
-					: 'A step towards something bigger.'
-			}
+		case 'step':
+			if (parent) return 'A step towards something bigger.'
 			if (size <= TINY_MINUTES) return 'Over before you know it.'
 			return size <= LITTLE_MINUTES
 				? 'Not too big, not too small.'
 				: 'For when you’ve a bit more in you.'
-		}
 		case 'urgent':
 			return `Due ${due ?? 'soon'}.`
 		case 'important':
@@ -138,18 +140,27 @@ export function curateNudges(
 	const picked = new Map<string, NudgeKind>()
 	const rest = () => ready.filter((g) => !picked.has(g.id))
 
+	/** Those with a claim on a place: only urgent ones, once there's just enough room left for them. */
+	const candidates = () => {
+		const urgent = rest().filter((g) => isUrgent(g, now))
+		return urgent.length >= count - picked.size && urgent.length ? urgent : rest()
+	}
+
 	// The quick win: the smallest thing that's ready.
-	const quick = [...ready].sort((a, b) => minutesFor(a) - minutesFor(b))[0]
+	const quick = candidates().sort((a, b) => minutesFor(a) - minutesFor(b))[0]
 	if (quick) picked.set(quick.id, 'quick')
 
 	// The frog: of the rest, the thing most likely being avoided.
-	const frog = rest().sort((a, b) => avoidance(b, now) - avoidance(a, now))[0]
+	const frog = candidates().sort((a, b) => avoidance(b, now) - avoidance(a, now))[0]
 	if (frog) picked.set(frog.id, 'frog')
 
-	// Then anything urgent or important, the most pressing first.
+	// Then anything urgent, the most pressing first, and then anything important.
 	const pressing = rest()
 		.filter((g) => isUrgent(g, now) || isImportant(g))
-		.sort((a, b) => dueIn(a, now) - dueIn(b, now))
+		.sort(
+			(a, b) =>
+				Number(isUrgent(b, now)) - Number(isUrgent(a, now)) || dueIn(a, now) - dueIn(b, now),
+		)
 	for (const g of pressing) {
 		if (picked.size >= count) break
 		picked.set(g.id, isUrgent(g, now) ? 'urgent' : 'important')
@@ -176,4 +187,14 @@ export function curateNudges(
 				reason: reasonFor(kind, goal, state, ctx),
 			}
 		})
+}
+
+/** "2 more due today", for urgent goals there was no room to show. Null when they all fit. */
+export function moreDueSoon(state: NudgeState, shown: readonly string[], now: Date): string | null {
+	const days = readyGoals(state)
+		.filter((g) => isUrgent(g, now) && dueIn(g, now) > 0 && !shown.includes(g.id))
+		.map((g) => describeDue(g.smart.dueAt as string, now))
+	if (!days.length) return null
+	const everyDay = new Set(days)
+	return `${days.length} more due ${everyDay.size === 1 ? days[0] : 'by tomorrow'}`
 }

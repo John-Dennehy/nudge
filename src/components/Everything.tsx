@@ -55,6 +55,15 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 	)
 }
 
+/**
+ * Laying out a list of names longer than this holds up the whole page. Only a pasted address or a
+ * very long thought gets there, and tapping it still shows all of it.
+ */
+const MOST_SHOWN = 500
+
+const startOf = (title: string) =>
+	title.length > MOST_SHOWN ? `${title.slice(0, MOST_SHOWN)}…` : title
+
 const STATUS: Record<string, string> = {
 	shaping: 'Has a question waiting',
 	split: 'Bigger goal, worked through in steps',
@@ -77,17 +86,13 @@ function Row({
 }) {
 	const [editing, setEditing] = useState(false)
 	const canEdit = goal.status !== 'split'
-	const line = goalLine(goal, now)
+	const line = goalLine({ ...goal, title: startOf(goal.title) }, now)
 	const status = STATUS[goal.status]
 
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div
-					className={
-						goal.title.length > LONGEST_TO_BREAK_UP ? undefined : 'min-w-0 wrap-break-word'
-					}
-				>
+				<div className="min-w-0">
 					{canEdit ? (
 						<button
 							type="button"
@@ -134,9 +139,6 @@ function Row({
 }
 
 const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
-
-/** Breaking up a list of names longer than this holds up the whole page. */
-const LONGEST_TO_BREAK_UP = 1000
 
 /** The most letters a part of a goal usually has. */
 const USUAL_LONGEST = 200

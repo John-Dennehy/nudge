@@ -41,8 +41,15 @@
 }
 
 /* The look approved in docs/design: yellow, blue, near-black and white, with square corners. */
+@custom-variant very-small {
+	/* The same screens get two notes: see lib/useNoteCount.ts. */
+	@media (max-width: 21.24em), (max-height: 34.99em) {
+		@slot;
+	}
+}
+
 @theme {
-	--font-sans: "Bricolage Grotesque", "Bricolage Fallback", ui-sans-serif, system-ui, sans-serif;
+	--font-sans: var(--lettering), "Bricolage Fallback", ui-sans-serif, system-ui, sans-serif;
 	--font-weight-bold: 800;
 
 	--color-yellow: #ffd23f;
@@ -117,6 +124,14 @@
 	}
 }
 
+/* Two notes and "Not these" fit on a very small screen without scrolling. */
+@media (max-width: 21.24em), (max-height: 34.99em) {
+	:root {
+		--text-note-title: 1.25rem;
+		--text-note-title-long: 1.125rem;
+	}
+}
+
 :root {
 	--paper: #ffffff;
 	--surface: #ffffff;
@@ -126,6 +141,15 @@
 	--accent: #1f4fff;
 	--accent-soft: #e6ebff;
 	color-scheme: light;
+}
+
+/* Not from the start, so that it doesn't hold up the app: see lib/useLettering.ts. */
+:root {
+	--lettering: "Bricolage Fallback";
+}
+
+:root.own-lettering {
+	--lettering: "Bricolage Grotesque";
 }
 
 @media (prefers-color-scheme: dark) {
@@ -145,6 +169,8 @@
 	body {
 		@apply bg-paper font-sans font-medium text-ink antialiased;
 		min-height: 100dvh;
+		/* However long a name or a web address is, it never makes the page wider. */
+		overflow-wrap: break-word;
 	}
 	h1,
 	h2,
@@ -170,6 +196,10 @@
 	@media (prefers-reduced-motion: no-preference) {
 		transition: scale 0.35s var(--ease-spring);
 	}
+}
+
+@utility fades {
+	transition: opacity 0.3s;
 }
 
 @utility btn {

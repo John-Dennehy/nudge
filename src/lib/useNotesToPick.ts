@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Calibration } from '@/core/calibration'
-import { curateNudges, minutesFor, passOver, readyGoals } from '@/core/nudges'
+import { curateNudges, minutesFor, moreDueSoon, passOver, readyGoals } from '@/core/nudges'
 import type { NudgeState } from '@/core/types'
 import { useNoteCount } from './useNoteCount'
 
@@ -17,9 +17,14 @@ export function useNotesToPick(state: NudgeState, calibration: Calibration, now:
 		[state, calibration, now, count, passedOver],
 	)
 	const ready = readyGoals(state).map((goal) => goal.id)
+	const shown = notes.map((note) => note.id)
 	const dealAgain = () => {
-		const turnedDown = notes.map((note) => note.id)
-		setPassedOver(passOver(passedOver, turnedDown, ready))
+		setPassedOver(passOver(passedOver, shown, ready))
 	}
-	return { notes, canDealAgain: ready.length > notes.length, dealAgain }
+	return {
+		notes,
+		moreDue: moreDueSoon(state, shown, now),
+		canDealAgain: ready.length > notes.length,
+		dealAgain,
+	}
 }

@@ -81,7 +81,7 @@ export function ClarificationDeck({ goal, waiting, onChoose, onWriteIn, onLater 
 	return (
 		<section aria-labelledby={headingId} className="panel space-y-5 p-5 sm:p-7" data-testid="deck">
 			<div className="flex items-start justify-between gap-4">
-				<div>
+				<div className="min-w-0">
 					<p className="eyebrow">{goal.title}</p>
 					<h2 id={headingId} className="mt-1 text-2xl font-bold">
 						{card.question}

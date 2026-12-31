@@ -48,7 +48,7 @@ export function TaskNote({
 			>
 				{title}
 			</span>
-			<span className="text-pretty wrap-anywhere">
+			<span className="text-pretty wrap-anywhere very-small:text-sm very-small:leading-snug">
 				{startWithCapital(describeMinutes(minutes))}. {reason}
 			</span>
 		</NoteSurface>
