@@ -83,9 +83,8 @@ function Row({
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div
-					className={`min-w-0 ${goal.title.length > USUAL_LONGEST ? 'break-all' : 'wrap-break-word'}`}
-				>
+				{/* Breaking up very long names holds up the whole page, so those are left as they are. */}
+				<div className={goal.title.length > USUAL_LONGEST ? undefined : 'min-w-0 wrap-break-word'}>
 					{canEdit ? (
 						<button
 							type="button"
