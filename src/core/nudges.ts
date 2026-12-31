@@ -1,5 +1,5 @@
 import type { Calibration } from './calibration'
-import { describeDue, shortMinutes } from './dates'
+import { describeDue } from './dates'
 import { listGoals } from './journal'
 import type { Goal, NudgeState } from './types'
 
@@ -15,7 +15,6 @@ export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
 export interface Nudge {
 	goalId: string
 	kind: NudgeKind
-	label: string
 	reason: string
 }
 
@@ -29,15 +28,12 @@ const SHORT_TITLE = 40
 /** Due within this long counts as close to failing. */
 const URGENT_WITHIN = DAY
 
-const LABELS: Record<NudgeKind, string> = {
-	quick: 'Quick win',
-	step: 'Next step',
-	urgent: 'Due soon',
-	important: 'Matters',
-	frog: 'The frog',
-}
+/** Up to this many minutes, starting barely feels like starting. */
+const TINY_MINUTES = 5
+const LITTLE_MINUTES = 15
 
-const minutes = (g: Goal) => g.smart.minutes ?? 15
+/** Older goals can be without a size, so those are taken as middling. */
+export const minutesFor = (goal: Goal) => goal.smart.minutes ?? LITTLE_MINUTES
 
 const dueIn = (g: Goal, now: Date) =>
 	g.smart.dueAt ? Date.parse(g.smart.dueAt) - now.getTime() : Number.POSITIVE_INFINITY
@@ -60,21 +56,21 @@ function avoidance(goal: Goal, now: Date): number {
 		goal.timesPutBack * 2 +
 		(goal.retryOf ? 2 : 0) +
 		Math.min(ageDays, 7) / 2 +
-		Math.min(minutes(goal), 120) / 30
+		Math.min(minutesFor(goal), 120) / 30
 	)
 }
 
 /** One short, kind line. It never orders, nags or guilts. */
 function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonContext): string {
-	const size = minutes(goal)
+	const size = minutesFor(goal)
 	const due =
 		isUrgent(goal, ctx.now) && goal.smart.dueAt ? describeDue(goal.smart.dueAt, ctx.now) : null
 	switch (kind) {
 		case 'quick':
-			if (due) return size <= 5 ? `A tiny one, due ${due}.` : `Due ${due}.`
+			if (due) return size <= TINY_MINUTES ? `A tiny one, due ${due}.` : `Due ${due}.`
 			if (ctx.startingIsHard) return 'Any start is a good start.'
-			if (size <= 5) return 'A tiny one to get going.'
-			return size <= 15 ? 'A little one to get going.' : 'Any start is a good start.'
+			if (size <= TINY_MINUTES) return 'A tiny one to get going.'
+			return size <= LITTLE_MINUTES ? 'A little one to get going.' : 'Any start is a good start.'
 		case 'step': {
 			const parent = goal.parentId ? state.goals[goal.parentId] : undefined
 			if (parent) {
@@ -82,8 +78,10 @@ function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonCo
 					? `A step towards “${parent.title}”.`
 					: 'A step towards something bigger.'
 			}
-			if (size <= 5) return 'Over before you know it.'
-			return size <= 15 ? 'Not too big, not too small.' : 'For when you’ve a bit more in you.'
+			if (size <= TINY_MINUTES) return 'Over before you know it.'
+			return size <= LITTLE_MINUTES
+				? 'Not too big, not too small.'
+				: 'For when you’ve a bit more in you.'
 		}
 		case 'urgent':
 			return `Due ${due ?? 'soon'}.`
@@ -141,7 +139,7 @@ export function curateNudges(
 	const rest = () => ready.filter((g) => !picked.has(g.id))
 
 	// The quick win: the smallest thing that's ready.
-	const quick = [...ready].sort((a, b) => minutes(a) - minutes(b))[0]
+	const quick = [...ready].sort((a, b) => minutesFor(a) - minutesFor(b))[0]
 	if (quick) picked.set(quick.id, 'quick')
 
 	// The frog: of the rest, the thing most likely being avoided.
@@ -159,7 +157,7 @@ export function curateNudges(
 
 	// Steps in between, to fill the places left: steps of bigger goals first, then the smallest.
 	const between = rest().sort(
-		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutes(a) - minutes(b),
+		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesFor(a) - minutesFor(b),
 	)
 	for (const g of between) {
 		if (picked.size >= count) break
@@ -170,44 +168,12 @@ export function curateNudges(
 	const rank = (kind: NudgeKind) => (kind === 'quick' ? 0 : kind === 'frog' ? 2 : 1)
 	return [...picked]
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
-		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutes(a.goal) - minutes(b.goal))
+		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutesFor(a.goal) - minutesFor(b.goal))
 		.map(({ goal, kind }) => {
 			return {
 				goalId: goal.id,
 				kind,
-				label: LABELS[kind],
 				reason: reasonFor(kind, goal, state, ctx),
 			}
 		})
-}
-
-/** What a focus card shows at a glance, each as a short plain phrase. */
-export interface CardDetails {
-	/** When it fails if not done. */
-	urgency: string
-	/** True when it fails within a day, so the card can show that more strongly. */
-	soon: boolean
-	/** How much it matters. */
-	impact: string
-	/** Whether other things are waiting on it. */
-	waiting: string
-	/** Its size, like "15 min". */
-	size: string
-}
-
-/**
- * Until Nudge can be told what matters (#25) or what waits on what (#26), it guesses: a second
- * try or something put back twice matters a lot, and a step's bigger goal is waiting on it.
- */
-export function cardDetails(goal: Goal, state: NudgeState, now: Date): CardDetails {
-	const soon = isUrgent(goal, now)
-	const urgency = goal.smart.dueAt
-		? `Fails ${describeDue(goal.smart.dueAt, now)} if not done`
-		: 'No date yet'
-	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
-	const impact = isImportant(goal) ? 'A lot' : parent ? 'Part of something bigger' : 'A little'
-	const waiting = parent
-		? `1 thing is waiting on this: “${parent.title}”`
-		: 'Nothing else is waiting on this'
-	return { urgency, soon, impact, waiting, size: shortMinutes(minutes(goal)) }
 }

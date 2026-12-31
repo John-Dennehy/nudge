@@ -27,7 +27,7 @@ const LONG_NAMES = [
 
 const notes = (page: Page) => page.getByRole('list', { name: 'Suggestions' }).getByRole('button')
 const notThese = (page: Page) => page.getByRole('button', { name: 'Not these' })
-const names = (page: Page) => notes(page).locator('.note-title').allTextContents()
+const names = (page: Page) => notes(page).getByTestId('note-title').allTextContents()
 
 /** Text at 200%, as set in the browser. */
 async function doubleText(page: Page) {
@@ -195,12 +195,11 @@ test('the notes are dealt in, one gives a single nudge, then all is still', asyn
 	expect(moving).toContain('note-deal')
 	expect(moving.filter((movement) => movement === 'note-nudge')).toHaveLength(1)
 	await expect.poll(() => movements(page)).toEqual([])
-	await expect(page.locator('.notes-arriving')).toHaveCount(0)
 
 	// The next ones are dealt in too, but nothing nudges twice.
 	await notThese(page).click()
 	expect(await movements(page)).not.toContain('note-nudge')
-	await expect(page.locator('.notes-arriving')).toHaveCount(0)
+	await expect.poll(() => movements(page)).toEqual([])
 })
 
 test('with reduced motion, nothing moves', async ({ page }) => {
@@ -213,4 +212,38 @@ test('with reduced motion, nothing moves', async ({ page }) => {
 	await note.hover()
 	await expect(note).toHaveCSS('scale', 'none')
 	expect(await movements(page)).toEqual([])
+})
+
+test('a note works from the keyboard, and shows where you are', async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' })
+	await openWith(page, SEVEN_GOALS)
+	await notThese(page).focus()
+	await page.keyboard.press('Shift+Tab')
+	const last = notes(page).last()
+	await expect(last).toBeFocused()
+	await expect(last).toHaveCSS('outline-style', 'solid')
+	await expect(last).toHaveCSS('outline-width', '4px')
+	await page.keyboard.press('Enter')
+	await expect(page.getByTestId('agreed')).toBeInViewport()
+})
+
+test('pressing shows, even with reduced motion, and everything is big enough to tap', async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' })
+	await openWith(page, SEVEN_GOALS)
+	const note = notes(page).first()
+	await note.hover()
+	const lifted = await note.evaluate((element) => getComputedStyle(element).boxShadow)
+	await page.mouse.down()
+	await expect(note).not.toHaveCSS('box-shadow', lifted)
+	await expect(note).toHaveCSS('scale', 'none')
+	await page.mouse.move(0, 0)
+	await page.mouse.up()
+	const links = ['Full list', 'Add something'].map((name) => page.getByRole('link', { name }))
+	for (const target of [note, notThese(page), ...links]) {
+		const box = await target.boundingBox()
+		expect(box?.height).toBeGreaterThanOrEqual(48)
+		expect(box?.width).toBeGreaterThanOrEqual(48)
+	}
 })

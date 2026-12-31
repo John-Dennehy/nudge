@@ -83,7 +83,9 @@ function Row({
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="min-w-0 wrap-break-word">
+				<div
+					className={`min-w-0 ${goal.title.length > USUAL_LONGEST ? 'break-all' : 'wrap-break-word'}`}
+				>
 					{canEdit ? (
 						<button
 							type="button"
@@ -131,8 +133,11 @@ function Row({
 
 const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
 
+/** The most letters a part of a goal usually has. */
+const USUAL_LONGEST = 200
+
 /** A part longer than usual came from a long thought, and has to stay possible to change. */
-const room = (was: string | null) => ((was?.length ?? 0) > 200 ? MAX_TEXT : 200)
+const room = (was: string | null) => ((was?.length ?? 0) > USUAL_LONGEST ? MAX_TEXT : USUAL_LONGEST)
 
 /** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
 function EditGoal({

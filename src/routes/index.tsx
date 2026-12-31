@@ -1,17 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { AgreedTask } from '@/components/AgreedTask'
-import { BrainDump } from '@/components/BrainDump'
+import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
-import { Everything } from '@/components/Everything'
+import { Everything, FULL_LIST_ID } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
-import { Nudges } from '@/components/Nudges'
+import { NothingToPick } from '@/components/organisms/NothingToPick'
+import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
 import { SyncNote } from '@/components/SyncNote'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
 import { untangleDump } from '@/lib/untangleDump'
 import { useJournal } from '@/lib/useJournal'
+import { useNotesToPick } from '@/lib/useNotesToPick'
 
 export const Route = createFileRoute('/')({
 	ssr: false,
@@ -34,6 +36,7 @@ function Goals() {
 	const [opened, setOpened] = useState(false)
 	const [hasNudged, setHasNudged] = useState(false)
 	const now = useNow()
+	const { notes, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
 
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
 	const asking = listGoals(state, (g) => g.card !== null)
@@ -125,15 +128,20 @@ function Goals() {
 				/>
 			)}
 
-			{!agreed && !isEmpty && (
-				<Nudges
-					state={state}
-					calibration={calibration}
-					now={now}
+			{!agreed && !isEmpty && notes.length === 0 && <NothingToPick />}
+			{!agreed && notes.length > 0 && (
+				<ScatteredNotes
+					notes={notes}
+					canDealAgain={canDealAgain}
+					onDealAgain={() => {
+						dealAgain()
+						setAnnouncement('No problem. How about these?')
+					}}
+					onStart={start}
 					hasNudged={hasNudged}
 					onNudged={() => setHasNudged(true)}
-					onPick={start}
-					onDealAgain={() => setAnnouncement('No problem. How about these?')}
+					fullListHref={`#${FULL_LIST_ID}`}
+					addHref={`#${NEW_THOUGHT_ID}`}
 				/>
 			)}
 

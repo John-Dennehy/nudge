@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** The same breakpoints as `.notes` in styles.css. In em, so bigger text gets fewer notes. */
+/** The first is --breakpoint-wide in styles.css. In em, so bigger text gets fewer notes. */
 const WIDE = '(min-width: 56.25em)'
 const VERY_SMALL = '(max-width: 21.24em), (max-height: 34.99em)'
 

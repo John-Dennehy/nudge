@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { CARD_QUESTIONS } from '../cards'
-import { cardDetails, curateNudges, passOver, readyGoals } from '../nudges'
+import { curateNudges, passOver, readyGoals } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
 import { quietProgress } from '../progress'
 import { allTemplateText } from '../templates'
@@ -87,7 +87,7 @@ describe('focus cards', () => {
 		expect(minutesOf(s, picked[0]?.goalId ?? '')).toBe(smallest)
 		for (const n of picked) {
 			expect(n.reason.length).toBeGreaterThan(0)
-			expect(isPlainEnglish(`${n.label} ${n.reason}`)).toBe(true)
+			expect(isPlainEnglish(n.reason)).toBe(true)
 		}
 	})
 
@@ -193,36 +193,6 @@ describe('quiet progress', () => {
 		expect(allTime).toMatchObject({ done: 2, lessons: 1 })
 		expect(allTime.untangled).toBeGreaterThanOrEqual(3)
 		expect(today).toMatchObject({ done: 1, lessons: 0 })
-	})
-})
-
-describe('focus card details', () => {
-	it('shows when it fails, how much it matters, what waits on it and its size', () => {
-		const s = session()
-		s.dump('text Jo today\nsort out my taxes')
-		const jo = cardDetails(s.goal('Text Jo'), s.state(), NOW)
-		expect(jo).toMatchObject({ urgency: 'Fails today if not done', soon: true })
-		expect(jo.waiting).toBe('Nothing else is waiting on this')
-		expect(jo.size).toMatch(/^\d+ min$/)
-
-		const step = s.goal('Find where the paperwork for my taxes is')
-		const details = cardDetails(step, s.state(), NOW)
-		expect(details.waiting).toBe('1 thing is waiting on this: “Sort out my taxes”')
-		expect(details.impact).toBe('Part of something bigger')
-		for (const d of [jo, details]) {
-			expect(isPlainEnglish(`${d.urgency} ${d.impact} ${d.waiting} ${d.size}`)).toBe(true)
-		}
-	})
-
-	it('says a second try matters a lot', () => {
-		const s = session()
-		s.dump('tidy the desk by Friday')
-		const desk = s.goal('Tidy the desk')
-		for (let i = 0; i < 2; i++) {
-			s.run({ type: 'agree', goalId: desk.id })
-			s.run({ type: 'putBack', goalId: desk.id })
-		}
-		expect(cardDetails(s.goal('Tidy the desk'), s.state(), NOW).impact).toBe('A lot')
 	})
 })
 
