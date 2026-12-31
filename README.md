@@ -32,7 +32,7 @@ src/
 ├── server/               Server functions, Drizzle schema, storage, the optional AI engine
 ├── lib/                  Browser sync (useJournal), energy, untangling
 ├── components/           The card hand, agreed task, nudges, feedback and so on
-└── routes/               Home, Today, Progress
+└── routes/               The goals (/), Progress
 ```
 
 Everything is stored as an append-only journal of events. The browser and the server run the same `apply()` function, so the server can check every change; the browser shows changes instantly, caches them, and catches up if another device saved first.
