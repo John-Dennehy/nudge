@@ -2,7 +2,7 @@ import type { Calibration } from './calibration'
 import { describeDue, describeMinutes } from './dates'
 import { isNotForAList } from './distress'
 import { listGoals } from './journal'
-import { isGuess, kindOf, parentOf } from './kinds'
+import { isGuess, kindOf, minutesOf, parentOf } from './kinds'
 import { startWithCapital, wayInLine, wordsForEach } from './noteWords'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
@@ -37,9 +37,6 @@ const URGENT_WITHIN = DAY
 const TINY_MINUTES = 5
 const LITTLE_MINUTES = 15
 
-/** Older goals can be without a size, so those are taken as middling. */
-export const minutesFor = (goal: Goal) => goal.smart.minutes ?? LITTLE_MINUTES
-
 const dueIn = (g: Goal, now: Date) =>
 	g.smart.dueAt ? Date.parse(g.smart.dueAt) - now.getTime() : Number.POSITIVE_INFINITY
 
@@ -66,13 +63,13 @@ function avoidance(goal: Goal, now: Date): number {
 		goal.timesPutBack * 2 +
 		(goal.retryOf ? 2 : 0) +
 		Math.min(ageDays, 7) / 2 +
-		Math.min(minutesFor(goal), 120) / 30
+		Math.min(minutesOf(goal), 120) / 30
 	)
 }
 
 /** One short, kind line. It never orders, nags or guilts. */
 function reasonFor(kind: NudgeKind, goal: Goal, state: NudgeState, ctx: ReasonContext): string {
-	const size = minutesFor(goal)
+	const size = minutesOf(goal)
 	const due = dueSoon(goal, ctx.now)
 	const parent = parentOf(goal, state)
 	if (parent) {
@@ -157,7 +154,7 @@ export function curateNudges(
 	}
 
 	// The quick win: the smallest thing that's ready.
-	const quick = candidates().sort((a, b) => minutesFor(a) - minutesFor(b))[0]
+	const quick = candidates().sort((a, b) => minutesOf(a) - minutesOf(b))[0]
 	if (quick) picked.set(quick.id, 'quick')
 
 	// The frog: of the rest, the thing most likely being avoided.
@@ -178,7 +175,7 @@ export function curateNudges(
 
 	// Steps in between, to fill the places left: steps of bigger goals first, then the smallest.
 	const between = rest().sort(
-		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesFor(a) - minutesFor(b),
+		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesOf(a) - minutesOf(b),
 	)
 	for (const g of between) {
 		if (picked.size >= count) break
@@ -189,14 +186,14 @@ export function curateNudges(
 	const rank = (kind: NudgeKind) => (kind === 'quick' ? 0 : kind === 'frog' ? 2 : 1)
 	const hand = [...picked]
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
-		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutesFor(a.goal) - minutesFor(b.goal))
+		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutesOf(a.goal) - minutesOf(b.goal))
 	const words = wordsForEach(
 		hand.map(({ goal }) => goal),
 		state,
 	)
 	return hand.map(({ goal, kind }, i) => {
 		const { heading, wayIn } = words[i] as (typeof words)[number]
-		const minutes = minutesFor(goal)
+		const minutes = minutesOf(goal)
 		const smallPrint = wayIn
 			? wayInLine(wayIn, minutes, dueSoon(goal, now))
 			: `${startWithCapital(describeMinutes(minutes))}. ${reasonFor(kind, goal, state, ctx)}`

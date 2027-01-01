@@ -21,6 +21,7 @@ function history(outcomes: ('done' | 'missed' | 'never')[]) {
 		if (outcome !== 'never') s.run({ type: 'agree', goalId: s.goal(title).id })
 		if (outcome === 'done')
 			s.run({ type: 'finish', goalId: s.goal(title).id, outcome: 'succeeded' })
+		if (outcome === 'missed') s.run({ type: 'putBack', goalId: s.goal(title).id })
 		s.setNow(at(i * 2 + 1))
 		s.run({ type: 'expire' })
 	})

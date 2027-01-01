@@ -13,8 +13,15 @@ export interface NotSavedYet {
 /** Rather than something Nudge recorded by itself. */
 const isSomeonesDoing = (change: NudgeEvent) =>
 	change.type !== 'asked' &&
+	change.type !== 'undone' &&
 	!(change.type === 'finished' && change.auto) &&
 	!(change.type === 'answered' && change.auto && change.effect.kind === 'step')
+
+/** What it's about. An undo goes by what it brings back. */
+function about(change: NudgeEvent): string[] {
+	if ('goals' in change) return change.goals.map((goal) => goal.id)
+	return change.type === 'undone' ? change.back.map(({ now }) => now) : [change.goalId]
+}
 
 /**
  * Puts changes the server wouldn't take into words. Null if they no longer matter: a goal that was
@@ -33,7 +40,7 @@ export function whatIsNotSaved(
 		return parentId ? mainGoal(parentId) : id
 	}
 	const goalsIn = (change: NudgeEvent) =>
-		('goals' in change ? change.goals.map((goal) => goal.id) : [change.goalId]).filter(
+		about(change).filter(
 			(id) => state.goals[id] && !(made.has(id) && state.goals[id].status === 'removed'),
 		)
 	const mattering = changes.filter((change) => goalsIn(change).length > 0)

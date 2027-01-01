@@ -234,22 +234,20 @@ export function mendCrossing(
 
 		const outcome = goal.status === 'succeeded' ? 'succeeded' : 'failed'
 		const goalId = goal.id
+		const tellNote = (title: string) => {
+			const note = reflection?.note
+			const nothing = { change: NOTHING, instead: NOTHING }
+			if (note) leftOut.push({ goalId: null, title, note, ...nothing, nowhere: 'noRoom' })
+		}
+		// It was undone elsewhere, so there's nothing to look back on.
+		if (state.goals[goalId]?.isUndone) return tellNote(goal.title)
 		if (isNews && state.goals[goalId]?.status === 'split') does({ type: 'complete', goalId })
 		else if (isNews) does({ type: 'finish', goalId, outcome })
 
 		const now = state.goals[goalId]
 		if (now && isOpen(now)) {
 			// It was missed here, and given more time elsewhere. There's nothing to look back on yet.
-			const { note } = reflection ?? {}
-			if (note)
-				leftOut.push({
-					goalId: null,
-					title: now.title,
-					change: NOTHING,
-					note,
-					instead: NOTHING,
-					nowhere: 'noRoom',
-				})
+			tellNote(now.title)
 			return
 		}
 		const isCounted = now?.status === outcome || now?.status === 'succeeded'

@@ -24,6 +24,10 @@ export function kindOf(goal: Pick<Goal, 'kind' | 'title' | 'status' | 'parentId'
 export const isGuess = (goal: Pick<Goal, 'guesses'>, part: Part) =>
 	goal.guesses?.[part] !== undefined
 
+/** Older goals can be without a size, so those are taken as middling. */
+export const minutesOf = ({ smart }: Pick<Goal, 'smart'>) => smart.minutes ?? MIDDLING_MINUTES
+const MIDDLING_MINUTES = 15
+
 /** The bigger job or goal this is a step of. */
 export const parentOf = (goal: Goal, state: NudgeState): Goal | undefined =>
 	goal.parentId ? state.goals[goal.parentId] : undefined

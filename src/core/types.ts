@@ -80,6 +80,8 @@ export interface Goal {
 	 * has it as removed, and couldn't open a list where something did.
 	 */
 	isClosed: boolean
+	/** Undone, so it never counts. What it says lives on in the copy it was replaced by, if any. */
+	isUndone: boolean
 }
 
 export interface NudgeState {

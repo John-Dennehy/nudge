@@ -186,8 +186,14 @@ export const eventSchema = z.discriminatedUnion('type', [
 		patch: editPatchSchema,
 		/** Only when Nudge filled in what an older goal was missing: what it guessed. */
 		guesses: guessesSchema.optional(),
-		/** What Nudge guessed again from a new name. It never replaces anything the person gave. */
-		guessedAgain: z.object({ specific: z.enum(['fair', 'unsure']) }).optional(),
+		/**
+		 * What Nudge guessed again: how to start, from a new name, or a day, as the one it had went by
+		 * while it was being done. It never replaces anything the person gave that still holds.
+		 */
+		guessedAgain: z
+			.object({ specific: z.enum(['fair', 'unsure']), dueAt: z.literal('unsure') })
+			.partial()
+			.optional(),
 	}),
 	/**
 	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before
@@ -213,6 +219,34 @@ export const eventSchema = z.discriminatedUnion('type', [
 		ifOpen: z.literal(true).optional(),
 		/** The goal that took its place, for a change of kind. Without that one, this one stays. */
 		replacedBy: id.optional(),
+		/** For an undo: only if nobody has changed it since this moment. */
+		asOf: isoTime.optional(),
+		/** For an undo: only if this one, which comes back in its place, is there. */
+		ifThere: id.optional(),
+	}),
+	/**
+	 * An undo. Nudge before ADR 10 can't reopen anything, so what comes back is a copy. This says
+	 * which copy carries on from what, and gives back what a copy can't have. That version takes no
+	 * notice of it, and only sees the copies.
+	 */
+	z.object({
+		...base,
+		type: z.literal('undone'),
+		back: z
+			.array(z.object({ was: id, now: id }))
+			.min(1)
+			.max(MAX_GOALS),
+		/** Steps that Nudge brought up meanwhile. They've gone again, as if they'd never been. */
+		never: z.array(id).max(MAX_GOALS),
+		/** What the bigger thing gets back, when it was a step. */
+		parent: z
+			.object({
+				goalId: id,
+				/** The question that's no longer waiting. */
+				cardId: id.nullable(),
+				ideas: z.array(z.object({ title: text, minutes })).max(3),
+			})
+			.optional(),
 	}),
 	/**
 	 * A result for something another device had changed or taken off meanwhile, so that it still

@@ -57,6 +57,7 @@ function createGoal(
 		reflection: null,
 		replacedBy: null,
 		isClosed: false,
+		isUndone: false,
 	}
 }
 
@@ -81,9 +82,28 @@ export const openSteps = (goals: NudgeState['goals'], parentId: string): Goal[] 
 /** Every goal a change is about, counting one that it takes the place of. */
 export function goalsIn(event: NudgeEvent): string[] {
 	if (event.type === 'removed' && event.replacedBy) return [event.goalId, event.replacedBy]
+	if (event.type === 'undone')
+		return [
+			...event.back.flatMap(({ was, now }) => [was, now]),
+			...event.never,
+			...(event.parent ? [event.parent.goalId] : []),
+		]
 	if (!('goals' in event)) return [event.goalId]
 	const before = event.type === 'dumped' ? [event.replaces, event.restores] : []
 	return [...event.goals.map(({ id }) => id), ...before.filter((id) => id !== undefined)]
+}
+
+/**
+ * How something went, whatever has happened to it since. Null if it never finished, or if that was
+ * undone.
+ */
+const resultOf = ({ finishedAt, cause, isUndone }: Goal) =>
+	finishedAt && !isUndone ? (cause ? 'failed' : 'succeeded') : null
+
+/** A list without the last one that's called this. */
+function withoutLast(titles: string[], title: string): string[] {
+	const at = titles.lastIndexOf(title)
+	return titles.filter((_, i) => i !== at)
 }
 
 const fail = (reason: string): ApplyResult => ({ ok: false, reason })
@@ -140,7 +160,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			}
 			if (event.type === 'dumped' && event.restores) {
 				const was = goals[event.restores]
-				if (was?.status !== 'removed' || was.replacedBy)
+				const isReplaced = was?.replacedBy && goals[was.replacedBy]?.status !== 'removed'
+				if (was?.status !== 'removed' || isReplaced)
 					return fail('It is on the list already, or never was')
 				update(was.id, { replacedBy: event.goals[0]?.id ?? null })
 			}
@@ -265,7 +286,11 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (event.guesses && goal.status !== 'shaping') return fail('Nothing is missing any more')
 			const again = event.guessedAgain
 			// They may have said how to start on another device meanwhile.
-			const isTheirs = again && !goal.guesses?.specific && goal.smart.specific !== goal.title
+			// Or given it a new day.
+			if (again?.dueAt && Date.parse(goal.smart.dueAt ?? '') > Date.parse(event.at))
+				return fail('Its day is still ahead')
+			const isTheirs =
+				again?.specific && !goal.guesses?.specific && goal.smart.specific !== goal.title
 			const smart = {
 				...goal.smart,
 				...event.patch,
@@ -311,6 +336,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const goal = goals[event.goalId]
 			if (!goal || goal.status === 'removed') return fail('Unknown goal')
 			if (event.ifOpen && !isOpen(goal)) return fail('It has finished since')
+			if (event.asOf && goal.updatedAt !== event.asOf) return fail('It has changed since')
+			if (event.ifThere && !goals[event.ifThere]) return fail('What it makes way for is not there')
 			if (event.replacedBy && !goals[event.replacedBy])
 				return fail('What takes its place is not there')
 			const removeTree = (id: string) => {
@@ -325,6 +352,40 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			}
 			removeTree(goal.id)
 			update(goal.id, { replacedBy: event.replacedBy ?? null })
+			break
+		}
+
+		case 'undone': {
+			const { back, never, parent } = event
+			if (back.some(({ was, now }) => !goals[was] || !goals[now]))
+				return fail('There is nothing to bring back')
+			const isBack = new Set(back.map(({ was }) => was))
+			for (const { was, now } of back) {
+				const { source, createdAt, startedAt, timesPutBack, stepsDone, retryOf } = goals[
+					was
+				] as Goal
+				update(now, { source, createdAt, startedAt, timesPutBack, stepsDone, retryOf })
+				order.splice(order.indexOf(now), 1)
+				order.splice(order.indexOf(was), 0, now)
+				// The steps it's had stay with it, as results that nothing more can happen to.
+				for (const step of Object.values(goals)) {
+					if (step.parentId !== was || isBack.has(step.id)) continue
+					const status = resultOf(step)
+					update(step.id, { parentId: now, ...(status ? { status, isClosed: true } : {}) })
+				}
+				const old = goals[was] as Goal
+				const bigger = old.parentId ? goals[old.parentId] : undefined
+				if (bigger && !isBack.has(bigger.id) && resultOf(old) === 'succeeded')
+					update(bigger.id, { stepsDone: withoutLast(bigger.stepsDone, old.title) })
+				update(was, { replacedBy: now, isUndone: true })
+			}
+			for (const id of never) if (goals[id]?.status === 'removed') update(id, { isUndone: true })
+			const bigger = parent && goals[parent.goalId]
+			if (bigger)
+				update(bigger.id, {
+					ideas: [...parent.ideas, ...bigger.ideas],
+					...(bigger.card?.id === parent.cardId ? { card: null } : {}),
+				})
 			break
 		}
 

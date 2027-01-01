@@ -2,9 +2,9 @@ import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
 import { describeMinutes, endOfDay } from './dates'
 import { isNotForAList } from './distress'
-import { guessLookAgain, guessParts } from './guess'
+import { guessDue, guessLookAgain, guessParts } from './guess'
 import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
-import { isGuess, kindOf, partOf, type Typed } from './kinds'
+import { isGuess, kindOf, minutesOf, partOf, type Typed } from './kinds'
 import { JUST_START } from './olderSteps'
 import { knownTask } from './smallTasks'
 import {
@@ -29,6 +29,7 @@ import type {
 	Reflection,
 	Smart,
 } from './types'
+import { undo } from './undo'
 import { type Draft, guessKind, meaningful, stepFrom } from './untangle'
 
 /**
@@ -47,8 +48,8 @@ export type Command =
 	| { type: 'expire' }
 	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
 	| { type: 'remove'; goalId: string }
-	/** Undoes that, straight after. */
-	| { type: 'restore'; goalId: string }
+	/** Takes back what someone just did. `before` is the list as it was before they did it. */
+	| { type: 'undo'; before: NudgeState; did: NudgeEvent[] }
 	| ({ type: 'edit'; goalId: string } & Change)
 	/** "Yes, that's right": the guesses they were shown are theirs from now on. */
 	| { type: 'confirm'; each: { goalId: string; seen: Seen }[] }
@@ -79,7 +80,7 @@ export interface DecideContext {
 export type Decision = { ok: true; events: NudgeEvent[] } | { ok: false; message: string }
 
 /** An event without its id and time, which decide() adds. */
-type EventBody = NudgeEvent extends infer E
+export type EventBody = NudgeEvent extends infer E
 	? E extends NudgeEvent
 		? Omit<E, 'id' | 'at'>
 		: never
@@ -362,10 +363,16 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		}
 
 		case 'agree':
-			return check(state, [event({ type: 'agreed', goalId: command.goalId })])
+			return check(state, [
+				event({ type: 'agreed', goalId: command.goalId }),
+				...freshDay(state.agreedId, state, ctx),
+			])
 
 		case 'putBack':
-			return check(state, [event({ type: 'putBack', goalId: command.goalId })])
+			return check(state, [
+				event({ type: 'putBack', goalId: command.goalId }),
+				...freshDay(command.goalId, state, ctx),
+			])
 
 		case 'finish': {
 			const goal = state.goals[command.goalId]
@@ -383,13 +390,15 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		}
 
 		case 'expire': {
-			// Goals whose due date has passed fail by themselves: no one has to mark them.
+			// Goals whose due date has passed fail by themselves: no one has to mark them. Not the one
+			// being done, as no one should be told they've failed halfway through.
 			const events: NudgeEvent[] = []
 			let current = state
 			const overdue = listGoals(
 				state,
 				(g) =>
 					isToDo(g) &&
+					g.id !== state.agreedId &&
 					g.smart.dueAt !== null &&
 					Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
 					!isNotForAList(g, state),
@@ -461,33 +470,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			])
 		}
 
-		case 'restore': {
-			const goal = state.goals[command.goalId]
-			if (goal?.status !== 'removed' || goal.replacedBy)
-				return no('That goal is not there any more.')
-			// A removed goal stays removed, as Nudge before ADR 10 has to agree, so these are copies.
-			const copy = ({ card: _, ...was }: Goal, parentId: string | null): NewGoal => ({
-				id: ctx.newId(),
-				title: was.title,
-				parentId,
-				smart: was.smart,
-				card: null,
-				...(was.kind ? { kind: was.kind } : {}),
-				...(was.guesses ? { guesses: was.guesses } : {}),
-				...(was.pace ? { pace: was.pace } : {}),
-				...(was.ideas.length ? { ideas: was.ideas } : {}),
-				...(was.isOrdinary ? { isOrdinary: true } : {}),
-			})
-			const back = copy(goal, goal.parentId)
-			const wentToo = (step: Goal) =>
-				step.parentId === goal.id &&
-				step.status === 'removed' &&
-				step.updatedAt === goal.updatedAt &&
-				!step.finishedAt
-			const steps = listGoals(state, wentToo).map((step) => copy(step, back.id))
-			return check(state, [
-				event({ type: 'dumped', text: '', goals: [back, ...steps], restores: goal.id }),
-			])
+		case 'undo': {
+			const undone = undo(state, command, ctx)
+			return 'message' in undone ? no(undone.message) : check(state, undone.events)
 		}
 
 		case 'complete': {
@@ -624,6 +609,18 @@ function asTheirs(goal: Goal, seen: Seen): EventBody | null {
 		patch,
 		guesses: withoutGuesses(goal.guesses, agreed) ?? {},
 	}
+}
+
+/**
+ * A new day for the one that was being done, if its day went by meanwhile. Otherwise putting it back
+ * would be what fails it.
+ */
+function freshDay(goalId: string | null, state: NudgeState, ctx: DecideContext): NudgeEvent[] {
+	const goal = goalId ? state.goals[goalId] : undefined
+	if (!goal?.smart.dueAt || Date.parse(goal.smart.dueAt) > ctx.now.getTime()) return []
+	const dueAt = guessDue(minutesOf(goal), ctx.now, ctx.calibration)
+	const base = { id: ctx.newId(), at: ctx.now.toISOString(), goalId: goal.id }
+	return [{ ...base, type: 'edited', patch: { dueAt }, guessedAgain: { dueAt: 'unsure' } }]
 }
 
 /** Fills in what an older goal was still being asked about. What it has already stays. */

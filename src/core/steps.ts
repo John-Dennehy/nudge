@@ -97,9 +97,9 @@ export function firstStep(title: string, kind: GoalKind, taken: ReadonlySet<stri
 	return (choices.find((step) => !isTaken(step, taken)) ?? choices[0]) as NextStep
 }
 
-/** Every step there has been, the latest last. */
+/** Every step there has been, the latest last. One that was undone never was. */
 const stepsOf = (parentId: string, state: NudgeState) =>
-	listGoals(state, (goal) => goal.parentId === parentId)
+	listGoals(state, (goal) => goal.parentId === parentId && !goal.isUndone)
 
 /** How many of the latest steps in a row were missed. */
 export function missesInARow(parentId: string, state: NudgeState): number {

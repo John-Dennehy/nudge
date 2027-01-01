@@ -44,16 +44,19 @@ export function quietProgress(
 		const add = (key: keyof ProgressCounts, amount = 1) => {
 			for (const c of counts) c[key] += amount
 		}
+		// What was undone never happened.
+		if ('goalId' in event && state.goals[event.goalId]?.isUndone && event.type !== 'answered')
+			continue
 		switch (event.type) {
 			case 'dumped':
-				// Calling something a different kind of thing isn't another thought, and nor is undoing
-				// "Forget this one". Steps are Nudge's own.
+				// Calling something a different kind of thing isn't another thought, and nor is an
+				// undo. Steps are Nudge's own.
 				if (!event.replaces && !event.restores)
 					add('untangled', event.goals.filter(({ parentId }) => !parentId).length)
 				break
 			case 'answered':
 				if (!event.auto) add('untangled')
-				if (event.effect.kind === 'complete') add('done')
+				if (event.effect.kind === 'complete' && !state.goals[event.goalId]?.isUndone) add('done')
 				break
 			case 'finished':
 				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
