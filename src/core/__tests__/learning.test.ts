@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { CARD_QUESTIONS } from '../cards'
+import { KIND_NAMES } from '../kinds'
 import { curateNudges, moreDueSoon, passOver, readyGoals } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
+import { allPlaybookText } from '../playbooks'
 import { quietProgress } from '../progress'
-import { allTemplateText } from '../templates'
+import { allTaskText } from '../smallTasks'
 import { NOW, session } from './helpers'
 
 const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000)
@@ -174,19 +176,20 @@ describe('focus cards', () => {
 
 	it('keeps a second try on the cards because it still matters', () => {
 		const s = readyList()
+		s.dump('hoover the stairs next week')
 		const desk = s.goal('Tidy the desk')
 		s.run({ type: 'agree', goalId: desk.id })
 		s.run({ type: 'putBack', goalId: desk.id })
 		s.run({ type: 'agree', goalId: desk.id })
 		s.run({ type: 'putBack', goalId: desk.id })
-		const report = s.goal('Write the report')
-		s.run({ type: 'agree', goalId: report.id })
-		s.run({ type: 'putBack', goalId: report.id })
-		s.run({ type: 'agree', goalId: report.id })
-		s.run({ type: 'putBack', goalId: report.id })
+		const stairs = s.goal('Hoover the stairs')
+		s.run({ type: 'agree', goalId: stairs.id })
+		s.run({ type: 'putBack', goalId: stairs.id })
+		s.run({ type: 'agree', goalId: stairs.id })
+		s.run({ type: 'putBack', goalId: stairs.id })
 		const shown = cards(s).map((n) => n.goalId)
 		expect(shown).toContain(desk.id)
-		expect(shown).toContain(report.id)
+		expect(shown).toContain(stairs.id)
 	})
 
 	it.each([2, 3, 5])('fills a screen with room for %i, from the quick win to the frog', (count) => {
@@ -258,7 +261,12 @@ describe('quiet progress', () => {
 
 describe('plain English', () => {
 	it('holds for every suggestion and question Nudge can show', () => {
-		const text = [...allTemplateText(), ...CARD_QUESTIONS]
+		const text = [
+			...allPlaybookText(),
+			...allTaskText(),
+			...Object.values(KIND_NAMES),
+			...CARD_QUESTIONS,
+		]
 		expect(text.filter((t) => !isPlainEnglish(t))).toEqual([])
 	})
 

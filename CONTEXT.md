@@ -11,11 +11,27 @@ Unstructured text from the user. Nudge splits it into separate goals and guesses
 _Avoid_: Task creation form, ticket submission
 
 **SMART Goal**:
-A goal with all five parts in place: **Specific** (the first physical action), **Measurable** (what done looks like), **Achievable** (a size in minutes that fits the user's track record), **Relevant** (why it matters, or the bigger goal it serves) and **Time-bound** (a due date). A goal can't be started until all five are there. A goal too big to start is split into Steps instead.
+A goal with all five parts in place: **Specific** (the first physical action), **Measurable** (what done looks like), **Achievable** (a size in minutes that fits the user's track record), **Relevant** (why it matters, or the bigger goal it serves) and **Time-bound** (a due date). A goal can't be started until all five are there. Something too big to start is a Bigger Job or a Long-term Goal instead.
 _Avoid_: Epic, project, composite task, backlog item
 
+**Quick Task**:
+One thing to do in one go, in minutes. Steps are quick tasks too. Only these go on notes (ADR 10).
+_Avoid_: To-do item, ticket
+
+**Bigger Job**:
+Something with an end that takes several steps, such as sorting the garage. It has a sign that it's finished, but no size anyone could trust.
+_Avoid_: Project, epic
+
+**Long-term Goal**:
+Somewhere to get to over weeks or months, such as getting fit. It has a sign of getting there, a pace instead of minutes, and a date to get there by or to look at it again. Only the person ends one. It never fails because a step did.
+_Avoid_: Objective, OKR, milestone
+
+**Guess**:
+A part of a goal that Nudge filled in, kept as **fair** or **unsure**. Anything else came from the person. A guessed date is never urgent.
+_Avoid_: Confidence score, default value
+
 **Step**:
-A small goal (about 2 to 15 minutes) under a bigger goal. Nudge tracks the bigger goal quietly and asks for the next step when one finishes, so the user never manages a tree.
+A small goal (about 2 to 15 minutes) under a bigger job or a long-term goal. When one is done, missed or removed, Nudge brings up the next by itself, so the user never manages a tree.
 _Avoid_: Subtask, child ticket
 
 **Clarification Card** (retired, ADR 9):
@@ -30,12 +46,17 @@ _Avoid_: Confidence score, completion percentage
 The one goal being worked on now. Shown with its five parts and its due date as a date, never as a countdown.
 _Avoid_: In progress list, active sprint, WIP column
 
+**Not for a List**:
+Words about danger, abuse or grief. They never become a goal and are never kept. Nudge says who the person can talk to instead (ADR 11).
+_Avoid_: crisis mode, risk, detection, trigger
+
 **Focus Cards**:
 The few goals on the main screen (5 on a computer, 3 on a phone, 2 on a very small screen), from a tiny quick win to the frog (the important thing being avoided). Anything due within a day comes first. Each says what it's about, how long it takes, and in one short line the way in, when it's due, or why it's there. The full list sits below them (ADR 9).
 _Avoid_: Kanban columns, backlog ranking, an energy check before showing anything
 
 **Failed**:
-A goal that wasn't done by its due date, or that the user says didn't happen. Goals fail by themselves when their date passes, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when their date passes, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+If several were missed, only the latest is brought up, and one calm line offers the others back.
 _Avoid_: Shelved, dropped, abandoned, softened labels that hide it
 
 **Reflection**:

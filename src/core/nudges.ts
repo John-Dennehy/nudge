@@ -1,7 +1,9 @@
 import type { Calibration } from './calibration'
 import { describeDue, describeMinutes } from './dates'
+import { isNotForAList } from './distress'
 import { listGoals } from './journal'
-import { parentOf, startWithCapital, wayInLine, wordsForEach } from './noteWords'
+import { isGuess, kindOf, parentOf } from './kinds'
+import { startWithCapital, wayInLine, wordsForEach } from './noteWords'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
@@ -41,7 +43,8 @@ export const minutesFor = (goal: Goal) => goal.smart.minutes ?? LITTLE_MINUTES
 const dueIn = (g: Goal, now: Date) =>
 	g.smart.dueAt ? Date.parse(g.smart.dueAt) - now.getTime() : Number.POSITIVE_INFINITY
 
-const isUrgent = (g: Goal, now: Date) => dueIn(g, now) <= URGENT_WITHIN
+/** Only a day the person gave can be urgent. One Nudge guessed would crowd out what matters. */
+const isUrgent = (g: Goal, now: Date) => !isGuess(g, 'dueAt') && dueIn(g, now) <= URGENT_WITHIN
 
 /** The day it's due, if that's soon enough to mention. */
 const dueSoon = (g: Goal, now: Date) =>
@@ -125,7 +128,9 @@ export function passOver(
 	return [...(allSeen ? [] : passedOver), ...turnedDown]
 }
 
-export const readyGoals = (state: NudgeState) => listGoals(state, (g) => g.status === 'ready')
+/** What can be offered now: quick tasks and steps, never a bigger job or a long-term goal. */
+export const readyGoals = (state: NudgeState) =>
+	listGoals(state, (g) => g.status === 'ready' && kindOf(g) === 'task' && !isNotForAList(g, state))
 
 export function curateNudges(
 	state: NudgeState,

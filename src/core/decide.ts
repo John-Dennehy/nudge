@@ -1,10 +1,33 @@
 import type { Calibration } from './calibration'
-import { type CardContext, makeStep, nextCard, nextStepCard } from './cards'
-import { endOfDay, findDue, parseMinutes } from './dates'
-import { guessSmart } from './guess'
-import { apply, isComplete, listGoals } from './journal'
-import type { EditPatch, Goal, NewGoal, NudgeEvent, NudgeState, Reflection } from './types'
-import type { Draft } from './untangle'
+import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
+import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
+import { isNotForAList } from './distress'
+import { guessLookAgain, guessParts } from './guess'
+import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
+import { isGuess, kindOf } from './kinds'
+import { JUST_START } from './olderSteps'
+import {
+	type Bigger,
+	firstStep,
+	isNearlyDue,
+	isResting,
+	makeStep,
+	missesInARow,
+	nextStep,
+	PART_OF,
+	suits,
+} from './steps'
+import type {
+	EditPatch,
+	Goal,
+	GoalKind,
+	NewGoal,
+	NudgeEvent,
+	NudgeState,
+	Reflection,
+	Smart,
+} from './types'
+import { type Draft, meaningful } from './untangle'
 
 /**
  * Commands are what a person asks for ("I did it", "this one"). decide() turns a command into
@@ -23,7 +46,21 @@ export type Command =
 	| { type: 'expire' }
 	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
 	| { type: 'remove'; goalId: string }
-	| { type: 'edit'; goalId: string; title?: string; patch: EditPatch }
+	| ({ type: 'edit'; goalId: string } & Change)
+	/** Only the person can say that a bigger job or a long-term goal is done. */
+	| { type: 'complete'; goalId: string }
+	/** "Yes, I still want this": look at it again later. */
+	| { type: 'keepWanting'; goalId: string }
+
+/** What someone changed about a goal. */
+export interface Change {
+	title?: string
+	patch: EditPatch
+	kind?: GoalKind
+	pace?: string
+	/** The person says the new name is nothing worrying, whatever it sounds like (ADR 11). */
+	isOrdinary?: true
+}
 
 export interface DecideContext {
 	now: Date
@@ -43,27 +80,46 @@ type EventBody = NudgeEvent extends infer E
 const no = (message: string): Decision => ({ ok: false, message })
 
 /**
- * Turns a draft from either engine into goals, with every part guessed: Nudge never asks. A
- * small draft becomes one goal that's ready to start. A big one becomes a bigger goal plus its
- * first small step, which is ready to start.
+ * Turns a draft from either engine into goals, with every part guessed: Nudge never asks. A quick
+ * task is ready to start. Anything bigger comes with its first small step, which is ready to start.
+ * `taken` is what's already on the list, so that two goals don't begin with the same step.
  */
-export function draftToGoals(draft: Draft, ctx: CardContext): NewGoal[] {
-	const smart = guessSmart(draft, ctx.now, ctx.calibration)
-	if (!draft.big) {
-		return [{ id: ctx.newId(), title: draft.title, parentId: null, smart, card: null }]
-	}
-	const parent: NewGoal = {
+export function draftToGoals(
+	draft: Draft,
+	ctx: CardContext,
+	taken: ReadonlySet<string> = new Set(),
+): NewGoal[] {
+	const { smart, pace, guesses } = guessParts(draft, ctx.now, ctx.calibration)
+	const goal: NewGoal = {
 		id: ctx.newId(),
 		title: draft.title,
 		parentId: null,
-		smart: { ...smart, specific: null, measurable: null, dueAt: draft.dueAt },
+		smart,
 		card: null,
+		kind: draft.kind,
+		guesses,
+		...(draft.isOrdinary ? { isOrdinary: true } : {}),
 	}
-	const [first] = draft.starters
-	if (!first) return [{ ...parent, smart }]
-	const minutes = Math.max(2, Math.round(first.minutes * ctx.calibration.minutesFactor))
-	return [parent, makeStep(parent, first.title, minutes, ctx)]
+	if (draft.kind === 'task') return [goal]
+	const [suggested, ...ideas] = draft.steps
+	const first = suggested ?? firstStep(draft.title, draft.kind, taken)
+	return [
+		{ ...goal, ...(pace ? { pace } : {}), ...(ideas.length ? { ideas } : {}) },
+		makeStep({ ...goal, guesses, kind: draft.kind }, first, ctx),
+	]
 }
+
+/** Every draft in turn, each knowing which steps the ones before it took. */
+function draftsToGoals(drafts: Draft[], state: NudgeState, ctx: CardContext): NewGoal[] {
+	const taken = new Set(listGoals(state, (goal) => goal.status === 'ready').map((g) => g.title))
+	return drafts.flatMap((draft) => {
+		const goals = draftToGoals(draft, ctx, taken)
+		for (const { title } of goals) taken.add(title)
+		return goals
+	})
+}
+
+const asBigger = (goal: Goal): Bigger => ({ ...goal, kind: kindOf(goal) })
 
 /** A smaller, kinder second try, sized by what the miss taught. */
 export function retryFor(goal: Goal, reflection: Reflection, ctx: CardContext): NewGoal {
@@ -71,26 +127,32 @@ export function retryFor(goal: Goal, reflection: Reflection, ctx: CardContext): 
 	const shrink =
 		goal.cause === 'never-started' || reflection.overwhelmed || reflection.reasonable === false
 	const retryMinutes = shrink ? Math.max(2, Math.round(minutes / 2)) : minutes
-	const title =
-		goal.cause === 'never-started'
-			? `Just start: ${lowerFirst(goal.smart.specific ?? goal.title)}`
-			: goal.title
+	const neverStarted = goal.cause === 'never-started'
+	const firstThing = (goal.smart.specific ?? goal.title).replace(JUST_START, '')
+	const title = neverStarted ? `${JUST_START}${lowerFirst(firstThing)}` : goal.title
 	const days = Math.max(1, (shrink ? 2 : 1) + ctx.calibration.dueShiftDays)
 	return {
 		id: ctx.newId(),
 		title,
 		parentId: goal.parentId,
 		smart: {
-			specific: goal.cause === 'never-started' ? title : (goal.smart.specific ?? goal.title),
-			measurable:
-				goal.cause === 'never-started'
-					? "I've made a start"
-					: (goal.smart.measurable ?? "It's done"),
+			specific: neverStarted ? title : (goal.smart.specific ?? goal.title),
+			measurable: neverStarted
+				? `I’ve spent ${describeMinutes(retryMinutes)} on it`
+				: (goal.smart.measurable ?? 'There’s nothing left to do on it'),
 			minutes: retryMinutes,
 			relevant: goal.smart.relevant ?? 'Trying again',
 			dueAt: endOfDay(ctx.now, days).toISOString(),
 		},
 		card: null,
+		kind: 'task',
+		guesses: {
+			...goal.guesses,
+			...(neverStarted ? { specific: 'fair', measurable: 'fair' } : {}),
+			minutes: 'fair',
+			dueAt: 'unsure',
+		},
+		...(goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
 }
 
@@ -98,35 +160,83 @@ function lowerFirst(text: string): string {
 	return text.charAt(0).toLowerCase() + text.slice(1)
 }
 
-/** The parent's next-step question, once a step finishes and nothing else of it is open. */
-function followUpForParent(
-	state: NudgeState,
-	step: Goal,
-	succeeded: boolean,
-	ctx: DecideContext,
-	at: string,
-): NudgeEvent[] {
-	if (!step.parentId) return []
-	const parent = state.goals[step.parentId]
+type Ended = 'succeeded' | 'failed' | 'removed'
+
+/**
+ * What comes after a step: a sensible next one, or another way in if it was missed or turned down.
+ * `state` is from before the step ended. Recorded as a question Nudge answered itself, which Nudge
+ * before ADR 10 can follow too.
+ */
+function followUp(state: NudgeState, step: Goal, ended: Ended, ctx: DecideContext): NudgeEvent[] {
+	const parent = step.parentId ? state.goals[step.parentId] : undefined
 	if (parent?.status !== 'split') return []
-	const stillOpen = listGoals(
-		state,
-		(g) =>
-			g.parentId === parent.id &&
-			g.id !== step.id &&
-			['shaping', 'ready', 'agreed'].includes(g.status),
-	)
-	if (stillOpen.length) return []
-	const stepsDone = succeeded ? [...parent.stepsDone, step.title] : parent.stepsDone
+	const missed = step.startedAt ? 'ran-out-of-time' : 'never-started'
+	const ending: Goal = { ...step, status: ended, cause: ended === 'failed' ? missed : null }
+	const after = { ...state, goals: { ...state.goals, [step.id]: ending } }
+	if (openSteps(after.goals, parent.id).length || isResting(parent.id, after, ctx.now)) return []
+	return bringUpNext(after, parent, ended === 'succeeded', ctx)
+}
+
+/** Picks the next step of something bigger and puts it on the list. `state` has none open for it. */
+function bringUpNext(
+	state: NudgeState,
+	parent: Goal,
+	didItWork: boolean,
+	ctx: DecideContext,
+): NudgeEvent[] {
+	if (isNotForAList(parent, state)) return []
+	const about = { goalId: parent.id, at: ctx.now.toISOString() }
+	const next = nextStep(parent, state, didItWork)
+	if (!next) {
+		const card = isThatAllCard(parent.title, ctx)
+		return [{ id: ctx.newId(), type: 'asked', card, auto: true, ...about }]
+	}
+	const card = chosenStepCard(parent.title, next, ctx)
+	const missesBefore = missesInARow(parent.id, state)
 	return [
+		{ id: ctx.newId(), type: 'asked', card, auto: true, ...about },
 		{
 			id: ctx.newId(),
-			at,
-			type: 'asked',
-			goalId: parent.id,
-			card: nextStepCard(parent.title, stepsDone, ctx),
+			type: 'answered',
+			cardId: card.id,
+			optionId: card.options[0]?.id ?? null,
+			answer: next.title,
+			effect: { kind: 'step', step: makeStep(asBigger(parent), next, ctx, { missesBefore }) },
+			auto: true,
+			...about,
 		},
 	]
+}
+
+/**
+ * A step for a job can make no sense for a long-term goal, such as "Jot down what needs doing" for
+ * "Get fit". If Nudge chose it and it hasn't been started, one that suits the new kind replaces it.
+ */
+function betterStep(
+	state: NudgeState,
+	reshaped: NudgeEvent,
+	goalId: string,
+	ctx: DecideContext,
+): NudgeEvent[] {
+	const result = apply(state, reshaped)
+	const goal = result.ok && result.state.goals[goalId]
+	const [step, ...others] = openSteps(state.goals, goalId)
+	if (!goal || !step || others.length) return []
+	// Once the person has started it, or changed anything about it, it's theirs.
+	const isNudges =
+		step.status === 'ready' &&
+		!step.startedAt &&
+		(['specific', 'measurable', 'minutes'] as const).every((part) => isGuess(step, part)) &&
+		(step.smart.relevant ?? PART_OF).startsWith(PART_OF)
+	if (!isNudges || suits(step.title, goal)) return []
+	const removed: NudgeEvent = {
+		id: ctx.newId(),
+		at: ctx.now.toISOString(),
+		type: 'removed',
+		goalId: step.id,
+		ifOpen: true,
+	}
+	return [removed, ...followUp(result.state, step, 'removed', ctx)]
 }
 
 /** Reads a write-in answer for the part a card is asking about. */
@@ -135,7 +245,10 @@ function readWriteIn(goal: Goal, text: string, ctx: DecideContext) {
 	switch (about) {
 		case 'split':
 		case 'next':
-			return { kind: 'step' as const, step: makeStep(goal, text, 10, ctx) }
+			return {
+				kind: 'step' as const,
+				step: makeStep(asBigger(goal), { title: text, minutes: 10 }, ctx, { isTheirs: true }),
+			}
 		case 'minutes': {
 			const minutes = parseMinutes(text)
 			return minutes
@@ -164,8 +277,12 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 	switch (command.type) {
 		case 'dump':
 		case 'import': {
-			if (!command.drafts.length) return no('There was nothing to untangle there.')
-			const goals = command.drafts.flatMap((d) => draftToGoals(d, ctx))
+			const { drafts } = command
+			if (!drafts.length) return no('There was nothing to untangle there.')
+			// Whoever read them takes these out and says so. Leaving one off here would go unnoticed.
+			if (drafts.some(({ distress }) => distress))
+				return no('Nudge couldn’t add that. Nothing has been saved.')
+			const goals = draftsToGoals(drafts, state, ctx)
 			return {
 				ok: true,
 				events: [
@@ -194,7 +311,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 					chosen.effect.kind === 'step'
 						? {
 								kind: 'step',
-								step: makeStep(goal, chosen.effect.title, chosen.effect.minutes, ctx),
+								step: makeStep(asBigger(goal), chosen.effect, ctx),
 							}
 						: chosen.effect
 			} else {
@@ -237,10 +354,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				auto: false,
 				cause,
 			})
-			return check(state, [
-				finished,
-				...followUpForParent(state, goal, command.outcome === 'succeeded', ctx, at),
-			])
+			return check(state, [finished, ...followUp(state, goal, command.outcome, ctx)])
 		}
 
 		case 'expire': {
@@ -252,7 +366,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				(g) =>
 					['shaping', 'ready', 'agreed'].includes(g.status) &&
 					g.smart.dueAt !== null &&
-					Date.parse(g.smart.dueAt) <= ctx.now.getTime(),
+					Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
+					!isNotForAList(g, state),
 			)
 			for (const goal of overdue) {
 				const fresh = current.goals[goal.id]
@@ -265,7 +380,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 						auto: true,
 						cause: fresh.startedAt ? 'ran-out-of-time' : 'never-started',
 					}),
-					...followUpForParent(current, fresh, false, ctx, at),
+					...followUp(current, fresh, 'failed', ctx),
 				]
 				const result = check(current, batch)
 				if (!result.ok) continue
@@ -275,44 +390,223 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				}
 				events.push(...result.events)
 			}
+			// One that was resting starts again when a day the person gave comes near.
+			const isWaiting = (goal: Goal) =>
+				goal.status === 'split' &&
+				!goal.card &&
+				isNearlyDue(goal, ctx.now) &&
+				!openSteps(current.goals, goal.id).length
+			for (const goal of listGoals(current, isWaiting)) {
+				const result = check(current, bringUpNext(current, goal, false, ctx))
+				if (result.ok) events.push(...result.events)
+			}
 			return { ok: true, events }
 		}
 
 		case 'reflect': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
+			// A bigger thing has another way in by now, and two at once would be a lot. Or it's resting.
+			const hasAnotherWayIn =
+				goal.parentId !== null &&
+				(openSteps(state.goals, goal.parentId).length > 0 ||
+					isResting(goal.parentId, state, ctx.now))
 			const retry =
-				command.retry && goal.status === 'failed' ? retryFor(goal, command.reflection, ctx) : null
+				command.retry && goal.status === 'failed' && !hasAnotherWayIn
+					? retryFor(goal, command.reflection, ctx)
+					: null
 			return check(state, [
 				event({ type: 'reflected', goalId: goal.id, reflection: command.reflection, retry }),
 			])
 		}
 
-		case 'remove':
-			return check(state, [event({ type: 'removed', goalId: command.goalId })])
+		case 'remove': {
+			const goal = state.goals[command.goalId]
+			if (!goal) return no('That goal is not there any more.')
+			return check(state, [
+				event({ type: 'removed', goalId: goal.id }),
+				...followUp(state, goal, 'removed', ctx),
+			])
+		}
+
+		case 'complete': {
+			const goal = state.goals[command.goalId]
+			if (goal?.status !== 'split') return no('That goal is not there any more.')
+			const card = isThatAllCard(goal.title, ctx)
+			const thatsAll = card.options.find(({ effect }) => effect.kind === 'complete')
+			return check(state, [
+				...openSteps(state.goals, goal.id).map(({ id }) =>
+					event({ type: 'removed', goalId: id, ifOpen: true }),
+				),
+				event({ type: 'asked', goalId: goal.id, card, auto: true }),
+				event({
+					type: 'answered',
+					goalId: goal.id,
+					cardId: card.id,
+					optionId: thatsAll?.id ?? null,
+					answer: thatsAll?.label ?? goal.title,
+					effect: { kind: 'complete' },
+					auto: true,
+				}),
+			])
+		}
+
+		case 'keepWanting': {
+			const goal = state.goals[command.goalId]
+			if (!goal) return no('That goal is not there any more.')
+			const needsAStep =
+				goal.status === 'split' && !goal.card && !openSteps(state.goals, goal.id).length
+			const isTheirDayAhead =
+				!isGuess(goal, 'dueAt') && Date.parse(goal.smart.dueAt ?? '') > ctx.now.getTime()
+			if (isTheirDayAhead)
+				return check(state, needsAStep ? bringUpNext(state, goal, false, ctx) : [])
+
+			const dueAt = guessLookAgain(kindOf(goal), ctx.now, ctx.calibration)
+			const kept = { ...goal, guesses: { ...goal.guesses, dueAt: 'unsure' as const } }
+			return check(state, [
+				event({ type: 'reshaped', goalId: goal.id, patch: { dueAt }, guesses: kept.guesses }),
+				...(needsAStep ? bringUpNext(state, kept, false, ctx) : []),
+			])
+		}
 
 		case 'edit': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
-			const patch = Object.fromEntries(
-				Object.entries(command.patch).filter(
-					([key, value]) => goal.smart[key as keyof EditPatch] !== value,
-				),
-			) as EditPatch
-			const title = command.title?.trim()
-			const newTitle = title && title !== goal.title ? title : undefined
-			if (patch.dueAt && Date.parse(patch.dueAt) <= ctx.now.getTime())
-				return no('Pick today or a later day.')
-			if (!newTitle && !Object.keys(patch).length) return { ok: true, events: [] }
-			return check(state, [
-				event({
-					type: 'edited',
-					goalId: goal.id,
-					...(newTitle ? { title: newTitle } : {}),
-					patch,
-				}),
-			])
+			const change = whatChanged(goal, command)
+			if (change.patch.dueAt && Date.parse(change.patch.dueAt) <= ctx.now.getTime())
+				return no(PASSED_DAY)
+			const { title, patch, kind, pace } = change
+			if (!title && !kind && !pace && !Object.keys(patch).length) return { ok: true, events: [] }
+
+			const isSplit = goal.status === 'split'
+			if (kind && (kind === 'task' || !isSplit)) {
+				const draft = asAnotherKind(goal, change, kind, ctx.now)
+				// A quick task has no steps, so what they said about the open one goes to the task.
+				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
+				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
+				const goals = draftsToGoals([draft], state, ctx)
+				return check(state, [
+					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
+					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
+				])
+			}
+			if (isSplit) {
+				const reshaped = event(reshape(goal, change, ctx))
+				return check(state, [reshaped, ...(kind ? betterStep(state, reshaped, goal.id, ctx) : [])])
+			}
+			return check(state, [event({ type: 'edited', goalId: goal.id, ...newName(change), patch })])
 		}
+	}
+}
+
+/** What to say about a day that has been. */
+export const PASSED_DAY = 'Pick today or a later day.'
+
+/** Only what's really different from before. */
+function whatChanged(goal: Goal, { title, patch, kind, pace, isOrdinary }: Change): Change {
+	const changed = Object.fromEntries(
+		Object.entries(patch).filter(([part, value]) => goal.smart[part as keyof EditPatch] !== value),
+	) as EditPatch
+	const newTitle = title?.trim()
+	const isRenamed = Boolean(newTitle) && newTitle !== goal.title
+	// If the first thing to do was just its name, it still is.
+	if (isRenamed && newTitle && goal.smart.specific === goal.title && !changed.specific)
+		changed.specific = newTitle
+	return {
+		...(isRenamed ? { title: newTitle, ...(isOrdinary ? { isOrdinary } : {}) } : {}),
+		...(kind && kind !== kindOf(goal) ? { kind } : {}),
+		...(pace?.trim() && pace.trim() !== goal.pace ? { pace: pace.trim() } : {}),
+		patch: changed,
+	}
+}
+
+/** The new name, if it has one, for the event that records it. */
+const newName = ({ title, isOrdinary }: Change) =>
+	title ? { title, ...(isOrdinary ? { isOrdinary } : {}) } : {}
+
+/** A change to something bigger. Between a job and a long-term goal, only what was guessed moves. */
+function reshape(goal: Goal, asked: Change, { now, calibration }: DecideContext): EventBody {
+	const { title = goal.title, patch, kind = kindOf(goal), pace } = asked
+	const given = [...Object.keys(patch), ...(pace ? ['pace'] : [])]
+	const change = { type: 'reshaped' as const, goalId: goal.id }
+	const renamed = newName(asked)
+	if (kind === 'task' || kind === kindOf(goal)) {
+		const guesses = withoutGuesses(goal.guesses, given) ?? {}
+		return { ...change, ...renamed, ...(pace ? { pace } : {}), patch, guesses }
+	}
+	const said = { ...whatIsTheirs(goal), ...patch }
+	const draft: Draft = {
+		title,
+		kind,
+		kindIs: 'theirs',
+		said,
+		hunches: {},
+		steps: [],
+		distress: null,
+	}
+	const parts = guessParts(draft, now, calibration)
+	const newPace = pace ?? parts.pace
+	return {
+		...change,
+		kind,
+		...renamed,
+		...(newPace ? { pace: newPace } : {}),
+		patch: parts.smart,
+		guesses: withoutGuesses(parts.guesses, given) ?? {},
+	}
+}
+
+/** Before ADR 10 a guessed day was never this far off, so one that is came from the person. */
+const FURTHER_THAN_OLDER_GUESSES = 3 * 24 * 60 * 60 * 1000
+
+/** The parts of a goal that came from the person, as far as anyone can tell. */
+function whatIsTheirs(goal: Goal): Partial<Smart> {
+	const { measurable, relevant, dueAt } = goal.smart
+	if (goal.guesses) {
+		return {
+			...(measurable && !isGuess(goal, 'measurable') ? { measurable } : {}),
+			...(relevant && !isGuess(goal, 'relevant') ? { relevant } : {}),
+			...(dueAt && !isGuess(goal, 'dueAt') ? { dueAt } : {}),
+		}
+	}
+	const isTheirDay =
+		dueAt && Date.parse(dueAt) - Date.parse(goal.createdAt) > FURTHER_THAN_OLDER_GUESSES
+	return isTheirDay ? { dueAt } : {}
+}
+
+/** The same for a step, where Nudge also gives the name and the reason. */
+function whatIsTheirsInStep(step: Goal): Partial<Smart> {
+	if (!step.guesses) return {}
+	const { relevant, ...theirs } = whatIsTheirs(step)
+	const { minutes } = step.smart
+	return {
+		...theirs,
+		...(relevant && !relevant.startsWith(PART_OF) ? { relevant } : {}),
+		...(isGuess(step, 'specific') ? {} : { specific: step.title }),
+		...(minutes && !isGuess(step, 'minutes') ? { minutes } : {}),
+	}
+}
+
+/** The same thing, started afresh as a different kind, with what the person said kept. */
+function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): Draft {
+	const { title, patch } = change
+	const { dueAt, ...theirs } = whatIsTheirs(goal)
+	const stillAhead = dueAt && Date.parse(dueAt) > now.getTime() ? { dueAt } : {}
+	const { specific: _, minutes, ...changed } = patch
+	const said = { ...theirs, ...stillAhead, ...changed }
+	// Nobody knew which parts of an older goal were guesses, so they stay, as guesses.
+	const { measurable, relevant } = goal.smart
+	const isSense = meaningful(measurable)
+	const older = goal.guesses ? {} : { ...(isSense ? { measurable } : {}), relevant }
+	return {
+		title: title ?? goal.title,
+		kind,
+		kindIs: 'theirs',
+		said: kind === 'task' && minutes ? { ...said, minutes } : said,
+		hunches: older,
+		steps: [],
+		distress: null,
+		...(change.isOrdinary || goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
 }
 

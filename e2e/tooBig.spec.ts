@@ -157,7 +157,7 @@ test.describe('a list that was stuck', () => {
 		await savesAsShown(page, ['Read the article'])
 	})
 
-	test('a next step made from a long word saves, and so do later changes', async ({
+	test('a next step after one with a long word saves, and so do later changes', async ({
 		page,
 		context,
 	}) => {
@@ -168,11 +168,8 @@ test.describe('a list that was stuck', () => {
 		await page.getByRole('button', { name: 'Do this' }).first().press('Enter')
 		await page.getByRole('button', { name: 'Done', exact: true }).press('Enter')
 		await page.getByRole('button', { name: 'Skip the questions' }).press('Enter')
-		await page
-			.getByTestId('deck')
-			.getByRole('button', { name: /Open the website/ })
-			.press('Enter')
-		const step = `Open the website or app for tax-${'x'.repeat(250)} and log in`
+		// The next step comes by itself.
+		const step = 'Log in to the tax website'
 		await row(page, step).getByRole('button', { name: 'Do this' }).press('Enter')
 		await add(page, 'ring the bank')
 		const shown = await titles(page)
@@ -249,7 +246,7 @@ for (const [what, goals] of [
 		'over the most one save can hold',
 		[
 			{ ...badGoal, smart: newGoal('', 'x').smart },
-			...Array.from({ length: 160 }, (_, i) => newGoal(`big-${i}`, `${i}`.padEnd(5000, 'x'))),
+			...Array.from({ length: 210 }, (_, i) => newGoal(`big-${i}`, `${i}`.padEnd(5000, 'x'))),
 		],
 	],
 ] as const) {

@@ -1,8 +1,9 @@
 import { calibrate } from '../calibration'
 import { type Command, type DecideContext, decide } from '../decide'
-import { emptyState, replay } from '../journal'
+import { emptyState, openSteps, replay } from '../journal'
 import type { NudgeEvent, NudgeState } from '../types'
 import { untangle } from '../untangle'
+import { replay as replayBefore75 } from './before75/journal'
 
 /** Wednesday 5 November 2025, 10am local time. */
 export const NOW = new Date(2025, 10, 5, 10, 0, 0)
@@ -13,10 +14,11 @@ export function context(now = NOW, state: NudgeState = emptyState()): DecideCont
 }
 
 /** A tiny journal driver for tests: run commands, keep the events, read the state. */
-export function session(start = NOW) {
-	const events: NudgeEvent[] = []
+export function session(start = NOW, saved: NudgeEvent[] = []) {
+	const events = [...saved]
 	let now = start
 	let n = 0
+	const newId = () => `${saved.length ? 'later' : 'e'}${++n}`
 	const state = () => replay(events)
 	return {
 		events,
@@ -26,9 +28,12 @@ export function session(start = NOW) {
 		},
 		run(command: Command) {
 			const s = state()
-			const result = decide(s, command, { now, newId: () => `e${++n}`, calibration: calibrate(s) })
+			const result = decide(s, command, { now, newId, calibration: calibrate(s) })
 			if (!result.ok) throw new Error(result.message)
 			events.push(...result.events)
+			// A tab still open on the version before ADR 10 loads this list too. If anything in it
+			// didn't fit, it would show an empty one.
+			replayBefore75(events)
 			return result.events
 		},
 		dump(text: string) {
@@ -38,6 +43,12 @@ export function session(start = NOW) {
 			const goal = Object.values(state().goals).find((g) => g.title === title)
 			if (!goal) throw new Error(`No goal called ${title}`)
 			return goal
+		},
+		/** The step something bigger is waiting on. */
+		stepOf(title: string) {
+			const step = openSteps(state().goals, this.goal(title).id)[0]
+			if (!step) throw new Error(`No step for ${title}`)
+			return step
 		},
 		/** Answers the goal's current card with the option whose label matches. */
 		choose(title: string, label: string | RegExp) {
@@ -85,4 +96,32 @@ export function olderGoal(): NudgeEvent {
 			},
 		],
 	} as NudgeEvent
+}
+
+/** Something bigger with one step, as Nudge saved it before ADR 10. */
+export function olderBigger(title: string, stepTitle: string, dueAt: string | null = null) {
+	const due = dueAt ?? new Date(NOW.getTime() + 2 * 86_400_000).toISOString()
+	const common = { measurable: 'The first bit is done', relevant: 'It matters to me', dueAt: due }
+	return {
+		id: `old ${title}`,
+		at: NOW.toISOString(),
+		type: 'dumped',
+		text: title,
+		goals: [
+			{
+				id: `big ${title}`,
+				title,
+				parentId: null,
+				smart: { ...common, specific: title, minutes: 60 },
+				card: null,
+			},
+			{
+				id: `step ${title}`,
+				title: stepTitle,
+				parentId: `big ${title}`,
+				smart: { ...common, specific: stepTitle, minutes: 2 },
+				card: null,
+			},
+		],
+	} satisfies NudgeEvent
 }

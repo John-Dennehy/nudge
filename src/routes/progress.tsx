@@ -4,8 +4,10 @@ import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
+import { parentOf } from '@/core/kinds'
 import { wordsFor } from '@/core/noteWords'
 import { quietProgress } from '@/core/progress'
+import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
 import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
@@ -24,10 +26,15 @@ const FAILED = 'That didn’t work. Try again.'
 /** A call can go unanswered for good, so after this long another press tries again. */
 const WAIT_MS = 15_000
 
-/** Its name, with the goal it was for if it doesn't say: "Book the car MOT: give it just two minutes". */
+/**
+ * Its name, with what it was for: "Book the car MOT: give it just two minutes", or "Go for a
+ * 10-minute walk, for “Get fit”".
+ */
 function fullName(goal: Goal, state: NudgeState) {
 	const { heading, wayIn } = wordsFor(goal, state)
-	return wayIn ? `${heading}: ${wayIn.charAt(0).toLowerCase()}${wayIn.slice(1)}` : heading
+	if (wayIn) return `${heading}: ${wayIn.charAt(0).toLowerCase()}${wayIn.slice(1)}`
+	const parent = parentOf(goal, state)
+	return parent ? `${heading}, for “${shortName(parent.title)}”` : heading
 }
 
 function ProgressPage() {

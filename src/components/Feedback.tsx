@@ -1,9 +1,14 @@
 import { useId, useState } from 'react'
+import { Choice } from '@/components/molecules/Choice'
 import type { Goal, Reflection } from '@/core/types'
 
 interface Props {
 	goal: Goal
 	waiting: number
+	/** The step Nudge has already picked instead, when this one was for something bigger. */
+	anotherWayIn: string | null
+	/** True when Nudge has stopped bringing up steps for a while. */
+	isResting: boolean
 	onSave: (reflection: Reflection, retry: boolean) => void
 }
 
@@ -17,10 +22,11 @@ const CAUSE: Record<string, string> = {
  * Reflecting is optional: Nudge learns from the pattern either way. These questions add detail
  * when there's time for them.
  */
-export function Feedback({ goal, waiting, onSave }: Props) {
+export function Feedback({ goal, waiting, anotherWayIn, isResting, onSave }: Props) {
 	const failed = goal.status === 'failed'
 	const [reflection, setReflection] = useState<Reflection>({})
-	const [retry, setRetry] = useState(true)
+	const [wantsRetry, setWantsRetry] = useState(true)
+	const retry = failed && wantsRetry && !anotherWayIn && !isResting
 	const noteId = useId()
 	const set = (patch: Partial<Reflection>) => setReflection((r) => ({ ...r, ...patch }))
 
@@ -88,12 +94,18 @@ export function Feedback({ goal, waiting, onSave }: Props) {
 				/>
 			</div>
 
-			{failed && (
+			{failed && anotherWayIn && (
+				<p className="font-bold">There’s another way in, if you fancy it: “{anotherWayIn}”.</p>
+			)}
+			{failed && isResting && (
+				<p>Nudge will leave this be for now, and ask another day if you still want it.</p>
+			)}
+			{failed && !anotherWayIn && !isResting && (
 				<label className="flex items-center gap-3">
 					<input
 						type="checkbox"
-						checked={retry}
-						onChange={(e) => setRetry(e.target.checked)}
+						checked={wantsRetry}
+						onChange={(e) => setWantsRetry(e.target.checked)}
 						className="size-5 accent-accent"
 					/>
 					Try again with a better-sized goal
@@ -101,14 +113,10 @@ export function Feedback({ goal, waiting, onSave }: Props) {
 			)}
 
 			<div className="flex flex-wrap gap-3">
-				<button
-					type="button"
-					className="btn-primary"
-					onClick={() => onSave(reflection, failed && retry)}
-				>
+				<button type="button" className="btn-primary" onClick={() => onSave(reflection, retry)}>
 					Save
 				</button>
-				<button type="button" className="btn-ghost" onClick={() => onSave({}, failed && retry)}>
+				<button type="button" className="btn-ghost" onClick={() => onSave({}, retry)}>
 					Skip the questions
 				</button>
 				{waiting > 0 && <p className="self-center text-sm text-muted">{waiting} more after this</p>}
@@ -136,41 +144,5 @@ function YesNo({
 			]}
 			onChange={(v) => onChange(v === 'yes')}
 		/>
-	)
-}
-
-function Choice<T extends string>({
-	label,
-	value,
-	options,
-	onChange,
-}: {
-	label: string
-	value?: T
-	options: [T, string][]
-	onChange: (v: T) => void
-}) {
-	const name = useId()
-	return (
-		<fieldset className="space-y-2">
-			<legend className="font-bold">{label}</legend>
-			<div className="flex flex-wrap gap-2">
-				{options.map(([v, text]) => (
-					<label
-						key={v}
-						className="btn-quiet cursor-pointer has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent"
-					>
-						<input
-							type="radio"
-							name={name}
-							checked={value === v}
-							onChange={() => onChange(v)}
-							className="sr-only"
-						/>
-						{text}
-					</label>
-				))}
-			</div>
-		</fieldset>
 	)
 }

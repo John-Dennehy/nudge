@@ -38,6 +38,18 @@ export const editPatchSchema = z
 
 export const criterionSchema = z.enum(['specific', 'measurable', 'minutes', 'relevant', 'dueAt'])
 
+/** A quick task, a bigger job that splits into steps, or a long-term goal (ADR 10). */
+export const goalKindSchema = z.enum(['task', 'job', 'goal'])
+
+/** Everything about a goal that can be a guess. Long-term goals have a pace instead of minutes. */
+export const partSchema = z.enum(['kind', 'pace', ...criterionSchema.options])
+
+/**
+ * The parts Nudge guessed, and how much it trusts each: "unsure" ones are to be checked first. A
+ * part that isn't here came from the person.
+ */
+export const guessesSchema = z.partialRecord(partSchema, z.enum(['fair', 'unsure']))
+
 /** What choosing a card option does. */
 export const optionEffectSchema = z.discriminatedUnion('kind', [
 	/** Fill in one or more parts of the goal. */
@@ -71,6 +83,18 @@ export const newGoalSchema = z.object({
 	smart: smartSchema,
 	/** The question to ask next, when the goal isn't ready yet. */
 	card: clarificationCardSchema.nullable(),
+	/** Goals saved before ADR 10 have none of these. */
+	kind: goalKindSchema.optional(),
+	guesses: guessesSchema.optional(),
+	/** How often and how much suits them, for a long-term goal: "10 minutes, three times a week". */
+	pace: text.optional(),
+	/** Steps the AI suggested after the first, for when that one is finished. */
+	ideas: z
+		.array(z.object({ title: text, minutes }))
+		.max(3)
+		.optional(),
+	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
+	isOrdinary: z.literal(true).optional(),
 })
 
 export const reflectionSchema = z.object({
@@ -93,6 +117,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		type: z.literal('dumped'),
 		text: z.string().max(4000),
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
+		/** The goal these take the place of, when the person says it's a different kind of thing. */
+		replaces: id.optional(),
 	}),
 	z.object({
 		...base,
@@ -114,6 +140,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 			z.object({ kind: z.literal('step'), step: newGoalSchema }),
 			z.object({ kind: z.literal('complete') }),
 		]),
+		/** Nudge chose this next step itself, so the person wasn't asked anything. */
+		auto: z.literal(true).optional(),
 	}),
 	/** Nudge's next question for a goal (or null when it has nothing left to ask). */
 	z.object({
@@ -121,6 +149,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		type: z.literal('asked'),
 		goalId: id,
 		card: clarificationCardSchema.nullable(),
+		/** Nudge answers this one itself, straight away. */
+		auto: z.literal(true).optional(),
 	}),
 	z.object({ ...base, type: z.literal('agreed'), goalId: id }),
 	z.object({ ...base, type: z.literal('putBack'), goalId: id }),
@@ -148,17 +178,60 @@ export const eventSchema = z.discriminatedUnion('type', [
 		type: z.literal('edited'),
 		goalId: id,
 		title: text.optional(),
+		isOrdinary: z.literal(true).optional(),
 		patch: editPatchSchema,
 	}),
-	z.object({ ...base, type: z.literal('removed'), goalId: id }),
+	/**
+	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before
+	 * ADR 10 refuses a change to one, but takes no notice of an event it doesn't know.
+	 */
+	z.object({
+		...base,
+		type: z.literal('reshaped'),
+		goalId: id,
+		kind: z.enum(['job', 'goal']).optional(),
+		title: text.optional(),
+		isOrdinary: z.literal(true).optional(),
+		patch: smartPatchSchema,
+		pace: text.optional(),
+		/** Everything that's still a guess after this. */
+		guesses: guessesSchema,
+	}),
+	z.object({
+		...base,
+		type: z.literal('removed'),
+		goalId: id,
+		/** Nudge took it off itself, so if another device finished it first, the result stays. */
+		ifOpen: z.literal(true).optional(),
+		/** The goal that took its place, for a change of kind. Without that one, this one stays. */
+		replacedBy: id.optional(),
+	}),
+	/**
+	 * A result for something another device had changed or taken off meanwhile, so that it still
+	 * counts. Nudge before ADR 10 takes no notice of this, and shows it as taken off.
+	 */
+	z.object({
+		...base,
+		type: z.literal('kept'),
+		goalId: id,
+		/** As it was when it finished, as this list may never have had it. */
+		goal: newGoalSchema,
+		outcome: z.enum(['succeeded', 'failed']),
+		auto: z.boolean(),
+		cause: z.enum(['never-started', 'ran-out-of-time']).nullable(),
+		finishedAt: isoTime,
+		reflection: reflectionSchema.nullable(),
+	}),
 ])
 
 export type NudgeEvent = z.infer<typeof eventSchema>
-export type EventType = NudgeEvent['type']
 export type Smart = z.infer<typeof smartSchema>
 export type SmartPatch = z.infer<typeof smartPatchSchema>
 export type EditPatch = z.infer<typeof editPatchSchema>
 export type Criterion = z.infer<typeof criterionSchema>
+export type GoalKind = z.infer<typeof goalKindSchema>
+export type Part = z.infer<typeof partSchema>
+export type Guesses = z.infer<typeof guessesSchema>
 export type NewGoal = z.infer<typeof newGoalSchema>
 export type ClarificationCard = z.infer<typeof clarificationCardSchema>
 export type CardOption = z.infer<typeof cardOptionSchema>

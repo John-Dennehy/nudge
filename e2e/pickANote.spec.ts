@@ -319,10 +319,12 @@ for (const { width, height } of [
 test('the first two goals say what they are, not just "two minutes"', async ({ page }) => {
 	await openWith(page, ['book the car MOT', 'plan mum’s 70th birthday party'])
 	expect((await names(page)).sort()).toEqual(['Book the car MOT', 'Plan mum’s 70th birthday party'])
-	await page.getByRole('button', { name: /Book the car MOT Just two minutes to get going/ }).click()
+	await page
+		.getByRole('button', { name: /70th birthday party 5 minutes\. Write down who should be there/ })
+		.click()
 	const doing = page.getByTestId('agreed')
-	await expect(doing.getByRole('heading', { name: 'Book the car MOT' })).toBeFocused()
-	await expect(doing).toContainText('Give it just two minutes')
+	await expect(doing.getByRole('heading', { name: 'Plan mum’s 70th birthday party' })).toBeFocused()
+	await expect(doing).toContainText('Write down who should be there')
 })
 
 test('what was just started is on screen, even with older questions waiting', async ({ page }) => {

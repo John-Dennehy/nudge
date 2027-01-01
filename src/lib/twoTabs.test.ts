@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import { listGoals, replay } from '@/core/journal'
 import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
@@ -239,10 +239,10 @@ it('saves a lot of waiting changes in several goes, none bigger than the server 
 	const server = fakeServer()
 	server.down = true
 	const first = await openTab()
-	// As many goals as the box can make from ordinary letters, three times.
-	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
+	// As many goals as the box can make from ordinary letters, twice.
+	for (const letters of ['ab', 'cd']) await add(first.tab, `${letters}\n`.repeat(1333))
 	const shown = titles(first.tab)
-	expect(shown).toHaveLength(3 * 2666)
+	expect(shown).toHaveLength(2 * 2666)
 	first.close()
 
 	server.down = false
@@ -729,4 +729,59 @@ it('reads the list once for a long run of unsaved changes from another tab, not 
 	await waitFor(() => expect(titles(tab)).toHaveLength(100))
 	// Once for each would be thousands.
 	expect(reads.mock.calls.length).toBeLessThan(list.length * 10)
+})
+
+describe('another device saving first', () => {
+	const WHY = 'The kitchen ceiling is dripping'
+	/** A list on the server, open here, and then what another device saves to it. */
+	async function crossed(others: (s: ReturnType<typeof session>, id: string) => void) {
+		const s = session(new Date())
+		s.dump('call the plumber')
+		const server = fakeServer([...s.events])
+		const { tab, close } = await openTab()
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		const { id } = s.goal('Call the plumber')
+		others(s, id)
+		server.list = [...s.events]
+		const type = () =>
+			act(
+				async () =>
+					void tab.current.dispatch({ type: 'edit', goalId: id, patch: { relevant: WHY } }),
+			)
+		return { server, tab, close, type }
+	}
+
+	it('puts what was typed here onto what took its place, and saves it', async () => {
+		const { server, tab, type } = await crossed((s, goalId) =>
+			s.run({ type: 'edit', goalId, kind: 'job', patch: {} }),
+		)
+		await type()
+		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		const [job] = listGoals(replay(server.list), ({ status }) => status === 'split')
+		expect(job?.smart.relevant).toBe(WHY)
+		expect(tab.current.leftOut).toEqual([])
+	})
+
+	it('shows it when there’s nowhere to put it, also on the next visit, until told', async () => {
+		const { tab, close, type } = await crossed((s, goalId) => s.run({ type: 'remove', goalId }))
+		await type()
+		await waitFor(() => expect(tab.current.leftOut).toHaveLength(1))
+		expect(tab.current.leftOut[0]?.change.patch.relevant).toBe(WHY)
+		close()
+
+		const { tab: later } = await openTab()
+		const [left] = later.current.leftOut
+		expect(left?.change.patch.relevant).toBe(WHY)
+		act(() => left && later.current.putAway(left))
+		expect(later.current.leftOut).toEqual([])
+		expect(localStorage.getItem('nudge_left_out_v1')).toBeNull()
+	})
+
+	it('lets go of it when everything is deleted', async () => {
+		const { type, tab } = await crossed((s, goalId) => s.run({ type: 'remove', goalId }))
+		await type()
+		await waitFor(() => expect(tab.current.leftOut).toHaveLength(1))
+		await act(async () => void (await leaveSpace(async () => ({ ok: true }))))
+		expect(localStorage.getItem('nudge_left_out_v1')).toBeNull()
+	})
 })

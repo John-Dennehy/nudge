@@ -1,0 +1,34 @@
+# 11. Some things aren't for a list
+
+Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/issues/75)). The owner approves the wording before it goes live.
+
+## Context
+
+"I want to die" became a job with a first step and a date, and weeks later Nudge asked "Still want this?"
+
+## Decision
+
+`src/core/distress.ts` looks at each separate thought before it becomes a goal, is saved, or goes to the AI.
+
+| What it sounds like                   | What Nudge does                                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Danger to life, or hurting themselves | No goal. Samaritans, Shout and 999.                                                                  |
+| Someone hurting or controlling them   | No goal. The National Domestic Abuse Helpline and 999, with a link to the other UK nations' numbers. |
+| Grief, or feeling very low            | No goal. "It doesn't have to be a job", with Samaritans more quietly.                                |
+- **A day, a time or padding never hides them.** Each thought is read as typed, as the name it would get, and again with "on Friday", "tonight" or "really" taken out. Days are found by the same rules the app reads them with, so the two can't disagree.
+- **Help doesn't depend on spotting anything.** "Having a really hard time? Talk to someone" is at the foot of every page. It works without a connection once the page is open.
+- **It's read once.** `readDump` gives each thought its name, day, size and whether it's for a list. Nothing later looks again. If one that isn't for a list ever gets as far as being added, the whole entry is refused out loud, and the words stay in the box.
+- **Nothing goes without the panel.** That includes words from the first version's list. If the AI rewords something ordinary into one of these, the person's own words are used.
+- **Those words aren't saved, logged or sent.** They're gone once the panel closes. Everything else in the same entry is kept as normal.
+- **Next to a danger to life, a few other things are left off too:** tablets, a knife, a letter. They could be part of it. The panel says so, and can put them back in the box.
+- **It's a list of phrases, so it gets things wrong both ways.** Every phrase from every review is in `showsThePanel.txt` or `ordinary.txt`, and the tests run both. "That's not what I meant" gives the words back, and the same words then go through as an ordinary thing.
+- **Plain statements don't go through the second time:** wanting to die, harming themselves or someone else, or how much of something would kill. The panel comes back with "Try putting it another way."
+- **The panel comes first on the screen,** above the notes.
+- **It also covers** a goal's name and other parts, notes on how something went, and lists brought over from the first version.
+- **Goals saved before this** stay on the list with only "Remove". They're never offered, asked about, shown as "Doing now" or said to have failed. One line in the full list says Nudge is leaving one alone because of its name, with a way to rename it.
+
+## Consequences
+
+- It misses new ways of saying things. On phrases it hadn't seen, it missed about half before they were added. It's a safety net, not a promise.
+- Words it misses are treated like any others, so with the AI on they're sent to it.
+- The phone numbers are in `NotForAList.tsx` and need checking now and then.

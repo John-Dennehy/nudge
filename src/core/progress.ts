@@ -46,14 +46,19 @@ export function quietProgress(
 		}
 		switch (event.type) {
 			case 'dumped':
-				add('untangled', event.goals.length)
+				// Calling something a different kind of thing isn't another thought.
+				if (!event.replaces) add('untangled', event.goals.length)
 				break
 			case 'answered':
-				add('untangled')
+				if (!event.auto) add('untangled')
 				if (event.effect.kind === 'complete') add('done')
 				break
 			case 'finished':
 				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
+				break
+			case 'kept':
+				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
+				if (event.reflection) add('reflections')
 				break
 			case 'reflected':
 				add('reflections')

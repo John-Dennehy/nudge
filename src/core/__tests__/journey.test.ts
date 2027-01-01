@@ -47,7 +47,7 @@ describe('a small goal', () => {
 })
 
 describe('a bigger goal', () => {
-	it('splits into a guessed first step, asks for the next one, and finishes when there is nothing left', () => {
+	it('splits into a guessed first step, and a finished one brings the next', () => {
 		const s = session()
 		s.dump('sort out my taxes')
 		expect(s.goal('Sort out my taxes')).toMatchObject({ status: 'split', card: null })
@@ -57,29 +57,12 @@ describe('a bigger goal', () => {
 
 		s.run({ type: 'agree', goalId: step.id })
 		s.run({ type: 'finish', goalId: step.id, outcome: 'succeeded' })
-		const parent = s.goal('Sort out my taxes')
-		expect(parent.stepsDone).toEqual(['Find where the paperwork for my taxes is'])
-		expect(parent.card?.about).toBe('next')
-		// The finished step isn't offered again.
-		expect(parent.card?.options.map((o) => o.label)).not.toContain(
-			'Find where the paperwork for my taxes is',
-		)
-
-		s.choose('Sort out my taxes', "That's all of it")
-		expect(s.goal('Sort out my taxes').status).toBe('succeeded')
-	})
-
-	it('can not be changed itself, only its steps', () => {
-		const s = session()
-		s.dump('sort out my taxes')
-		expect(() =>
-			s.run({
-				type: 'edit',
-				goalId: s.goal('Sort out my taxes').id,
-				title: 'Do my taxes',
-				patch: {},
-			}),
-		).toThrow(/still open/)
+		expect(s.goal('Sort out my taxes')).toMatchObject({
+			status: 'split',
+			card: null,
+			stepsDone: ['Find where the paperwork for my taxes is'],
+		})
+		expect(s.stepOf('Sort out my taxes').title).not.toBe(step.title)
 	})
 })
 
@@ -130,12 +113,13 @@ describe('deadlines', () => {
 		expect(s.goal('Write the report').status).not.toBe('failed')
 	})
 
-	it('give a failed step’s bigger goal its next question', () => {
+	it('give a failed step’s bigger goal another way in', () => {
 		const s = session()
 		s.dump('sort out my taxes')
 		s.setNow(at(3))
 		s.run({ type: 'expire' })
-		expect(s.goal('Sort out my taxes').card?.about).toBe('next')
+		expect(s.goal('Sort out my taxes').status).toBe('split')
+		expect(s.stepOf('Sort out my taxes').status).toBe('ready')
 	})
 })
 

@@ -12,7 +12,9 @@ export interface NotSavedYet {
 
 /** Rather than something Nudge recorded by itself. */
 const isSomeonesDoing = (change: NudgeEvent) =>
-	change.type !== 'asked' && !(change.type === 'finished' && change.auto)
+	change.type !== 'asked' &&
+	!(change.type === 'finished' && change.auto) &&
+	!(change.type === 'answered' && change.auto && change.effect.kind === 'step')
 
 /**
  * Puts changes the server wouldn't take into words. Null if they no longer matter: a goal that was

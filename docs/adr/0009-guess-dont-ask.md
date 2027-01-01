@@ -17,4 +17,5 @@ The owner reviewed the app in December 2026. The question cards and the energy c
 
 - The card hand, its keyboard controls and the energy picker are removed or kept only as optional extras.
 - The quality of guessing matters much more. The offline rules need sensible defaults for every part.
+- [ADR 10](0010-tasks-jobs-and-goals.md) adds which parts were guessed, and three kinds of thing.
 - ADRs 1, 2, 5 and 7 stand. ADR 6's open anonymous spaces give way to the single-user login planned in ADR 8 ([#30](https://github.com/John-Dennehy/nudge/issues/30)).

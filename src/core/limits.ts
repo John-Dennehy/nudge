@@ -10,10 +10,10 @@ export const MAX_GOALS = 4000
 /** The longest guess is 10 hours, and half as much again if things often take longer. */
 export const MAX_MINUTES = 900
 /**
- * The most one save can hold, in bytes as JSON. The biggest dump the box can make is about 1 MB.
+ * The most one save can hold, in bytes as JSON. The biggest dump the box can make is about 1.6 MB.
  * It's sent as up to twice that, and the host turns away anything over 4.5 MB.
  */
-export const MAX_SAVE_BYTES = 1_500_000
+export const MAX_SAVE_BYTES = 2_000_000
 
 export const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 

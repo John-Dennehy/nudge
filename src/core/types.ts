@@ -1,13 +1,16 @@
-import type { ClarificationCard, Reflection, Smart } from './events'
+import type { ClarificationCard, GoalKind, Guesses, Reflection, Smart } from './events'
 
 export type {
 	CardOption,
 	ClarificationCard,
 	Criterion,
 	EditPatch,
+	GoalKind,
+	Guesses,
 	NewGoal,
 	NudgeEvent,
 	OptionEffect,
+	Part,
 	Reflection,
 	Smart,
 	SmartPatch,
@@ -42,6 +45,16 @@ export interface Goal {
 	/** The bigger goal this is a step of. */
 	parentId: string | null
 	smart: Smart
+	/** Null for goals saved before ADR 10: ask kindOf() instead. */
+	kind: GoalKind | null
+	/** What Nudge guessed. Null for goals saved before ADR 10, as nobody knows. */
+	guesses: Guesses | null
+	/** How often and how much suits them, for a long-term goal. */
+	pace: string | null
+	/** Steps the AI suggested that haven't come up yet. */
+	ideas: { title: string; minutes: number }[]
+	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
+	isOrdinary: boolean
 	/** The question Nudge is waiting on, if any. */
 	card: ClarificationCard | null
 	source: GoalSource
@@ -60,6 +73,13 @@ export interface Goal {
 	/** The goal this one is a fresh try of. */
 	retryOf: string | null
 	reflection: Reflection | null
+	/** What took its place, when the person said it's a different kind of thing. */
+	replacedBy: string | null
+	/**
+	 * Off the list, with only its result kept. Nothing more can happen to it, as Nudge before ADR 10
+	 * has it as removed, and couldn't open a list where something did.
+	 */
+	isClosed: boolean
 }
 
 export interface NudgeState {

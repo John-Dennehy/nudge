@@ -206,18 +206,20 @@ test('a miss is shown plainly as feedback and leads to a fresh try', async ({ pa
 
 test('each goal is one guessed sentence, and any part can be changed', async ({ page }) => {
 	await dump(page, 'call the bank')
-	const line = page.getByRole('button', { name: /^Call the bank · \d+ min · (today|tomorrow)$/ })
+	const line = page.getByRole('button', {
+		name: /^Call the bank · \d+ min · maybe (today|tomorrow)$/,
+	})
 	await expect(line).toBeVisible()
 	await line.click()
 
 	const form = page.getByRole('form', { name: 'Change this goal' })
 	await expect(form.getByLabel('Done when')).not.toHaveValue('')
 	await expect(form.getByLabel('Why it matters')).not.toHaveValue('')
-	await form.getByLabel('Minutes').fill('5')
+	await form.getByLabel('Minutes').fill('7')
 	await form.getByLabel('Why it matters').fill('The rent is due')
 	await form.getByRole('button', { name: 'Save' }).click()
 	await expect(form).toHaveCount(0)
-	await expect(page.getByRole('button', { name: /^Call the bank · 5 min · / })).toBeVisible()
+	await expect(page.getByRole('button', { name: /^Call the bank · 7 min · / })).toBeVisible()
 })
 
 test('another device can be linked with a code', async ({ page, browser }) => {
