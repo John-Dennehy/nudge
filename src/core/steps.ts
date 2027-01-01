@@ -33,7 +33,7 @@ export type Bigger = Pick<Goal, 'id' | 'title' | 'smart' | 'guesses'> & { kind: 
 const DAYS_FOR_A_STEP: Record<GoalKind, number> = { task: 1, job: 1, goal: 3 }
 
 /** For a step in words Nudge doesn't know. */
-const ANY_STEP_DONE = 'There’s something to show for it'
+export const ANY_STEP_DONE = 'There’s something to show for it'
 
 interface StepOptions {
 	/** True when the person wrote it, rather than Nudge or the AI. */
@@ -55,7 +55,8 @@ export function makeStep(
 	{ isTheirs = false, missesBefore = 0, theirMinutes }: StepOptions = {},
 ): NewGoal {
 	const minutesInName = hearMinutes(title)
-	const seen = doneWhen ?? doneWhenFor(title) ?? knownTask(title)?.doneWhen
+	const known = knownTask(title)
+	const seen = doneWhen ?? doneWhenFor(title) ?? known?.doneWhen
 	const days = DAYS_FOR_A_STEP[parent.kind] + Math.max(0, calibration.dueShiftDays) + missesBefore
 	const due = endOfDay(now, days).toISOString()
 	// Only a day the person gave can hurry a step along.
@@ -66,7 +67,7 @@ export function makeStep(
 		measurable: seen ? 'fair' : 'unsure',
 		...(theirMinutes || (isTheirs && minutesInName)
 			? {}
-			: { minutes: isTheirs && !seen ? 'unsure' : 'fair' }),
+			: { minutes: isTheirs && !seen && !known?.isSized ? 'unsure' : 'fair' }),
 		...(isHeldToTheirDay ? {} : { dueAt: 'unsure' }),
 	}
 	return {

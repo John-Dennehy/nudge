@@ -7,7 +7,7 @@ import { withoutContacts } from './contacts'
 
 /** Said close to news like this, anything ready-made would sound wrong. */
 const HARD =
-	/\b(?:funeral|wake|burial|ashes|grave(?:side)?|cremat\w*|eulogy|condolences?|hospice|died|dead|dying|death|passed away|lost (?:his|her|their|my|our|the)|cancer|tumou?r|lump|biops\w+|scan|results|chemo\w*|terminal|stroke|overdose|miscarr\w*|stillb\w*|abortion|pregnan\w*|diagnos\w*|illness|depress\w*|anxi\w+|suicid\w*|self[- ]harm\w*|rehab|abus\w*|assault\w*|rap(?:e|ed|ist)|violen\w*|police|court|arrest\w*|prison|divorc\w*|separat\w+|custody|break(?:ing)? up|broke up|split(?:ting)? up|leav(?:e|ing) (?:him|her|them|me)|affair|evict\w*|debts?|bailiffs?|bankrupt\w*|redundan\w*|sacked|fired|quit(?:ting)?|resign\w*|notice|grievance|complain\w*|sorry|apolog\w*|the will|put(?:ting)? .*\b(?:down|to sleep))\b/i
+	/\b(?:funeral|memorial|wake|burial|ashes|grave(?:side)?|cremat\w*|eulogy|condolences?|hospice|died|dead|dying|death|passed away|lost (?:his|her|their|my|our|the)|cancer|tumou?r|lump|biops\w+|scan|results|chemo\w*|terminal|stroke|overdose|miscarr\w*|stillb\w*|abortion|pregnan\w*|diagnos\w*|illness|depress\w*|anxi\w+|suicid\w*|self[- ]harm\w*|rehab|abus\w*|assault\w*|rap(?:e|ed|ist)|violen\w*|police|court|arrest\w*|prison|divorc\w*|separat\w+|custody|break(?:ing)? up|broke up|split(?:ting)? up|leav(?:e|ing) (?:him|her|them|me)|affair|evict\w*|debts?|bailiffs?|bankrupt\w*|redundan\w*|sacked|fired|quit(?:ting)?|resign\w*|notice|grievance|complain\w*|sorry|apolog\w*|the will|put(?:ting)? .*\b(?:down|to sleep))\b/i
 export const isHard = (words: string) => HARD.test(words)
 
 /** People who'd know the voice. Only when it's them: "Mum's doctor" wouldn't. */
@@ -16,6 +16,22 @@ const CLOSE =
 /** Someone whose job is to take calls from people they don't know. */
 const SERVICE =
 	/^(?:(?:the|my|our) )?(?:dentists?|doctors?|doctor['’]s|gp|gp surgery|surgery|bank|council|garage|vets?|school|nursery|plumber|electrician|builder|roofer|locksmith|hairdressers?|barbers?|opticians?|pharmacy|chemist|library|gym|landlord|letting agents?|estate agents?|insurance(?: company)?|insurers?|energy company|(?:gas|water|electric(?:ity)?|phone|broadband|internet) (?:company|supplier|provider)|accountant|hotel|restaurant|airline|travel agents?)$/i
+
+/** Anyone else who can be written to. "Email the invoice" isn't to an invoice. */
+const PEOPLE =
+	'mother|father|stepmum|stepdad|parents|grandparents|family|cousins?|niece|nephew|in-laws|mother-in-law|father-in-law|(?:best )?friends?|mates?|housemates?|flatmates?|neighbours?|boss|manager|supervisor|team leader|colleagues?|team|group|class|group chat|family chat|teachers?|tutor|head ?teacher|childminder|nanny|babysitter|carers?|nurses?|midwife|health visitor|therapist|counsellor|physio|social worker|solicitor|lawyer|clients?|customers?|agent|coach|instructor|cleaner|gardener|window cleaner|mechanic|receptionist|office|hospital|clinic|hospice|charity|committee|vicar|priest|mp|councillor|supplier|seller|buyer|organisers?|host|guests|tenants?|kids|children'
+const WHOSE = "(?:the|my|our|his|her|their|\\p{L}[\\p{L}-]*(?:['’]s|s['’]))"
+const A_PERSON = new RegExp(`^${WHOSE} (?:[\\p{L}'’-]+ ){0,2}(?:${PEOPLE})$`, 'iu')
+
+/** "The crisis team", "my social worker", "Nan's carer". Nobody calls the words ruled out below. */
+const SOMEONE_TO_CALL = new RegExp(`^${WHOSE}(?: [\\p{L}\\d'’&-]+){1,3}$`, 'iu')
+const NOT_IN_A_NAME =
+	/(?<![\w-])(?:in|on|off|up|out|over|back|down|round|around|for|by|at|to|and|or|from|with|through|into|about|when|if|it)(?![\w-])/i
+/** The ends of sayings and of things that ring or get called, but not on a phone. */
+const NEVER_CALLED =
+	/\b(?:shots?|tunes?|bells?|doorbells?|till|register|changes|alarms?|vote|election|match|game|strike|meeting|bluff|lift|elevator|kids|children|boys|girls|cats?|dogs?|puppy|kitten|roll|names?|time|cards?|number|ball|toss|contract|case|screen|bill|charger|order|box|binder|fence|finger|ears?|neck|wedding|party|day|truce|loan|debt|play|spade|bingo|numbers)$/i
+const isToCall = (name: string) =>
+	SOMEONE_TO_CALL.test(name) && !NOT_IN_A_NAME.test(name) && !NEVER_CALLED.test(name)
 
 /** What follows "call" when it isn't a phone call, or when who to call is the whole question. */
 const NOT_WHO =
@@ -30,7 +46,32 @@ const isSomeones = (name: string) => {
 	const [whose = '', of] = name.split(/(?<=['’]s?) /)
 	return of !== undefined && whose.length > 0 && (CLOSE.test(of) || SERVICE.test(of))
 }
+
+/** Someone who's theirs to see or speak to, going by more than a capital letter. */
+export const isTheirPerson = (name: string) =>
+	CLOSE.test(name) ||
+	A_PERSON.test(name) ||
+	isSomeones(name) ||
+	/^(?:the|my) (?:doctor|dentist|gp|vet|optician)$/i.test(name)
+/** Anyone, if it's clear that's who it is. */
+export const isPerson = (name: string) =>
+	isTheirPerson(name) || SERVICE.test(name) || (A_NAME.test(name) && name !== 'God')
 const MOST_WORDS_IN_A_NAME = 4
+
+/** What's in a message, straight after who it's to: "text mum happy birthday". */
+const SAYS = {
+	anything: /^\S/,
+	something:
+		/^(?:happy|merry|the|that|this|my|our|a|an|some|thanks|thank|i|i['’]m|we|we['’]re|if|when|where|what|how|his|her|their)\b/i,
+}
+/** "Email the invoice about May" and "text book about cats" aren't to anybody. */
+const isSpokenTo = (name: string, how: 'call' | 'write') =>
+	!/\b(?:to|and|in|on|off)\b/i.test(name) &&
+	(how === 'call' ||
+		(!/^(?:the|my|our|his|her|their|this|that|an?)\b/i.test(name) &&
+			!/\b(?:books?|messages?|boards?|emails?|photos?|files?|invoices?|forms?|reports?)$/i.test(
+				name,
+			)))
 
 interface Reaching {
 	how: 'call' | 'write'
@@ -58,12 +99,15 @@ export function reaching(title: string): Reaching | null {
 		const name = words.slice(0, end).join(' ')
 		const rest = words.slice(end).join(' ')
 		const who = CLOSE.test(name) ? 'close' : SERVICE.test(name) ? 'service' : 'someone'
+		const isKnown = who !== 'someone' || (how === 'call' ? isToCall(name) : A_PERSON.test(name))
 		const isAbout =
-			SPEAKS.test(rest) || (who !== 'someone' && /^(?:to|and|for|if|when)\b/i.test(rest))
+			SPEAKS.test(rest) ||
+			(isKnown && /^(?:to|and|for|if|when)\b/i.test(rest)) ||
+			(how === 'write' && SAYS[who === 'close' ? 'anything' : 'something'].test(rest))
 		if (rest && !isAbout) continue
 		// "Phone contract" and "text books" end here too, so a name has to look like one, or be spoken to.
-		const looksRight = rest ? !/\b(?:to|and|in|on|off)\b/i.test(name) : A_NAME.test(name)
-		if (who === 'someone' && !looksRight && !isSomeones(name)) continue
+		const looksRight = rest ? isSpokenTo(name, how) : A_NAME.test(name)
+		if (!isKnown && !looksRight && !isSomeones(name)) continue
 		return { how, who, rest }
 	}
 	return null

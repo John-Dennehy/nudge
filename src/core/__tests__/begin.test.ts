@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { allBeginningText, beginningFor } from '../begin'
+import { toCheck } from '../checking'
 import { contactsIn } from '../contacts'
 import { isPlainEnglish } from '../plainEnglish'
+import { ANY_TASK } from '../smallTasks'
+import { helpFor } from '../taskHelp'
+import type { Goal } from '../types'
 import { NOW, session } from './helpers'
-import { HELP } from './helpPhrases'
+import { EVERYDAY, HELP, NO_HELP } from './helpPhrases'
 
 function begin(words: string) {
 	const s = session()
@@ -36,6 +40,94 @@ describe('help to begin, only when it’s clearly right', () => {
 		const { firstStep, contacts } = begin('ring mum 07700 900123')
 		expect(firstStep).toBeNull()
 		expect(contacts[0]).toMatchObject({ label: 'Call 07700 900123', href: 'tel:07700900123' })
+	})
+})
+
+describe('guesses, only for a whole phrase Nudge knows', () => {
+	it.each(EVERYDAY)('helps with “%s”', (typed, first, done) => {
+		const { firstStep, doneWhen } = begin(typed)
+		expect({ first: firstStep, done: doneWhen }).toEqual({ first, done })
+	})
+
+	it.each(NO_HELP)('says nothing about “%s”', (typed) => {
+		expect(helpFor(typed)).toBeNull()
+		const s = session()
+		s.dump(typed)
+		const task = Object.values(s.state().goals).find(
+			({ status, parentId }) => status === 'ready' && !parentId,
+		)
+		if (!task) return
+		expect(beginningFor(task, s.state())).toMatchObject({ firstStep: null, doneWhen: null })
+		// The screens for checking agree: no first step, and only what's true of anything.
+		expect(task.smart).toMatchObject({ specific: task.title, measurable: ANY_TASK.doneWhen })
+		const { lines } = toCheck(task, s.state(), NOW)
+		expect(lines.map(({ label }) => label)).not.toContain('Start')
+		expect(lines.find(({ label }) => label === 'Done when')?.words ?? 'maybe').toMatch(/^maybe/)
+	})
+
+	it('has plenty of each', () => {
+		expect(EVERYDAY.length).toBeGreaterThanOrEqual(80)
+		expect(NO_HELP.length).toBeGreaterThanOrEqual(60)
+	})
+})
+
+describe('a wrong guess saved before Nudge knew better', () => {
+	const WRONG: [
+		title: string,
+		specific: string,
+		measurable: string,
+		first: string | null,
+		done: string | null,
+	][] = [
+		[
+			'Drop the kids at school',
+			'Put it in a bag by the door',
+			'It’s handed over or posted',
+			'Put the shoes and bags by the door',
+			'Done when they’re where they need to be.',
+		],
+		[
+			'Change the baby',
+			'Look at it and write down what I need',
+			'It works, and the tools are put away',
+			null,
+			null,
+		],
+		[
+			'Wash my hair',
+			'Get a cloth and the spray out',
+			'It looks clean when I step back',
+			'Turn the water on.',
+			'Done when it’s washed and rinsed.',
+		],
+		['Pay my respects to Jim', 'Pay my respects to Jim', "It's paid", null, null],
+		['Put my foot down', 'Put my foot down', 'It’s where it should be', null, null],
+	]
+	/** As it was saved then. */
+	const saved = (title: string, specific: string, measurable: string, isTheirs: boolean) => {
+		const s = session()
+		s.dump(title)
+		const goal = s.goal(title)
+		const old: Goal = {
+			...goal,
+			smart: { ...goal.smart, specific, measurable },
+			guesses: isTheirs ? {} : { ...goal.guesses, specific: 'fair', measurable: 'fair' },
+		}
+		return { old, state: { ...s.state(), goals: { ...s.state().goals, [goal.id]: old } } }
+	}
+
+	it.each(WRONG)('isn’t shown for “%s”', (title, specific, measurable, first, done) => {
+		const { old, state } = saved(title, specific, measurable, false)
+		const before = structuredClone(old)
+		expect(beginningFor(old, state)).toMatchObject({ firstStep: first, doneWhen: done })
+		expect(old).toEqual(before)
+	})
+
+	it.each(WRONG)('is shown for “%s” if they wrote it', (title, specific, measurable) => {
+		const { old, state } = saved(title, specific, measurable, true)
+		const { firstStep, doneWhen } = beginningFor(old, state)
+		if (specific !== title) expect(firstStep).toBe(specific)
+		expect(doneWhen).toBe(`Done when: ${measurable}`)
 	})
 })
 

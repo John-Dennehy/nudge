@@ -68,13 +68,14 @@ export function guessKind(title: string, comfortMinutes = 20): { kind: GoalKind;
 	if (soundsLikeAGoal(title)) return { kind: 'goal', isSure: isMoreThanAWord(title) }
 	if (isBiggerThanItLooks(title)) return { kind: 'job', isSure: startsWithVerb(title) }
 	const known = knownTask(title)
-	if (known) {
+	if (known?.isSized) {
 		const isTooBig = !known.isOneGo && known.minutes > comfortMinutes
 		return { kind: isTooBig && soundsLikeAJob(title) ? 'job' : 'task', isSure: true }
 	}
 	if (minutesSaid || (A_WISH.test(title) && !ONE_THING.test(title)))
 		return { kind: 'goal', isSure: false }
 	if (soundsLikeAJob(title)) return { kind: 'job', isSure: startsWithVerb(title) }
+	if (known) return { kind: 'task', isSure: true }
 	// With an action, it's something to do. Without one, the first step is to say what.
 	const isAnAction = startsWithVerb(title) && !SAYS_LITTLE.test(title)
 	return { kind: isAnAction ? 'task' : 'job', isSure: false }
