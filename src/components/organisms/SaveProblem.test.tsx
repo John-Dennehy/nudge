@@ -13,6 +13,7 @@ function problem(props: Partial<ComponentProps<typeof SaveProblem>> = {}) {
 		<SaveProblem
 			isOffline={false}
 			notSaved={null}
+			isBrief={false}
 			isTrying={false}
 			onTryAgain={() => {}}
 			onUnderstood={() => {}}
@@ -42,6 +43,13 @@ it('names what could not be saved, says where it still is, and offers another tr
 	expect(screen.getByRole('button', { name: 'Trying…' })).toHaveFocus()
 	rerender(problem({ notSaved: fence }))
 	expect(screen.getByText('Not this time, sorry.')).toBeInTheDocument()
+})
+
+it('keeps it short beside a task being done, and still offers another try', () => {
+	render(problem({ notSaved: fence, isBrief: true }))
+	expect(screen.getByText('Nothing’s lost: it’s still here on this device.')).toBeInTheDocument()
+	expect(screen.queryByText(/Add it again/)).toBeNull()
+	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 })
 
 it('never says sorry about a try that was for an earlier problem', async () => {

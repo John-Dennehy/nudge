@@ -238,6 +238,39 @@ test('tapping a note starts it straight away, and shows it', async ({ page }) =>
 	await expect(notes(page)).toHaveCount(0)
 })
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+	test(`a double tap only starts a note, with motion set to ${reducedMotion}`, async ({ page }) => {
+		await page.emulateMedia({ reducedMotion })
+		for (const { width, height } of [
+			{ width: 390, height: 780 },
+			{ width: 393, height: 852 },
+			{ width: 412, height: 915 },
+		]) {
+			await page.setViewportSize({ width, height })
+			await page.context().clearCookies()
+			await page.goto('/robots.txt')
+			await page.evaluate(() => localStorage.clear())
+			await openWith(page, SEVEN_GOALS)
+			await expect.poll(() => movements(page)).toEqual([])
+			const note = await notes(page).last().boundingBox()
+			if (!note) throw new Error('No note to tap')
+			// Across the note, as any part of it can end up over a button.
+			const [x, y] = [note.x + note.width / 2, note.y + note.height / 2]
+			await page.mouse.click(x, y)
+			await page.waitForTimeout(150)
+			await page.mouse.click(x, y)
+			await page.mouse.click(note.x + note.width * 0.8, y)
+			await page.mouse.click(note.x + note.width * 0.2, y)
+			await page.waitForTimeout(700)
+			await expect(page.getByTestId('agreed')).toBeVisible()
+			await expect(page.getByTestId('feedback')).toHaveCount(0)
+		}
+		// On purpose, a moment later, it works.
+		await page.getByRole('button', { name: 'Done', exact: true }).click()
+		await expect(page.getByTestId('feedback')).toBeVisible()
+	})
+}
+
 /** Words that start on one line and end on another. */
 const splitWords = (page: Page) =>
 	notes(page)

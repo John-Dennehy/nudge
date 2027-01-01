@@ -113,9 +113,18 @@ function Goals() {
 			<InHeader>
 				<SavingNote saving={savingNow(status, notSaved !== null)} />
 			</InHeader>
-			{/* First, whatever else is waiting: it's what a tap on a note leads to. */}
+			<SaveProblem
+				isOffline={status === 'offline'}
+				notSaved={notSaved}
+				isBrief={agreed !== undefined}
+				isTrying={status === 'saving'}
+				onTryAgain={tryAgain}
+				onUnderstood={understood}
+			/>
+			{/* Before any older questions: it's what a tap on a note leads to. */}
 			{agreed && (
 				<AgreedTask
+					key={agreed.id}
 					goal={agreed}
 					state={state}
 					now={now}
@@ -125,13 +134,6 @@ function Goals() {
 				/>
 			)}
 
-			<SaveProblem
-				isOffline={status === 'offline'}
-				notSaved={notSaved}
-				isTrying={status === 'saving'}
-				onTryAgain={tryAgain}
-				onUnderstood={understood}
-			/>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>

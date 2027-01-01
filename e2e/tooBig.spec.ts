@@ -350,6 +350,28 @@ test('picking another goal sticks, even if the one before it could not be saved'
 	await expect(row(page, 'Paint the fence')).toHaveCount(1)
 })
 
+for (const { width, height } of [
+	{ width: 320, height: 480 },
+	{ width: 390, height: 780 },
+]) {
+	test(`a failed save and the task being done both show on a screen ${width} wide`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height })
+		await leaveWaiting(page, [
+			dumped('bad', [badGoal]),
+			{ id: 'picked', at, type: 'agreed', goalId: 'bad-goal' },
+		])
+		await page.goto('/today')
+		await expect(leftOut(page)).toHaveText('“Paint the fence” couldn’t be saved.')
+		await expect(leftOut(page)).toBeInViewport({ ratio: 1 })
+		await expect(page.getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 })
+		await expect(
+			page.getByTestId('agreed').getByRole('heading', { name: 'Paint the fence' }),
+		).toBeInViewport({ ratio: 1 })
+	})
+}
+
 test('a change from a fast clock saves when Nudge is next looked at', async ({ page }) => {
 	// The server takes up to 5 minutes ahead, so this is fine a few seconds from now.
 	await page.addInitScript(() => {

@@ -15,6 +15,8 @@ export interface NotSaved {
 interface Props {
 	isOffline: boolean
 	notSaved: NotSaved | null
+	/** Keeps the news short, to leave room for the task being done just below it. */
+	isBrief: boolean
 	isTrying: boolean
 	onTryAgain: () => void
 	onUnderstood: () => void
@@ -24,7 +26,14 @@ interface Props {
  * Says when changes aren't reaching the server, what that means and what to do about it. Something
  * the server won't take is hard to miss at first, and one quiet line after that.
  */
-export function SaveProblem({ isOffline, notSaved, isTrying, onTryAgain, onUnderstood }: Props) {
+export function SaveProblem({
+	isOffline,
+	notSaved,
+	isBrief,
+	isTrying,
+	onTryAgain,
+	onUnderstood,
+}: Props) {
 	const [triedAbout, setTriedAbout] = useState<string | null>(null)
 	const isNews = !isOffline && notSaved?.isNews
 	const tryAgain = () => {
@@ -49,8 +58,9 @@ export function SaveProblem({ isOffline, notSaved, isTrying, onTryAgain, onUnder
 			</p>
 			{isNews && (
 				<p className="max-w-3xl">
-					Nothing’s lost: it’s still here on this device, just not on your others. Nudge will try
-					again next time you open it. {notSaved?.otherwise}
+					{isBrief
+						? 'Nothing’s lost: it’s still here on this device.'
+						: `Nothing’s lost: it’s still here on this device, just not on your others. Nudge will try again next time you open it. ${notSaved?.otherwise}`}
 				</p>
 			)}
 			{!isOffline && notSaved && (
