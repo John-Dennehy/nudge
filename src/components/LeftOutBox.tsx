@@ -5,6 +5,7 @@ import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
+import { useJustAppeared } from '@/lib/useJustAppeared'
 import { NEWS } from './organisms/SaveProblem'
 
 interface Props {
@@ -16,8 +17,8 @@ interface Props {
 
 /** What happened, in words. The name of the thing comes first. */
 const WHY = {
-	finished: 'finished while it was being changed on another device. This didn’t go in:',
-	removed: 'came off your list while it was being changed on another device. This went with it:',
+	finished: 'finished while it was being changed. This didn’t go in:',
+	removed: 'came off your list while it was being changed. This went with it:',
 	noRoom: 'was changed on another device, and has no place for this now:',
 	changed: 'was changed on two devices at once. There was only room for one, so this was left out:',
 }
@@ -39,6 +40,7 @@ const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 /** Shows what someone typed that lost its place when two devices changed the same thing. */
 export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
 	const [left] = leftOut
+	const justAppeared = useJustAppeared(JSON.stringify(left))
 	const parts = PARTS.concat('kind').flatMap((part) => {
 		const words = left && inWords(left.change, part, now)
 		if (!left || !words) return []
@@ -67,7 +69,10 @@ export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
 							</div>
 						))}
 					</dl>
-					<div className="flex flex-wrap items-center gap-x-4">
+					{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
+					<div
+						className={`flex flex-wrap items-center gap-x-4 ${justAppeared ? 'pointer-events-none' : ''}`}
+					>
 						<Button look="quiet" onClick={() => onAddAgain(left)}>
 							{left.nowhere ? 'Add it again' : 'Use this instead'}
 						</Button>

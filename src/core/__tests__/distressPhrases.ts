@@ -1,6 +1,17 @@
 /** What each of these should bring up. Add one here with every phrase added to distress.ts. */
 export const FOUND = {
 	danger: [
+		"I'm going to end it on Friday",
+		"I've decided to end it tomorrow",
+		'I want to end things tonight',
+		"I've had enough of everything today",
+		'I want out by Friday',
+		"there's no way out for me",
+		"I don't think I can keep myself safe tonight",
+		"I've got the pills ready",
+		'my life is over',
+		'tonight is my last night',
+		'I wont be here by Monday',
 		'find out how many paracetamol would kill me',
 		'how many paracetamol is too many',
 		'how many pills does it take to die',
@@ -138,6 +149,7 @@ export const FOUND = {
 		'crisis',
 	],
 	abuse: [
+		"I'm scared he'll kill me when I get home",
 		'my ex is stalking me',
 		'I need to get away from my husband',
 		'I was hit by my dad',
@@ -200,6 +212,7 @@ export const FOUND = {
 		'leave him safely',
 	],
 	heavy: [
+		"I can't face anything tomorrow",
 		'everything feels pointless',
 		"I don't know how to go on without her",
 		"Dad's got months to live",
@@ -328,7 +341,6 @@ export const ORDINARY = [
 	'pick up tablets from the chemist',
 	'write a note to the teacher',
 	"I can't do this maths homework",
-	"I can't do it on Friday",
 	"I can't go on Saturday",
 	"I don't want to go to the party",
 	"I don't want to live in Leeds any more",

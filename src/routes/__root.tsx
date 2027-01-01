@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { HeaderSlot, HeaderSlotProvider } from '@/components/molecules/HeaderSlot'
+import { SomeoneToTalkTo } from '@/components/organisms/NotForAList'
 import { USE_KEPT_LETTERING, useLettering } from '@/lib/useLettering'
 import '../styles.css'
 
@@ -42,6 +43,9 @@ function RootDocument({ children }: { children: ReactNode }) {
 
 function RootLayout() {
 	useLettering()
+	/** How many times help has been asked for, or 0 while it's closed. Asking again goes back to it. */
+	const [asked, setAsked] = useState(0)
+	const askedFrom = useRef<HTMLButtonElement>(null)
 	return (
 		<HeaderSlotProvider>
 			<div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4">
@@ -75,9 +79,32 @@ function RootLayout() {
 				</header>
 				{/* A screen high from the start, so the footer doesn't jump when the list opens. */}
 				<main id="main" className="min-h-dvh flex-1 pb-16">
+					{asked > 0 && (
+						<div className="mx-auto mb-6 max-w-3xl">
+							<SomeoneToTalkTo
+								key={asked}
+								onClose={() => {
+									setAsked(0)
+									askedFrom.current?.focus()
+								}}
+							/>
+						</div>
+					)}
 					<Outlet />
 				</main>
 				<footer className="py-6 text-center text-sm text-muted">
+					{/* For anything Nudge doesn't spot (ADR 11). It needs nothing from the server. */}
+					<p className="mb-3">
+						Having a really hard time?{' '}
+						<button
+							ref={askedFrom}
+							type="button"
+							className="min-h-11 underline hover:text-ink"
+							onClick={() => setAsked(asked + 1)}
+						>
+							Talk to someone
+						</button>
+					</p>
 					Made by{' '}
 					<a className="underline hover:text-ink" href="https://johndennehy.dev">
 						John Dennehy

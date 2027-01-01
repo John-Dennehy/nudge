@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { NotForAList } from './NotForAList'
+import { NotForAList, SomeoneToTalkTo } from './NotForAList'
 
 afterEach(cleanup)
 
@@ -66,4 +66,22 @@ it('suggests other words the second time, rather than going round again', async 
 	expect(screen.queryByRole('button', { name: 'That’s not what I meant' })).toBeNull()
 	await userEvent.click(screen.getByRole('button', { name: 'Change the words' }))
 	expect(onNotMeant).toHaveBeenCalledOnce()
+})
+
+it('is there for anyone who asks, saying nothing about what was typed', async () => {
+	const onClose = vi.fn()
+	render(<SomeoneToTalkTo onClose={onClose} />)
+	const panel = screen.getByRole('region', { name: 'That sounds really hard.' })
+	expect(panel).toHaveFocus()
+	expect(panel).toHaveAccessibleDescription(/116 123.*85258.*0808 2000 247.*999/)
+	expect(panel).not.toHaveTextContent(/typed|wrote|saved|\blist\b/)
+	expect(screen.getAllByRole('button')).toHaveLength(1)
+	await userEvent.click(screen.getByRole('button', { name: 'Close this' }))
+	expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('says so when it was on the first version’s list', () => {
+	const { panel } = show(['danger'], { isFromBefore: true })
+	expect(panel).toHaveTextContent('It hasn’t been brought over.')
+	expect(panel).not.toHaveTextContent('saved or sent')
 })

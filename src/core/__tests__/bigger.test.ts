@@ -255,6 +255,17 @@ describe('something left alone', () => {
 		expect(readyGoals(s.state()).map(({ retryOf }) => retryOf)).toContain(one?.id)
 	})
 
+	it('keeps the day someone gave when they ask for a small step', () => {
+		const s = session()
+		s.dump('sort out my passport in 20 days')
+		openOn(s, [5, 12])
+		const { id, smart } = s.goal('Sort out my passport')
+		s.run({ type: 'keepWanting', goalId: id })
+		expect(s.goal('Sort out my passport').smart.dueAt).toBe(smart.dueAt)
+		expect(s.goal('Sort out my passport').guesses).not.toHaveProperty('dueAt')
+		expect(s.stepOf('Sort out my passport').status).toBe('ready')
+	})
+
 	it('starts again in the last few days before a day they gave, and not for a guessed one', () => {
 		const s = session()
 		s.dump('sort out my passport in 20 days\nsort the garage')

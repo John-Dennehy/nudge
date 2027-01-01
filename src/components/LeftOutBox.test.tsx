@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LeftOut } from '@/core/crossed'
@@ -26,9 +26,12 @@ it('shows what was typed, what’s there instead, and both choices', async () =>
 	expect(screen.getByText(/The ceiling is dripping/)).toHaveTextContent(
 		'“The ceiling is dripping”. Now it’s “Mum asked me to”',
 	)
-	await userEvent.click(screen.getByRole('button', { name: 'Use this instead' }))
+	// Keys, as taps wait for a moment after it shows.
+	screen.getByRole('button', { name: 'Use this instead' }).focus()
+	await userEvent.keyboard('{Enter}')
 	expect(onAddAgain).toHaveBeenCalledWith(WHY)
-	await userEvent.click(screen.getByRole('button', { name: 'Leave it out' }))
+	screen.getByRole('button', { name: 'Leave it out' }).focus()
+	await userEvent.keyboard('{Enter}')
 	expect(onLeave).toHaveBeenCalledWith(WHY)
 })
 
@@ -45,6 +48,23 @@ it('offers to add it again when the thing itself has gone', () => {
 	expect(screen.getByText('“twice a week”')).toBeVisible()
 	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
 	expect(screen.getByText('1 more after this')).toBeVisible()
+})
+
+it('only takes a double tap as one, however many are waiting', async () => {
+	vi.useFakeTimers()
+	const onLeave = vi.fn()
+	const box = (leftOut: LeftOut[]) => (
+		<LeftOutBox leftOut={leftOut} now={now} onAddAgain={vi.fn()} onLeave={onLeave} />
+	)
+	const { rerender } = render(box([WHY, { ...WHY, title: 'Buy milk' }]))
+	const buttons = () => screen.getByRole('button', { name: 'Leave it out' }).parentElement
+	act(() => vi.advanceTimersByTime(600))
+	expect(buttons()).not.toHaveClass('pointer-events-none')
+	rerender(box([{ ...WHY, title: 'Buy milk' }]))
+	expect(buttons()).toHaveClass('pointer-events-none')
+	act(() => vi.advanceTimersByTime(600))
+	expect(buttons()).not.toHaveClass('pointer-events-none')
+	vi.useRealTimers()
 })
 
 it('says nothing when nothing was left out', () => {

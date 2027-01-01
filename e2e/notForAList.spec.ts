@@ -236,3 +236,54 @@ for (const width of [320, 390, 1366]) {
 		})
 	}
 }
+
+test('a day on the end doesn’t get words past it, and nothing is saved or sent', async ({
+	page,
+}) => {
+	const everything = await watch(page)
+	await write(page, "buy milk\nI'm going to end it on Friday\nring the dentist")
+	await expect(panel(page)).toContainText('Everything else you wrote is on your list.')
+	await expect(list(page)).toContainText('Buy milk')
+	await expect(list(page)).toContainText('Ring the dentist')
+	expect(await everything()).not.toMatch(/end it/i)
+})
+
+test('words from the first version’s list bring it up, rather than going quietly', async ({
+	page,
+}) => {
+	await page.goto('/favicon.svg')
+	await page.evaluate(() =>
+		localStorage.setItem(
+			'nudge_tasks_v1',
+			JSON.stringify(['I want to die', 'Buy milk'].map((title) => ({ title, state: 'Ideas' }))),
+		),
+	)
+	await page.goto('/')
+	await expect(panel(page)).toContainText('It hasn’t been brought over.')
+	await expect(list(page)).toContainText('Buy milk')
+})
+
+for (const path of ['/', '/progress', '/nothing-here'])
+	test(`someone to talk to is a tap away on ${path}, by keyboard and offline`, async ({
+		page,
+		context,
+	}) => {
+		await page.goto(path)
+		const ask = page.getByRole('contentinfo').getByRole('button', { name: 'Talk to someone' })
+		await expect(page.getByRole('contentinfo')).toContainText('Having a really hard time?')
+		await page.waitForLoadState('networkidle')
+		await context.setOffline(true)
+		await ask.focus()
+		await page.keyboard.press('Enter')
+		const help = page.getByRole('region', { name: 'That sounds really hard.' })
+		await expect(help).toBeFocused()
+		await expect(help).toBeInViewport()
+		await expect(help.getByRole('link', { name: 'Call 116 123' })).toBeVisible()
+		await expect(help.getByRole('link', { name: 'Call 0808 2000 247' })).toBeVisible()
+		await expect(help).not.toContainText('typed')
+		const { violations } = await new AxeBuilder({ page }).include('main').analyze()
+		expect(violations).toEqual([])
+		await help.getByRole('button', { name: 'Close this' }).press('Enter')
+		await expect(help).toHaveCount(0)
+		await expect(ask).toBeFocused()
+	})

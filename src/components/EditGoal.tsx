@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 import { Choice } from '@/components/molecules/Choice'
-import { fromDateInput, toDateInput } from '@/core/dates'
+import { describeDue, fromDateInput, toDateInput } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { KIND_NAMES, kindOf } from '@/core/kinds'
 import { MAX_TEXT } from '@/core/limits'
@@ -14,6 +14,8 @@ interface Props {
 	/** Saves a change and returns a problem to show, or null when it worked. */
 	onSave: (change: Change) => string | null
 	onCancel: () => void
+	/** Hears what's been typed and not saved yet, in case the goal goes while its form is open. */
+	onType: (change: Change | null) => void
 }
 
 const FIELD =
@@ -57,10 +59,17 @@ export const LABELS: Record<GoalKind, Partial<Record<Field, string>>> = {
 /** How sure Nudge is of a part it filled in. */
 const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }
 
+/** "A bigger job", without how it's done. */
+const shortKind = (kind: GoalKind) => KIND_NAMES[kind].replace(/,.*/, '')
+
 const KIND_CHOICES = Object.entries(KIND_NAMES) as [GoalKind, string][]
 
-/** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
-export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
+/**
+ * Every part of a goal, pre-filled with Nudge's guesses, to change any of them. Another device or
+ * tab can change the goal while this is open. Boxes nobody has typed in follow along, and only
+ * those the person did type in are saved.
+ */
+export function EditGoal({ goal, startsInName, onSave, onCancel, onType }: Props) {
 	const id = useId()
 	useEffect(() => {
 		if (startsInName) document.getElementById(`${id}-title`)?.focus()
@@ -75,15 +84,18 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 		relevant: smart.relevant ?? '',
 		pace: goal.pace ?? '',
 	}
-	const [now, setNow] = useState(was)
-	/** Stay on show when another kind is picked, even if they're emptied again. */
-	const [touched, setTouched] = useState<Field[]>([])
-	const [kind, setKind] = useState(kindOf(goal))
+	const [atFirst] = useState({ ...was, kind: kindOf(goal) })
+	/** They stay on show when another kind is picked, even if they're emptied again. */
+	const [typed, setTyped] = useState<Partial<Record<Field, string>>>({})
+	const now = { ...was, ...typed }
+	const [picked, setPicked] = useState<GoalKind | null>(null)
+	const kind = picked ?? kindOf(goal)
 	const [problem, setProblem] = useState<string | null>(null)
 	const isAnotherKind = kind !== kindOf(goal)
 	const labels = LABELS[kind]
 
-	const isTyped = (field: Field) => now[field].trim() !== '' && now[field].trim() !== was[field]
+	const isTyped = (field: Field) =>
+		!['', was[field], atFirst[field]].includes((typed[field] ?? '').trim())
 	/** Given by the person, now or before. The first thing to do is often only the name again. */
 	const isTheirs = (field: Field) =>
 		isTyped(field) ||
@@ -99,8 +111,8 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 			)
 		: []
 
-	const save = (e: FormEvent) => {
-		e.preventDefault()
+	/** What there is to save, or what's wrong with it. */
+	const change = (): Change | string => {
 		const changed = (field: Field) => {
 			const words = now[field].trim()
 			return labels[field] && isTyped(field) ? words : null
@@ -113,26 +125,51 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 		const minutes = changed('minutes')
 		if (minutes) {
 			const count = Math.round(Number(minutes))
-			if (!Number.isFinite(count) || count < 1) return setProblem('Minutes needs to be a number.')
+			if (!Number.isFinite(count) || count < 1) return 'Minutes needs to be a number.'
 			patch.minutes = count
 		}
 		const day = changed('dueAt')
 		if (day) {
 			const dueAt = fromDateInput(day)
-			if (!dueAt) return setProblem('Pick a day from the calendar.')
+			if (!dueAt) return 'Pick a day from the calendar.'
 			patch.dueAt = dueAt.toISOString()
 		}
 		const title = changed('title') ?? undefined
 		const pace = changed('pace') ?? undefined
-		if (!title && !pace && !isAnotherKind && !Object.keys(patch).length) return onCancel()
-		setProblem(onSave({ title, pace, patch, ...(isAnotherKind ? { kind } : {}) }))
+		return { title, pace, patch, ...(isAnotherKind ? { kind } : {}) }
+	}
+	const hasWords = ({ title, pace, patch }: Change) =>
+		Boolean(title || pace || Object.keys(patch).length)
+
+	const save = (e: FormEvent) => {
+		e.preventDefault()
+		const toSave = change()
+		if (typeof toSave === 'string') return setProblem(toSave)
+		if (!isAnotherKind && !hasWords(toSave)) return onCancel()
+		setProblem(onSave(toSave))
+	}
+
+	useEffect(() => {
+		const unsaved = change()
+		onType(typeof unsaved !== 'string' && hasWords(unsaved) ? unsaved : null)
+	})
+
+	const hasChangedKind = kindOf(goal) !== atFirst.kind
+	/** What was typed for the kind it was before, and has no box now. */
+	const noPlaceFor = ['title' as const, ...FIELDS].filter((name) => !labels[name] && isTyped(name))
+	/** What someone said in the same place, on another device or tab, since this was opened. */
+	const saidSince = (name: Field) => {
+		if (!isTyped(name) || was[name] === atFirst[name]) return null
+		if (name !== 'title' && goal.guesses?.[name]) return null
+		return name === 'dueAt' && smart.dueAt ? describeDue(smart.dueAt, new Date()) : `“${was[name]}”`
 	}
 
 	const field = (name: Field, more?: React.ComponentProps<'input'>): ReactNode => {
 		const label = labels[name]
 		const trust = name === 'title' || isTyped(name) ? undefined : goal.guesses?.[name]
 		// With another kind picked, the rest is about to be guessed afresh. What was typed stays on show.
-		if (!label || (isAnotherKind && name !== 'title' && !touched.includes(name))) return null
+		if (!label || (isAnotherKind && name !== 'title' && typed[name] === undefined)) return null
+		const since = saidSince(name)
 		return (
 			<div className="space-y-1">
 				<div className="flex flex-wrap justify-between gap-x-3">
@@ -150,13 +187,17 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 					className={FIELD}
 					value={now[name]}
 					maxLength={room(was[name])}
-					aria-describedby={trust ? `${id}-${name}-guess` : undefined}
-					onChange={(e) => {
-						setNow({ ...now, [name]: e.target.value })
-						setTouched([...touched, name])
-					}}
+					aria-describedby={
+						trust ? `${id}-${name}-guess` : since ? `${id}-${name}-since` : undefined
+					}
+					onChange={(e) => setTyped({ ...typed, [name]: e.target.value })}
 					{...more}
 				/>
+				{since && (
+					<p id={`${id}-${name}-since`} className="text-sm text-muted">
+						This changed to {since} while you were typing. Saving puts yours there instead.
+					</p>
+				)}
 			</div>
 		)
 	}
@@ -167,6 +208,18 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 			className="mt-3 grid grid-cols-1 items-end gap-3 wrap-anywhere sm:grid-cols-2"
 			aria-label={`Change this goal: “${shortName(goal.title)}”`}
 		>
+			{/* Always here, as screen readers only read out words that turn up in a place they know. */}
+			<p role="status" className="empty:absolute sm:col-span-2">
+				{hasChangedKind &&
+					`This became ${shortKind(kindOf(goal)).toLowerCase()} on another device or tab.${
+						Object.keys(typed).length ? ' What you typed is still here.' : ''
+					}`}
+				{hasChangedKind &&
+					noPlaceFor.map(
+						(name) =>
+							` ${shortKind(kind)} has no place for “${typed[name]}” (${LABELS[atFirst.kind][name]}).`,
+					)}
+			</p>
 			{/* A step belongs to something bigger, so it's always a quick one. */}
 			{!goal.parentId && (
 				<div className="sm:col-span-2">
@@ -174,7 +227,7 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 						label={`What kind of thing is it?${goal.guesses?.kind === 'unsure' ? ` ${GUESS.unsure}.` : ''}`}
 						value={kind}
 						options={KIND_CHOICES}
-						onChange={setKind}
+						onChange={setPicked}
 					/>
 				</div>
 			)}
@@ -183,7 +236,7 @@ export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 				<p className="self-end text-muted">
 					Nudge will guess the rest again. Anything you told it yourself stays
 					{leftBehind.length > 0 &&
-						`, apart from ${leftBehind.join(' and ')}, which ${KIND_NAMES[kind].replace(/,.*/, '').toLowerCase()} doesn’t have`}
+						`, apart from ${leftBehind.join(' and ')}, which ${shortKind(kind).toLowerCase()} doesn’t have`}
 					.
 				</p>
 			)}

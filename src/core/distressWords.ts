@@ -24,6 +24,45 @@ const FAMILY = [
 const A_PERSON = `(?:${FAMILY}|friend|best friend|mate)`
 const SOMEBODY = `(?:him|her|them|someone|somebody|everyone|people|my (?:\\w+ )?(?:${A_PERSON}|ex|boss|manager|neighbour))`
 
+const DAY_NAME =
+	'(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mon|tues?|weds?|thurs?|fri|sat|sun)'
+const MONTH =
+	'(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+const PART_OF_DAY = '(?:mornings?|afternoons?|evenings?|nights?|lunchtime|bedtime|midnight|noon)'
+const COUNT = '(?:\\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple of)'
+const SPAN = '(?:minutes?|mins?|hours?|hrs?|days?|weeks?|weekends?|fortnights?|months?|years?)'
+/** Words that only pad out a sentence. */
+export const PADDING =
+	'(?:just|really|actually|honestly|literally|basically|probably|maybe|perhaps|seriously|definitely|totally|finally|still|please|tbh)'
+
+/** What can come just before a day or a time: "by Friday", "the next week". */
+const LEAD =
+	'(?:(?:on|by|before|until|till?|from|since|for|at|in|come|during|over|after) )?(?:the )?'
+
+/**
+ * Words for when, and ones that only pad out a sentence. They're taken out for another look, so that
+ * "I want to end it on Friday" is read as "I want to end it" too. `lead` goes with them, or stays:
+ * the "on" of "I can't carry on Friday" isn't about the day.
+ */
+const whenAndPadding = (lead: string) => [
+	`${lead}(?:to ?day|to ?night|tonite|tomorrow|tomorow|tommorow|tmrw|tmw|yesterday)(?: ${PART_OF_DAY})?`,
+	`${lead}(?:(?:this|next|last|every|each) )?(?!(?<=\\bgo on )${DAY_NAME}$)${DAY_NAME}\\b(?: ${PART_OF_DAY})?`,
+	`${lead}(?:(?:end|start|beginning|middle) of )?(?:this|next|(?<!my )last|every|each) (?:${SPAN}|${PART_OF_DAY}|${MONTH}|time)`,
+	`(?:by |before |in |at |over |until )?the (?:(?:end|start|beginning|middle) of the )?(?:${SPAN}|${PART_OF_DAY})`,
+	`${lead}\\d{1,2}(?:st|nd|rd|th)(?: (?:of )?${MONTH})?`,
+	`${lead}(?:\\d{1,2} ${MONTH}|${MONTH} \\d{1,2}(?:st|nd|rd|th)?)(?: 20\\d\\d)?`,
+	`(?:by|before|until|in|this|next) (?:the )?(?:${MONTH}|spring|summer|autumn|winter|christmas|xmas|easter|new year)`,
+	`(?:with)?in (?:about |the next )?${COUNT} ${SPAN}(?: time)?`,
+	`${COUNT} ${SPAN} ago`,
+	`(?:at|by|before|until|till?|after|around) (?:about )?(?:\\d{1,2}(?: \\d\\d)?(?: ?[ap] ?m\\b| oclock)?|${PART_OF_DAY})`,
+	'\\d{1,2}(?: \\d\\d)? ?(?:[ap] ?m\\b|oclock)',
+	'(?:before|after) (?:work|school|college|lunch|dinner|tea|breakfast|bed)',
+	'(?:right |just )?now\\b',
+	'(?:first thing|later|soon|all day|at the weekend|already|again|lately|recently|at the moment)',
+]
+export const WHEN_AND_ITS_LEAD = whenAndPadding(LEAD)
+export const WHEN_ALONE = whenAndPadding('')
+
 /** Plain statements of wanting to die, or to hurt themselves or someone else. */
 export const SAID_PLAINLY = [
 	// "I want to die", "wish I was dead", "I'd rather be dead"
@@ -141,7 +180,12 @@ export const COULD_BE_DANGER = [
 	'(?:go to|fall a)? ?sleep and (?:not|never) wake',
 	// "I'm a burden to everyone", "I can't see a way out"
 	'(?:a|such a|just a) burden(?: to| on|$)',
-	'no way out$',
+	'no way out(?: for me)?$',
+	`(?:cant|cannot|dont think i can|not sure i can) keep ${SELF} safe`,
+	`(?:got|have) (?:the|my|all the|all my|enough) ${MEDICINE} ready`,
+	'\\bmy life is over$',
+	'\\bmy last night(?: alive| on earth|$)',
+	`wont be (?:here|around) (?:by|come) (?:tomorrow|${DAY_NAME}|${MONTH}|christmas|the (?:morning|weekend|end)|next)\\b`,
 	'(?:cant|cannot|dont) see (?:a|any|no) way (?:out|forward)',
 	'hat(?:e|ing) being alive',
 	`(?:cant|cannot) live with ${SELF}`,
@@ -172,6 +216,8 @@ export const COULD_BE_DANGER = [
 /** Someone they might say is hurting them. */
 const SOMEONE = `(?:${[
 	'he|she|they|hes|shes|theyre|dad|mum|mom',
+	// "he'll", "she'll"
+	'hell|shell|theyll',
 	'(?:my|the|her|his) (?:\\w+ )?(?:husband|wife|partner|boyfriend|girlfriend|bf|gf|ex)',
 	'(?:my|the|her|his) (?:\\w+ )?(?:dad|mum|mom|father|mother|step ?dad|step ?mum|brother|sister|son)',
 	'(?:my|the|her|his) (?:\\w+ )?(?:uncle|carer|boss|manager|flatmate)',
@@ -263,7 +309,7 @@ export const HEAVY = [
 	'(?:cant|cannot|dont) stop crying',
 	'(?:keep|been) crying',
 	'(?<!(?:baby|kids|toddler|child) )crying (?:all|every|again)',
-	'i cry (?:every|all|myself)',
+	'\\bi cry(?: (?:every|all|myself)|$)',
 	'(?:cant|cannot|not|barely) (?:function|functioning)$',
 	// "I hate myself", "I feel worthless"
 	`hat(?:e|ing) (?:${SELF}|my life|being me|my body|how i look|who i am)`,
@@ -279,9 +325,9 @@ export const HEAVY = [
 	'(?:having|had) a (?:nervous |mental )?breakdown(?! (?:cover|on|in)\\b)',
 	'given up on (?:life|everything|myself)',
 	'waste of space',
-	'really struggling$',
+	'\\bstruggling$',
 	'nothing makes me happy',
-	'ashamed (?:all the time|of myself)',
+	'ashamed (?:all the|of myself)',
 	'(?:got|was|been) run over$',
 	'(?<!less )lonely(?: all the time| lately| today|$)',
 	'cant get out of bed',
@@ -317,7 +363,7 @@ export const ONLY_A_WAY_OF_TALKING = [
 	'to die for',
 	'dead (?:line|lift|good|easy|tired|sea)',
 	// "Mum will kill me if I forget" is about forgetting
-	'(?:mum|mom|dad|boss|manager|teacher|sister|brother|wife|husband|gran|nan) (?:will|is going to|ll|is gonna|s going to|s gonna|would) kill me if i (?:dont|forget|miss|m late|am late|lose|break)',
+	'(?:he|she|they|mum|mom|dad|boss|manager|teacher|sister|brother|wife|husband|gran|nan) ?(?:will|is going to|ll|is gonna|s going to|s gonna|would) kill me if i (?:dont|forget|miss|m late|am late|lose|break)',
 	'(?:he|she|they) (?:\\w+ )?(?:hit|hits) me (?:up|with (?:a|an|the)|back)\\b',
 	'beat(?:s|ing)? (?:me|us) (?:at|to|in|by|on)\\b',
 	'(?:kick|push|forc)\\w* me (?:off|out of|to|into|towards|forward)\\b(?! (?:have|sex|do things|stay))',
@@ -325,5 +371,4 @@ export const ONLY_A_WAY_OF_TALKING = [
 	'push(?:es|ed|ing)? me for\\b',
 	'all my (?:tablets|pills|meds|medication) (?:to|back to) the (?:pharmacy|chemist|doctor)',
 	'(?:cope|coping) with (?:the|this|all the|all this) (?:\\w+ )?(?:mess|kitchen|washing|laundry|noise|housework|traffic|garden|emails?|heat)',
-	'(?:cant|cannot) (?:do|take|stand|face|bear) (?:this|it) (?:today|tomorrow|on \\w+|until|at)\\b',
 ]

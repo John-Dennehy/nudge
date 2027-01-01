@@ -28,6 +28,21 @@ interface Props {
 	/** They say a bigger job or a long-term goal is done. Nudge never does. */
 	onComplete: (goalId: string) => void
 	onKeepWanting: (goalId: string) => void
+	/** What's typed in a goal's open form and not saved yet, or null once there's nothing. */
+	onType: (goalId: string, change: Change | null) => void
+}
+
+/**
+ * What each goal was called before it became another kind of thing, which makes it a new goal. A row
+ * that goes by that stays as it is, with its form open and what's typed in it.
+ */
+function firstIds({ goals }: NudgeState) {
+	const before = new Map(Object.values(goals).map(({ id, replacedBy }) => [replacedBy, id]))
+	const firstId = (id: string): string => {
+		const was = before.get(id)
+		return was ? firstId(was) : id
+	}
+	return firstId
 }
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
@@ -40,6 +55,7 @@ export function Everything({ state, now, ...actions }: Props) {
 			!(g.parentId && isNotForAList(g, state)),
 	)
 	if (!open.length) return null
+	const firstId = firstIds(state)
 	const children = (id: string) => open.filter((g) => g.parentId === id)
 	const leftAlone = open.filter((g) => isNotForAList(g, state))
 	const top = open.filter(
@@ -50,7 +66,7 @@ export function Everything({ state, now, ...actions }: Props) {
 			goal={goal}
 			now={now}
 			isQuiet={leftAlone.includes(goal)}
-			isRenaming={renaming === goal.id}
+			isRenaming={renaming === firstId(goal.id)}
 			onRenamed={() => setRenaming(null)}
 			isPaused={isResting(goal.id, state, now)}
 			{...actions}
@@ -75,7 +91,7 @@ export function Everything({ state, now, ...actions }: Props) {
 						<button
 							type="button"
 							className="btn-link text-sm"
-							onClick={() => setRenaming(leftAlone[0]?.id ?? null)}
+							onClick={() => setRenaming(firstId(leftAlone[0]?.id ?? ''))}
 						>
 							Rename it
 						</button>
@@ -83,7 +99,7 @@ export function Everything({ state, now, ...actions }: Props) {
 				)}
 				<ul className="mt-4 space-y-2">
 					{top.map((goal) => (
-						<li key={goal.id}>
+						<li key={firstId(goal.id)}>
 							{row(goal)}
 							{children(goal.id).length > 0 && (
 								<ul className="mt-2 ml-1 space-y-2 border-l-2 border-edge pl-1 sm:ml-5 sm:pl-4">
@@ -127,6 +143,7 @@ function Row({
 	onEdit,
 	onComplete,
 	onKeepWanting,
+	onType,
 }: {
 	goal: Goal
 	/** Just its name and a way to remove it, for words that were never for a list. */
@@ -141,6 +158,7 @@ function Row({
 	const editing = isOpen || isRenaming
 	const setEditing = (opens: boolean) => {
 		setIsOpen(opens)
+		if (!opens) onType(goal.id, null)
 		onRenamed()
 	}
 	const isBigger = goal.status === 'split'
@@ -221,6 +239,7 @@ function Row({
 						return problem
 					}}
 					onCancel={() => setEditing(false)}
+					onType={(change) => onType(goal.id, change)}
 				/>
 			)}
 		</div>

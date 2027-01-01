@@ -65,6 +65,8 @@ interface Aside {
 	others: string[]
 	/** True once everything else they wrote is on the list. */
 	keptTheRest: boolean
+	/** True for what was on the first version's list, rather than typed just now. */
+	isFromBefore?: true
 	/** For what has to wait until the panel closes. */
 	whenClosed?: () => void
 	/** Where the keyboard goes back to. */
@@ -72,6 +74,14 @@ interface Aside {
 	/** Tells one time from the next. */
 	at: number
 }
+
+const wordsOf = ({ title, pace, patch }: Change) => [
+	title,
+	pace,
+	patch.specific,
+	patch.measurable,
+	patch.relevant,
+]
 
 const A_DAY = 24 * 60 * 60 * 1000
 
@@ -87,7 +97,7 @@ function useNow(everyMs = 60_000) {
 function Goals() {
 	const journal = useJournal()
 	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = journal
-	const { leftOut, putAway } = journal
+	const { leftOut, tell, putAway, notBroughtOver } = journal
 	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
@@ -97,6 +107,8 @@ function Goals() {
 	const [aside, setAsideWords] = useState<Aside | null>(null)
 	/** What the person says Nudge took the wrong way. It goes through the next time. */
 	const notMeant = useRef(new Set<string>())
+	/** What's typed in open forms, by goal. */
+	const typing = useRef(new Map<string, Change>())
 	const { hasNudged, nudged } = useNudgeOnce()
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
@@ -149,19 +161,18 @@ function Goals() {
 	}
 
 	/** Shows the panel if anything typed about a goal isn't for a list. Nothing is saved then. */
-	const isSetAside = (typed: (string | undefined)[]) => {
+	const isSetAside = (typed: (string | undefined)[], isFromBox = false) => {
 		const each = typed.map((words) => setAside(words ?? '', notMeant.current))
 		const found = each.flatMap((one) => one.found)
 		const words = each.flatMap((one) => one.words)
 		const from = document.activeElement as HTMLElement | null
-		if (found.length)
-			showAside({ found, words, others: [], isFromBox: false, keptTheRest: false, from })
+		if (found.length) showAside({ found, words, others: [], isFromBox, keptTheRest: false, from })
 		return found.length > 0
 	}
 
 	const editGoal = (goalId: string, change: Change) => {
-		const { title, pace, patch } = change
-		if (isSetAside([title, pace, patch.specific, patch.measurable, patch.relevant])) return ''
+		const { title } = change
+		if (isSetAside(wordsOf(change))) return ''
 		const named = title && distressIn(title) ? asOrdinary(change) : change
 		const result = flushSync(() => dispatch({ type: 'edit', goalId, ...named }))
 		if (!result.ok) return result.message
@@ -170,6 +181,41 @@ function Goals() {
 		setTimeout(() => focusOnName(replacement ?? goalId))
 		return null
 	}
+
+	// A goal can go while its form is open, from another device or as its day passes. What was typed
+	// is shown then, unless the person took it off or finished it here themselves.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change to the list matters
+	useEffect(() => {
+		for (const [goalId, change] of typing.current) {
+			let goal = state.goals[goalId]
+			// The form carries on with what took its place.
+			while (goal?.replacedBy) goal = state.goals[goal.replacedBy]
+			if (goal && ['shaping', 'ready', 'agreed', 'split'].includes(goal.status)) continue
+			typing.current.delete(goalId)
+			if (!goal || isSetAside(wordsOf(change), true)) continue
+			const nowhere = goal.status === 'removed' ? 'removed' : 'finished'
+			tell([{ goalId: null, title: goal.title, change, instead: { patch: {} }, nowhere }])
+		}
+	}, [state])
+	const stopTyping = (goalId: string) => {
+		typing.current.delete(goalId)
+		for (const { id } of openSteps(state.goals, goalId)) typing.current.delete(id)
+	}
+
+	// From the first version of Nudge's own list, which is only brought over once.
+	useEffect(() => {
+		if (!notBroughtOver.length) return
+		setAsideWords({
+			found: notBroughtOver.flatMap((name) => distressIn(name) ?? []),
+			words: notBroughtOver,
+			others: [],
+			isFromBox: true,
+			keptTheRest: false,
+			isFromBefore: true,
+			from: null,
+			at: performance.now(),
+		})
+	}, [notBroughtOver])
 
 	const addLeftOut = (left: LeftOut) => {
 		const command = addAgain(left, state, new Date())
@@ -210,6 +256,7 @@ function Goals() {
 
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
 	const changeScreen = (command: Command) => {
+		if (command.type === 'finish') stopTyping(command.goalId)
 		const result = flushSync(() => dispatch(command))
 		const heading = page.current?.querySelector<HTMLElement>('h1, h2')
 		if (!result.ok || !heading) return
@@ -243,6 +290,7 @@ function Goals() {
 					about={aside.found}
 					keptTheRest={aside.keptTheRest}
 					hasOthers={aside.others.length > 0}
+					isFromBefore={aside.isFromBefore}
 					isAgain={aside.words.some((words) => notMeant.current.has(asNotMeant(words)))}
 					onPutBack={() => {
 						giveBack(aside.others.join('\n'))
@@ -362,9 +410,17 @@ function Goals() {
 				state={state}
 				now={now}
 				onPick={start}
-				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
+				onRemove={(goalId) => {
+					stopTyping(goalId)
+					dispatch({ type: 'remove', goalId })
+				}}
+				onType={(goalId, change) => {
+					if (change) typing.current.set(goalId, change)
+					else typing.current.delete(goalId)
+				}}
 				onEdit={editGoal}
 				onComplete={(goalId) => {
+					stopTyping(goalId)
 					dispatch({ type: 'complete', goalId })
 					setAnnouncement(`Done: ${state.goals[goalId]?.title}`)
 					document.getElementById(FULL_LIST_ID)?.focus()

@@ -455,9 +455,14 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'keepWanting': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
-			const dueAt = guessLookAgain(kindOf(goal), ctx.now, ctx.calibration)
 			const needsAStep =
 				goal.status === 'split' && !goal.card && !openSteps(state.goals, goal.id).length
+			const isTheirDayAhead =
+				!isGuess(goal, 'dueAt') && Date.parse(goal.smart.dueAt ?? '') > ctx.now.getTime()
+			if (isTheirDayAhead)
+				return check(state, needsAStep ? bringUpNext(state, goal, false, ctx) : [])
+
+			const dueAt = guessLookAgain(kindOf(goal), ctx.now, ctx.calibration)
 			const kept = { ...goal, guesses: { ...goal.guesses, dueAt: 'unsure' as const } }
 			return check(state, [
 				event({ type: 'reshaped', goalId: goal.id, patch: { dueAt }, guesses: kept.guesses }),

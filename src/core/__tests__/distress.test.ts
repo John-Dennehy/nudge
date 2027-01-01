@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Command } from '../decide'
-import { asNotMeant, distressIn, isNotForAList, setAside } from '../distress'
+import { asNotMeant, distressIn, isNotForAList, saysPlainly, setAside } from '../distress'
 import { splitIdeas } from '../ideas'
 import { listGoals, openSteps } from '../journal'
 import { missesToShow } from '../misses'
@@ -16,6 +16,42 @@ describe.each(Object.entries(FOUND))('distress: %s', (kind, all) => {
 		expect(found).toContain(kind)
 		expect([...taken, ...others].join(' ').length).toBeGreaterThan(words.length / 2)
 		expect(rest).toBe('')
+	})
+})
+
+describe('a day, a time or a word that only pads it out', () => {
+	const SAID = ['tomorrow', 'on Friday', 'at 9pm', 'next week', 'in two days', 'really']
+	/** A second day in these would make no sense. */
+	const HAS_A_DAY = /(?:on|by) (?:friday|monday)|my last night/i
+	const withOneAdded = (phrase: string) => {
+		const words = phrase.split(' ')
+		return (HAS_A_DAY.test(phrase) ? ['really'] : SAID).flatMap((said) =>
+			[...words, ''].map((_, at) => [...words.slice(0, at), said, ...words.slice(at)].join(' ')),
+		)
+	}
+
+	it.each(Object.entries(FOUND))('never gets a phrase past, wherever it goes: %s', (_, all) => {
+		const missed = all.flatMap(withOneAdded).filter((words) => !setAside(words).found.length)
+		expect(missed).toEqual([])
+	})
+
+	it('never has something ordinary left off without a word', () => {
+		const all = [
+			...ORDINARY,
+			...ORDINARY.flatMap((words) => [`${words} tomorrow`, `Friday: ${words}`]),
+		]
+		for (const words of all) {
+			if (setAside(words).found.length) continue
+			const s = session()
+			s.dump(words)
+			const names = untangle(words, { now: NOW }).map(({ title }) => title)
+			expect(listGoals(s.state(), (g) => !g.parentId).map(({ title }) => title)).toEqual(names)
+		}
+	})
+
+	it('still says plainly what it says', () => {
+		expect(saysPlainly('I want to tomorrow die')).toBe(true)
+		expect(saysPlainly('I need to be dead on Friday')).toBe(true)
 	})
 })
 
