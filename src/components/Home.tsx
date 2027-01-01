@@ -81,7 +81,11 @@ export function Home(props: Props) {
 			<p data-wide role="status" className="font-bold wrap-anywhere empty:hidden">
 				{!props.isKindly && props.news}
 			</p>
-			{props.isKindly && <p data-wide className="text-sm text-muted">{props.news}</p>}
+			{props.isKindly && (
+				<p data-wide className="text-sm text-muted">
+					{props.news}
+				</p>
+			)}
 			{props.notices}
 			{doing.doing && (
 				<p data-wide className="wrap-anywhere">

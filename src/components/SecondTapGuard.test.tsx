@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SecondTapGuard } from './SecondTapGuard'
 
@@ -25,4 +25,19 @@ it('never holds up the first tap after the page opens', () => {
 	// What comes next may be only moments later.
 	rerender(<SecondTapGuard shown="another" />)
 	expect(container).not.toBeEmptyDOMElement()
+})
+
+it('lasts as long as a run of quick taps does', () => {
+	const { container, rerender } = render(<SecondTapGuard shown="one" />)
+	rerender(<SecondTapGuard shown="two" />)
+	for (let taps = 0; taps < 5; taps++) {
+		act(() => vi.advanceTimersByTime(300))
+		fireEvent.pointerDown(document.body)
+		expect(container).not.toBeEmptyDOMElement()
+	}
+	aMoment()
+	expect(container).toBeEmptyDOMElement()
+	// After that, a tap is just a tap.
+	fireEvent.pointerDown(document.body)
+	expect(container).toBeEmptyDOMElement()
 })

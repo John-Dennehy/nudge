@@ -110,6 +110,9 @@ test.describe('doing', () => {
 		await button(page, 'Not this time').click()
 		await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeFocused()
 		await expect(note(page, 'Call mum')).toBeVisible()
+		const kindly = page.getByText('That’s back with the rest. No harm done.')
+		await expect(kindly.first()).toBeVisible()
+		await expect(page.locator('[role=status]').filter({ has: kindly })).toHaveCount(0)
 		await expect(page.getByTestId('feedback')).toHaveCount(0)
 		await expect(page.getByRole('main')).not.toContainText(/fail|lesson|miss/i)
 	})
@@ -246,6 +249,53 @@ test.describe('done', () => {
 		await page.mouse.click(x, y + 60)
 		await aMoment(page)
 		await expect(done(page)).toBeVisible()
+	})
+
+	test('nor does a run of quick taps', async ({ page }) => {
+		await open(page, 'call mum\ntext Jo\ntidy the desk')
+		await start(page, 'Call mum')
+		const at = await button(page, 'Done').boundingBox()
+		if (!at) throw new Error('No Done')
+		for (let taps = 0; taps < 6; taps++) {
+			await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+			await page.waitForTimeout(200)
+		}
+		await aMoment(page)
+		await expect(done(page)).toBeVisible()
+		await button(page, 'Another little one?').click()
+		await expect(notes(page).first()).toBeVisible()
+	})
+
+	test('the stamp spills over the margins, and the page never scrolls sideways', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 780 })
+		await open(page, 'call mum\ntidy the desk')
+		await start(page, 'Call mum')
+		await button(page, 'Done').evaluate((press: HTMLElement) => press.click())
+		// As big as it gets, just as it begins to land.
+		const landing = await page.evaluate(() => {
+			for (const each of document.getAnimations()) {
+				each.pause()
+				each.currentTime = 200
+			}
+			const stamp = document.querySelector<HTMLElement>('.stamp')
+			if (!stamp) throw new Error('No stamp')
+			const cutBy = []
+			for (let up = stamp.parentElement; up && up !== document.body; up = up.parentElement)
+				if (getComputedStyle(up).overflowX !== 'visible') cutBy.push(up.tagName)
+			window.scrollTo(50, 0)
+			const old = [...document.querySelectorAll<HTMLElement>('[data-leaving] h1')]
+			return {
+				cutBy,
+				isWider: stamp.getBoundingClientRect().width > window.innerWidth,
+				scrolled: window.scrollX,
+				width: document.documentElement.scrollWidth,
+				oldName: old.map((each) => Number(getComputedStyle(each.parentElement ?? each).opacity)),
+			}
+		})
+		expect(landing).toMatchObject({ cutBy: [], isWider: true, scrolled: 0, width: 390 })
+		for (const opacity of landing.oldName) expect(opacity).toBeLessThan(0.05)
 	})
 
 	test('a step says how far along the whole thing is, and never pushes the next', async ({
@@ -446,6 +496,38 @@ test.describe('undo', () => {
 		)
 		await expect(doing(page)).toHaveCount(0)
 	})
+
+	test('never reopens a step of a job the other device has finished', async ({
+		page,
+		browser,
+		browserName,
+	}) => {
+		test.skip(browserName === 'webkit', 'devices can’t be linked on localhost')
+		await open(page, 'sort the garage\ntidy the desk')
+		const other = await anotherDevice(page, browser)
+		await aMoment(page)
+		await notes(page).filter({ hasText: 'Sort the garage' }).click()
+		await aMoment(page)
+		await button(page, 'Done').click()
+		await expect(done(page)).toBeVisible()
+		await saved(page)
+		await page.context().setOffline(true)
+		await other.reload()
+		await aMoment(other)
+		await list(other).getByRole('button', { name: 'All done' }).click()
+		await expect(done(other)).toBeVisible()
+		await saved(other)
+		await undo(page).click()
+		await expect(doing(page)).toBeVisible()
+		await page.context().setOffline(false)
+		await expect(page.getByRole('main')).toContainText(
+			/“Sort the garage” was marked done on another device or tab\. So Nudge left “.+” as it is\./,
+			{ timeout: 15_000 },
+		)
+		await expect(doing(page)).toHaveCount(0)
+		await expect(page.getByText('You’re in the middle of')).toHaveCount(0)
+		await expect(list(page).getByRole('listitem')).toHaveCount(1)
+	})
 })
 
 test.describe('with another tab or device', () => {
@@ -476,6 +558,19 @@ test.describe('with another tab or device', () => {
 			await start(page, 'Tidy the desk')
 			await expect(page.getByText(words)).toHaveCount(0)
 		})
+
+	test('news of it goes once it’s undone there and being done again', async ({ page, context }) => {
+		await open(page, 'call mum\ntidy the desk')
+		await start(page, 'Call mum')
+		const other = await anotherTab(context)
+		await aMoment(other)
+		await button(page, 'Done').click()
+		await aMoment(page)
+		await expect(other.getByRole('main')).toContainText('was marked done on another device or tab')
+		await undo(page).click()
+		await expect(other.getByRole('main')).toContainText('You’re in the middle of “Call mum”.')
+		await expect(other.getByRole('main')).not.toContainText('was marked done')
+	})
 
 	test('starting another one there says which', async ({ page, context }) => {
 		await open(page, 'call mum\ntidy the desk')
@@ -576,6 +671,82 @@ for (const [name, width, height, isBigText] of [
 			await aMoment(page)
 			await check()
 		})
+
+for (const [width, height] of [
+	[320, 568],
+	[390, 780],
+	[768, 1024],
+	[1366, 768],
+] as const)
+	test(`offline at ${width}x${height}, every way on is still on the screen`, async ({
+		page,
+		context,
+	}) => {
+		await page.setViewportSize({ width, height })
+		await open(page, 'call mum\ntext Jo\ntidy the desk')
+		const left = (name: string | RegExp) =>
+			page
+				.getByText(name)
+				.last()
+				.evaluate((each) => {
+					const words = document.createRange()
+					words.selectNodeContents(each)
+					return Math.round(words.getBoundingClientRect().left)
+				})
+		await saved(page)
+		await context.setOffline(true)
+		await start(page, 'Call mum')
+		await expect(page.getByText(/^Offline\./)).toBeVisible()
+		await expect(button(page, 'Not this time')).toBeInViewport({ ratio: 1 })
+		await expect(button(page, 'It failed')).toBeInViewport({ ratio: 1 })
+		expect(await left(/^Offline\./)).toBe(await left('Doing now'))
+		await button(page, 'Done').click()
+		await aMoment(page)
+		await expect(button(page, 'That’ll do for now')).toBeInViewport({ ratio: 1 })
+		// A link lines up with the words above it, for all the room around it to tap.
+		expect(await left('Undo')).toBe(await left(/^Offline\./))
+		expect((await undo(page).boundingBox())?.height).toBeGreaterThanOrEqual(48)
+	})
+
+test('there’s room between “Saved” and the top of every screen', async ({ page }) => {
+	for (const [width, height] of [
+		[320, 568],
+		[390, 780],
+		[1366, 768],
+	] as const) {
+		await page.setViewportSize({ width, height })
+		await page.goto('/')
+		const room = async () => {
+			const [note, top] = await page.evaluate(() => {
+				const first = document.querySelector('[data-testid="agreed"] p, main h1')
+				return [
+					document.querySelector('header [role=status]')?.getBoundingClientRect().bottom ?? 0,
+					first?.getBoundingClientRect().top ?? 0,
+				]
+			})
+			return Math.round(Number(top) - Number(note))
+		}
+		if (width === 320) {
+			await add(page, 'call mum\ntext Jo\ntidy the desk\nbuy milk\nwater the plants')
+			await aMoment(page)
+		}
+		await expect(notes(page).first()).toBeVisible()
+		expect(await room()).toBeGreaterThanOrEqual(12)
+		if (width === 390)
+			await expect(notes(page).nth(2).locator('[data-grows]')).toBeInViewport({ ratio: 1 })
+		await notes(page).first().click()
+		await aMoment(page)
+		expect(await room()).toBeGreaterThanOrEqual(12)
+		await button(page, 'Done').click()
+		await aMoment(page)
+		expect(await room()).toBeGreaterThanOrEqual(12)
+		await button(page, 'That’ll do for now').click()
+		await aMoment(page)
+		expect(await room()).toBeGreaterThanOrEqual(12)
+		await page.goto('/progress')
+		expect(await room()).toBeGreaterThanOrEqual(12)
+	}
+})
 
 test('the keyboard is enough for all of it', async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' })

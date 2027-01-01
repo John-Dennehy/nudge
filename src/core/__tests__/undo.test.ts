@@ -7,7 +7,8 @@ import { eventSchema } from '../events'
 import { apply, isOpen, listGoals, openSteps, replay } from '../journal'
 import { quietProgress } from '../progress'
 import { nextStep } from '../steps'
-import type { NudgeEvent, NudgeState } from '../types'
+import type { Goal, NudgeEvent, NudgeState } from '../types'
+import { whyNotUndone } from '../undo'
 import { replay as replayBefore75 } from './before75/journal'
 import { NOW, olderBigger, session } from './helpers'
 
@@ -311,6 +312,53 @@ describe('undoing when the list has moved on', () => {
 			goalId: s.state().goals[goalId]?.replacedBy ?? '',
 			outcome: 'succeeded',
 		})
+		expect(catchUp(s.events, waiting)).toEqual(s.state())
+	})
+
+	it('never reopens a step of something the other device had finished', () => {
+		const { s, goalId, did } = done()
+		const waiting = undoUnaware(s, did)
+		s.setNow(later(MINUTE / 2))
+		s.run({ type: 'complete', goalId: open(s, 'Sort the garage').id })
+		const state = catchUp(s.events, waiting)
+		expect(state).toEqual(s.state())
+		expect(state.agreedId).toBeNull()
+		const step = state.goals[goalId]
+		expect(step && whyNotUndone(step, state)).toMatch(
+			/^“Sort the garage” was marked done on another device or tab. So Nudge left “.+” as it is.$/,
+		)
+	})
+
+	it('stays when only half of the other device’s “All done” got there first', () => {
+		const { s, goalId, did } = done()
+		const waiting = undoUnaware(s, did)
+		s.setNow(later(MINUTE / 2))
+		s.run({ type: 'complete', goalId: open(s, 'Sort the garage').id })
+		const [answered] = s.events.splice(-1)
+		const state = catchUp(s.events, [...waiting, answered as NudgeEvent])
+		expect(isOpen(state.goals[state.goals[goalId]?.replacedBy ?? ''] as Goal)).toBe(true)
+		expect(listGoals(state, isOpen).map(({ title }) => title)).toContain('Sort the garage')
+	})
+
+	it('never hides that it was done elsewhere at the very moment it was marked as failed here', () => {
+		const s = start('call mum', 'Call mum')
+		const goalId = main.get(s)?.() ?? ''
+		const goal = s.state().goals[goalId] as Goal
+		const did = s.run({ type: 'finish', goalId, outcome: 'failed' })
+		const waiting = undoUnaware(s, did)
+		const at = s.state().goals[goalId]?.updatedAt ?? ''
+		const { title, smart } = goal
+		const result = {
+			outcome: 'succeeded',
+			auto: false,
+			cause: null,
+			finishedAt: later(-MINUTE).toISOString(),
+		} as const
+		s.events.push({
+			...{ id: 'laptop', at, type: 'kept', goalId, reflection: null, ...result },
+			goal: { id: goalId, title, smart, parentId: null, card: null },
+		})
+		expect(s.state().goals[goalId]?.status).toBe('succeeded')
 		expect(catchUp(s.events, waiting)).toEqual(s.state())
 	})
 

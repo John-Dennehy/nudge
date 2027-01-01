@@ -37,6 +37,8 @@ src/
 │   ├── steps.ts          Each next step of something bigger
 │   ├── cards.ts          "Is that all of it?"
 │   ├── begin.ts          Help to begin: the first movement, or something to say on a call
+│   ├── reaching.ts       Who's being called or messaged, and what could be said, if it's clear
+│   ├── onScreen.ts       What there is to show from starting something to stopping for now
 │   ├── contacts.ts       Numbers, addresses and links they typed, one tap to use
 │   ├── doneLine.ts       What to say when something's done, always true
 │   ├── undo.ts           Gives back what a slip took, never undoing anything newer
