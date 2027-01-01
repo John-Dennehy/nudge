@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { EditGoal } from '@/components/EditGoal'
 import { firstIds, uncheckedGoals } from '@/core/checking'
 import type { Change } from '@/core/decide'
@@ -11,13 +11,23 @@ import { isResting } from '@/core/steps'
 import type { Goal, NudgeState } from '@/core/types'
 import { keep } from '@/lib/keptHere'
 import { useKept } from '@/lib/useKept'
+import type { Slip } from '@/lib/useUndo'
+import { UndoSlip } from './molecules/UndoSlip'
+import { slipWords } from './slipWords'
 
 /** Links to this go straight to the full list. */
 export const FULL_LIST_ID = 'everything'
 
 const nameId = (goalId: string) => `goal-${goalId}`
+/** A name to move to as soon as the list is there. */
+let isNext: string | null = null
+
 /** Moves the keyboard to a goal's name, so that it carries on from there after a change. */
-export const focusOnName = (goalId: string) => document.getElementById(nameId(goalId))?.focus()
+export function focusOnName(goalId: string) {
+	if (document.getElementById(FULL_LIST_ID)) document.getElementById(nameId(goalId))?.focus()
+	// The list comes a moment after the notes: see Home.tsx.
+	else isNext = goalId
+}
 
 interface Props {
 	state: NudgeState
@@ -34,13 +44,20 @@ interface Props {
 	onKeepWanting: (goalId: string) => void
 	/** Goes through what Nudge guessed, one thing at a time. */
 	onCheck: () => void
+	/** Something taken off or changed here that can be undone, which shows where it was. */
+	slip: Slip | null
+	onUndo: () => void
 }
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
-export function Everything({ state, now, onCheck, ...actions }: Props) {
+export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Props) {
 	/** Open forms, by the first id of what they're for. */
 	const { forms } = useKept()
 	const [renaming, setRenaming] = useState<string | null>(null)
+	useEffect(() => {
+		if (isNext) document.getElementById(nameId(isNext))?.focus()
+		isNext = null
+	}, [])
 	const firstId = firstIds(state)
 	const setForm = (goal: Goal, form?: Form) => {
 		keep((all) => ({ forms: { ...all.forms, [firstId(goal.id)]: form } }), {
@@ -53,12 +70,22 @@ export function Everything({ state, now, onCheck, ...actions }: Props) {
 		const form = forms[firstId(goal.id)]
 		return !isOpen(goal) && !goal.replacedBy && form !== undefined && hasTyped(goal, form)
 	}
+	/** It has gone, or something else has its place, and this can be undone. */
+	const wasHere = (goal: Goal) => goal.id === slip?.goalId && !goal.replacedBy
+	const slipAt = slip && (state.goals[slip.goalId]?.replacedBy ?? slip.goalId)
+	/** With a worrying name for the whole thing, that's all that's shown, to rename or take off. */
+	const isUnderOne = ({ parentId }: Goal) => {
+		const bigger = parentId ? state.goals[parentId] : undefined
+		return bigger !== undefined && isNotForAList(bigger, state)
+	}
 	const shown = listGoals(
 		state,
-		(g) => (isOpen(g) && !(g.parentId && isNotForAList(g, state))) || isHeldOpen(g),
+		(g) => (isOpen(g) && !isUnderOne(g)) || isHeldOpen(g) || wasHere(g),
 	)
 	if (!shown.length) return null
 	const open = shown.filter(isOpen)
+	// That was the last thing on it, so there's no list, only a way to take that back.
+	if (slip && shown.every(wasHere)) return <UndoSlip words={slipWords(slip)} onUndo={onUndo} />
 	const children = (id: string) => shown.filter((g) => g.parentId === id)
 	const leftAlone = open.filter((g) => isNotForAList(g, state))
 	const top = shown.filter((g) => !shown.some(({ id }) => id === g.parentId))
@@ -68,6 +95,12 @@ export function Everything({ state, now, onCheck, ...actions }: Props) {
 			if (goal.id === goalId || goal.parentId === goalId) setForm(goal)
 	}
 	const row = (goal: Goal) => (
+		<>
+			{slip && slipAt === goal.id && <UndoSlip words={slipWords(slip)} onUndo={onUndo} />}
+			{(isOpen(goal) || isHeldOpen(goal)) && rowOf(goal)}
+		</>
+	)
+	const rowOf = (goal: Goal) => (
 		<Row
 			goal={goal}
 			now={now}
@@ -78,12 +111,14 @@ export function Everything({ state, now, onCheck, ...actions }: Props) {
 			isPaused={isResting(goal.id, state, now)}
 			{...actions}
 			onRemove={(goalId) => {
-				closeAll(goalId)
 				actions.onRemove(goalId)
+				closeAll(goalId)
+				// The button they pressed has gone, so the keyboard carries on from here.
+				setTimeout(() => document.querySelector<HTMLElement>('[data-slip]')?.focus())
 			}}
 			onComplete={(goalId) => {
-				closeAll(goalId)
 				actions.onComplete(goalId)
+				closeAll(goalId)
 			}}
 		/>
 	)
@@ -178,7 +213,7 @@ function Row({
 	onForm: (form?: Form) => void
 	/** Open to change its name, from the line above the list. */
 	isRenaming: boolean
-} & Omit<Props, 'state' | 'onCheck'>) {
+} & Omit<Props, 'state' | 'onCheck' | 'slip' | 'onUndo'>) {
 	const gone = goneFrom(goal)
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)

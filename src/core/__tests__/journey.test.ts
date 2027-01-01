@@ -92,6 +92,7 @@ describe('deadlines', () => {
 		const s = session()
 		s.dump('call mum today\ntext Jo today\nwrite the report next week')
 		s.run({ type: 'agree', goalId: s.goal('Text Jo').id })
+		s.run({ type: 'putBack', goalId: s.goal('Text Jo').id })
 
 		s.setNow(at(0, 6))
 		expect(s.run({ type: 'expire' })).toEqual([])
@@ -111,6 +112,30 @@ describe('deadlines', () => {
 		})
 		expect(s.state().agreedId).toBeNull()
 		expect(s.goal('Write the report').status).not.toBe('failed')
+	})
+
+	it('never fail what someone is in the middle of, even days later', () => {
+		const s = session()
+		s.dump('text Jo today')
+		const { id } = s.goal('Text Jo')
+		s.run({ type: 'agree', goalId: id })
+		s.setNow(at(3))
+		expect(s.run({ type: 'expire' })).toEqual([])
+		expect(s.state().agreedId).toBe(id)
+		// Putting it back must not fail it a moment later.
+		s.run({ type: 'putBack', goalId: id })
+		expect(s.run({ type: 'expire' })).toEqual([])
+		expect(s.goal('Text Jo').status).toBe('ready')
+	})
+
+	it('never fail it for starting something else instead, either', () => {
+		const s = session()
+		s.dump('text Jo today\ncall mum')
+		s.run({ type: 'agree', goalId: s.goal('Text Jo').id })
+		s.setNow(at(3))
+		s.run({ type: 'agree', goalId: s.goal('Call mum').id })
+		s.run({ type: 'expire' })
+		expect(s.goal('Text Jo').status).toBe('ready')
 	})
 
 	it('give a failed step’s bigger goal another way in', () => {

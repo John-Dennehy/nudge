@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { bothReflections } from '@/core/crossed'
 import type { Command } from '@/core/decide'
 import { saysPlainly, setAside } from '@/core/distress'
-import { listGoals } from '@/core/journal'
+import { isOpen, listGoals } from '@/core/journal'
 import { missesToShow } from '@/core/misses'
 import type { Goal } from '@/core/types'
 import { GONE_MS, keep, keptNow, type LookingBack } from './keptHere'
@@ -15,6 +15,7 @@ interface Options {
 	aside: ReturnType<typeof useAside>
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
 	changeScreen: (command: Command) => void
+	startOfToday: Date
 }
 
 const NOT_ANSWERED: LookingBack = { reflection: {}, wantsRetry: true }
@@ -25,7 +26,7 @@ const isResult = ({ status }: Goal) => status === 'succeeded' || status === 'fai
  * Questions on how something went, and the answers until they're saved. If the same questions are
  * answered on another device first, a note that's half written here stays until it's saved too.
  */
-export function useLookingBack({ journal, aside, changeScreen }: Options) {
+export function useLookingBack({ journal, aside, changeScreen, startOfToday }: Options) {
 	const { state, tell, status } = journal
 	const { lookingBack } = useKept()
 	const { toLookAt, wentBy } = missesToShow(state)
@@ -36,11 +37,28 @@ export function useLookingBack({ journal, aside, changeScreen }: Options) {
 		state,
 		(goal) => isResult(goal) && !goal.isClosed && hasNote(goal) && !isWaiting(goal),
 	)
+	/** The one they asked to answer about. */
+	const [asked, setAsked] = useState<string | null>(null)
+	// A miss comes up by itself. Something that went well never does: it waits to be asked about.
 	const goals = [...halfWritten, ...toLookAt]
+		.filter(({ id, status }) => status === 'failed' || lookingBack[id])
+		.sort((a, b) => Number(b.id === asked) - Number(a.id === asked))
 	const [goal] = goals
+	const latestWin = toLookAt
+		.filter(({ id, status }) => status === 'succeeded' && !lookingBack[id])
+		.reduce<Goal | null>(
+			(best, each) => ((each.finishedAt ?? '') > (best?.finishedAt ?? '') ? each : best),
+			null,
+		)
+	const isFromToday = Date.parse(latestWin?.finishedAt ?? '') >= startOfToday.getTime()
 
 	const forget = (goalId: string) =>
 		keep((before) => ({ lookingBack: { ...before.lookingBack, [goalId]: undefined } }))
+
+	const moveTo = (from: string, to: string) =>
+		keep(({ lookingBack: { [from]: looking, ...others } }) => ({
+			lookingBack: { ...others, [to]: others[to] ?? looking },
+		}))
 
 	// Answers about things on a list this browser has since left.
 	useEffect(() => {
@@ -59,6 +77,12 @@ export function useLookingBack({ journal, aside, changeScreen }: Options) {
 			const note = looking?.reflection.note?.trim()
 			// The list may not have loaded, or may still be catching up.
 			if (!looking || !about || (isResult(about) && !about.isClosed)) continue
+			// An undo: the answers go with it, and wait there for when it's finished after all.
+			if (about.isUndone && about.replacedBy) {
+				moveTo(goalId, about.replacedBy)
+				continue
+			}
+			if (isOpen(about)) continue
 			const isForAList = note && !setAside(note, new Set(keptNow().notMeant)).found.length
 			if (isForAList && !saysPlainly(about.title)) {
 				const nothing = { patch: {} }
@@ -96,6 +120,14 @@ export function useLookingBack({ journal, aside, changeScreen }: Options) {
 	}
 
 	return {
+		/** Something done today that they could say more about, if they want to. */
+		mayAskAbout: isFromToday ? latestWin : null,
+		askAbout: (goalId: string) => {
+			setAsked(goalId)
+			keep((before) => ({
+				lookingBack: { ...before.lookingBack, [goalId]: NOT_ANSWERED },
+			}))
+		},
 		goal,
 		waiting: goals.length - 1,
 		answers: (goal && lookingBack[goal.id]) ?? NOT_ANSWERED,

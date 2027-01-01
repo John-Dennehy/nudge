@@ -434,6 +434,7 @@ export function useJournal() {
 		() => safeReplay([...ref.current.confirmed, ...ref.current.pending]),
 		[],
 	)
+	const eventsNow = useCallback(() => [...ref.current.confirmed, ...ref.current.pending], [])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
 	const calibration = useMemo(() => calibrate(state), [state])
 
@@ -556,6 +557,7 @@ export function useJournal() {
 		state,
 		stateNow,
 		events,
+		eventsNow,
 		calibration,
 		dispatch,
 		gatherAll,

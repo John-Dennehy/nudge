@@ -121,19 +121,6 @@ export function useFixing({ journal, changing, isSetAside, now, goalId }: Option
 		},
 		pickKind: (picked: Form['picked']) => goal && setForm(goal, { ...formOf(goal), picked }),
 
-		/** What's typed about it, for putting back if they undo taking it off. */
-		typedAbout: (each: Goal) => {
-			const step = stepOf(each)
-			return { own: forms[firstId(each.id)], step: step && forms[firstId(step.id)] }
-		},
-		/** Puts that back, now that it's on the list again as a copy. */
-		putBack: (goalId: string, { own, step }: { own?: Form; step?: Form }) => {
-			const goal = asItIsNow(goalId, stateNow())
-			const first = goal && openSteps(stateNow().goals, goal.id)[0]
-			if (goal && own) setForm(goal, own)
-			if (first && step) setForm(first, step)
-		},
-
 		/** Saves it. What they had in front of them is theirs now, apart from a day they left alone. */
 		save: (view: View): Fixed => {
 			if (!goal) return { problem: '' }

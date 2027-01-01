@@ -16,6 +16,9 @@ const isSomeonesDoing = (change: NudgeEvent) =>
 	!(change.type === 'finished' && change.auto) &&
 	!(change.type === 'answered' && change.auto && change.effect.kind === 'step')
 
+const about = (change: NudgeEvent): string[] =>
+	'goals' in change ? change.goals.map((goal) => goal.id) : [change.goalId]
+
 /**
  * Puts changes the server wouldn't take into words. Null if they no longer matter: a goal that was
  * never saved and has been removed since isn't missing from anywhere.
@@ -33,7 +36,7 @@ export function whatIsNotSaved(
 		return parentId ? mainGoal(parentId) : id
 	}
 	const goalsIn = (change: NudgeEvent) =>
-		('goals' in change ? change.goals.map((goal) => goal.id) : [change.goalId]).filter(
+		about(change).filter(
 			(id) => state.goals[id] && !(made.has(id) && state.goals[id].status === 'removed'),
 		)
 	const mattering = changes.filter((change) => goalsIn(change).length > 0)

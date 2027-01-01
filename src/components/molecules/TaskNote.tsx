@@ -41,6 +41,7 @@ export function TaskNote({
 			<span
 				className={`font-bold tracking-tight wrap-anywhere ${headingSize}`}
 				data-testid="note-heading"
+				data-grows
 			>
 				{heading}
 			</span>

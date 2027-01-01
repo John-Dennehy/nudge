@@ -190,7 +190,9 @@ describe('something left alone', () => {
 		const s = session()
 		s.dump('get fit')
 		for (const day of [5, 12, 20]) {
-			s.run({ type: 'agree', goalId: s.stepOf('Get fit').id })
+			const { id } = s.stepOf('Get fit')
+			s.run({ type: 'agree', goalId: id })
+			s.run({ type: 'putBack', goalId: id })
 			openOn(s, [day])
 		}
 		expect(s.stepOf('Get fit').status).toBe('ready')

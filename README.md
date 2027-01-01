@@ -10,7 +10,8 @@ Nudge turns a messy brain dump into small SMART goals without ever showing a for
 2. **Nudge guesses the rest.** It never makes you answer questions first. Quick tasks get a first action, what done looks like, a size, a due date and why it matters. Bigger jobs and long-term goals get one small step at a time, and the next comes by itself. Tap anything to change it.
 3. **Check it, if you like.** Nudge says what it understood, one thing at a time, least sure first. Say yes, put it right, or leave it for later: it's all on your list already ([ADR 12](docs/adr/0012-tip-it-out-then-check.md)).
 4. **Pick one thing.** Nudge offers a few notes, as many as fit your screen (5 on a computer, 3 on a phone), from a tiny quick win to something you may be putting off. Anything you said is due within a day comes first. Everything else is in the list below.
-5. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.
+5. **Do it.** What you picked fills the screen with a way to begin and when to stop. "Not this time" puts it back, and a slip can be undone ([ADR 13](docs/adr/0013-doing-it-and-undo.md)).
+6. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.
 
 Some things people write aren't for a list. If it sounds as if someone is in danger, being hurt or grieving, Nudge makes no goal of it, doesn't save or send it, and says who they can talk to ([ADR 11](docs/adr/0011-not-for-a-list.md)).
 
@@ -32,9 +33,16 @@ src/
 │   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is
 │   ├── guess.ts          Fills in every part of a draft, and says which are guesses
 │   ├── playbooks.ts      Signs and first steps for bigger jobs and long-term goals
-│   ├── smallTasks.ts     Sizes and endings for everyday quick tasks
+│   ├── smallTasks.ts     Sizes for everyday quick tasks
+│   ├── taskHelp.ts       How to begin and end them, for whole phrases Nudge knows
 │   ├── steps.ts          Each next step of something bigger
 │   ├── cards.ts          "Is that all of it?"
+│   ├── begin.ts          Help to begin: the first movement, or something to say on a call
+│   ├── reaching.ts       Who's being called or messaged, and what could be said, if it's clear
+│   ├── onScreen.ts       What there is to show from starting something to stopping for now
+│   ├── contacts.ts       Numbers, addresses and links they typed, one tap to use
+│   ├── doneLine.ts       What to say when something's done, always true
+│   ├── undo.ts           Gives back what a slip took, never undoing anything newer
 │   ├── checking.ts       What to check, on which screen, and how each thing is put
 │   ├── goalForm.ts       What's in the form for changing a goal, and what it would change
 │   ├── dates.ts          "by Friday", "in 3 days", "half an hour"

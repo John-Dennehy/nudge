@@ -32,10 +32,38 @@ type Tab = { current: ReturnType<typeof useJournal> }
 const tellTabs = () =>
 	act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
 
-/** A server that behaves: one list, saved in order. Set `list` to swap it, `down` to stop it. */
+/**
+ * Real browsers let one tab at a time talk to the server (browserCopy.ts). This one has no such
+ * lock, so here's a stand-in: whoever asks for a name waits for everyone who asked before.
+ */
+function standInLocks() {
+	const last = new Map<string, Promise<unknown>>()
+	return {
+		request(name: string, options: LockOptions, work: () => Promise<unknown>) {
+			const turn = (last.get(name) ?? Promise.resolve()).then(() => {
+				options.signal?.throwIfAborted()
+				return work()
+			})
+			last.set(
+				name,
+				turn.catch(() => {}),
+			)
+			return turn
+		},
+	}
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A server that behaves: one list, saved in order. Set `list` to swap it, `down` to stop it, `lag`
+ * to have it take a while, and a different one each time.
+ */
 function fakeServer(list: NudgeEvent[] = []) {
-	const server = { list, down: false, saves: Number.POSITIVE_INFINITY }
+	const server = { list, down: false, saves: Number.POSITIVE_INFINITY, lag: 0 }
+	const answer = () => (server.lag ? wait(Math.random() * server.lag) : undefined)
 	vi.mocked(loadJournal).mockImplementation((async () => {
+		await answer()
 		if (server.down) throw new Error('offline')
 		return saved([...server.list])
 	}) as unknown as typeof loadJournal)
@@ -44,6 +72,7 @@ function fakeServer(list: NudgeEvent[] = []) {
 	}: {
 		data: { afterSeq: number; events: NudgeEvent[] }
 	}) => {
+		await answer()
 		if (server.down || server.saves < 1) throw new Error('offline')
 		if (data.afterSeq !== server.list.length)
 			return { ok: false, conflict: true, seq: server.list.length }
@@ -73,6 +102,7 @@ const writeOldCopy = (confirmed: NudgeEvent[], pending: NudgeEvent[]) =>
 	)
 
 beforeEach(() => {
+	Object.defineProperty(navigator, 'locks', { value: standInLocks(), configurable: true })
 	localStorage.clear()
 	vi.resetAllMocks()
 })
@@ -248,12 +278,13 @@ it('saves a lot of waiting changes in several goes, none bigger than the server 
 	server.down = false
 	vi.mocked(appendEvents).mockClear()
 	const { tab } = await openTab()
-	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	// Thousands of goals take a good part of a second to save, and longer on a busy computer.
+	await waitFor(() => expect(tab.current.status).toBe('saved'), { timeout: 15_000 })
 	expect(onServer(server.list)).toEqual(shown)
 	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
 	expect(sizes.length).toBeGreaterThan(1)
 	expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_SAVE_BYTES)
-})
+}, 30_000)
 
 it('asks once at each look about changes from a fast clock, however many, and saves them in time', async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -648,25 +679,30 @@ it('keeps an unsaved change made after a release was undone, then released again
 	await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
 })
 
-it('takes goals not yet saved along when linking to another list', async () => {
-	const server = fakeServer(dumps('call mum'))
-	const { tab } = await openTab()
-	server.down = true
-	await add(tab, 'water the plants')
-	await leaveSpace(
-		async () => {
-			server.list = dumps('post the letter')
-			server.down = false
-			return { ok: true }
-		},
-		{ takeUnsaved: true },
-	)
-	await tellTabs()
-	await waitFor(() =>
-		expect(onServer(server.list)).toEqual(['Post the letter', 'Water the plants']),
-	)
-	expect(titles(tab)).toEqual(['Post the letter', 'Water the plants'])
-})
+// Over and over with a slow server, as its answers can then come in any order.
+it.each([0, ...Array.from({ length: 12 }, () => 12)])(
+	'takes goals not yet saved along when linking to another list, %i ms away',
+	async (lag) => {
+		const server = fakeServer(dumps('call mum'))
+		server.lag = lag
+		const { tab } = await openTab()
+		server.down = true
+		await add(tab, 'water the plants')
+		await leaveSpace(
+			async () => {
+				server.list = dumps('post the letter')
+				server.down = false
+				return { ok: true }
+			},
+			{ takeUnsaved: true },
+		)
+		await tellTabs()
+		await waitFor(() =>
+			expect(onServer(server.list)).toEqual(['Post the letter', 'Water the plants']),
+		)
+		await waitFor(() => expect(titles(tab)).toEqual(['Post the letter', 'Water the plants']))
+	},
+)
 
 it('deletes what was there when asked, but not a goal added while it was deleting', async () => {
 	const server = fakeServer(dumps('call mum'))

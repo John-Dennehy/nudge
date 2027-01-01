@@ -2,7 +2,7 @@ import { Button } from '@/components/atoms/Button'
 import { type LeftOut, notOnList } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
-import { LABELS } from '@/core/goalForm'
+import { FIRST_STEP, type Field, LABELS } from '@/core/goalForm'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
 import type { NudgeState } from '@/core/types'
@@ -21,6 +21,7 @@ const WHY = {
 	finished: 'finished while it was being changed. This didn’t go in:',
 	removed: 'came off your list while it was being changed. This went with it:',
 	noRoom: 'was changed on another device, and has no place for this now:',
+	undo: 'can go back on your list, with this:',
 	changed: 'was changed on two devices at once. There was only room for one, so this was left out:',
 }
 
@@ -35,6 +36,16 @@ function inWords(change: Change, part: Part, now: Date): string | undefined {
 	if (part === 'dueAt') return describeDue(String(value), now)
 	return part === 'minutes' ? String(value) : `“${value}”`
 }
+
+/** A step and what they'd said about it: "“Find the box”. Why it matters: “It’s in the way”". */
+const stepInWords = (step: Change, now: Date) =>
+	[
+		inWords(step, 'title', now),
+		...PARTS.flatMap((part) => {
+			const words = part !== 'title' && part !== 'kind' && inWords(step, part, now)
+			return words ? [`${LABELS.task[part as Field]}: ${words}`] : []
+		}),
+	].join('. ')
 
 const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 
@@ -52,6 +63,8 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 		const more = hasBeen ? '. That day has been, so Nudge will guess a new one' : ''
 		return [{ label: label ?? 'A pace that suits you', words: words + more, instead }]
 	})
+	if (left?.step && missing.includes('step'))
+		parts.push({ label: FIRST_STEP, words: stepInWords(left.step, now), instead: undefined })
 	if (left?.note && missing.includes('note'))
 		parts.push({ label: 'Your note', words: `“${left.note}”`, instead: undefined })
 

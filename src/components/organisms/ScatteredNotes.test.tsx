@@ -42,7 +42,7 @@ it('offers each note in order, and starts the one that is tapped', async () => {
 	expect(notes).toHaveLength(2)
 	expect(notes[0]).toHaveAccessibleName(/Water the plants/)
 	await userEvent.click(screen.getByRole('button', { name: /Ring the dentist/ }))
-	expect(onStart).toHaveBeenCalledWith('b')
+	expect(onStart).toHaveBeenCalledWith('b', 'blue')
 	await userEvent.click(screen.getByRole('button', { name: 'Not these' }))
 	expect(onDealAgain).toHaveBeenCalledOnce()
 })

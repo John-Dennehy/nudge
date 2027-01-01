@@ -18,7 +18,7 @@ The box for new thoughts sat between the notes and the list, and nobody was told
 - **The browser's Back goes one step back:** from putting something right to its card, from a card to the one before, and from the first one home. From "Add something" it's home too. Nothing typed is lost.
 - **What's typed about something is on its card before it's saved,** so a yes agrees to what they see, and saves it. If it can't be saved, the form opens again and says why. Words that aren't for a list never go on a card.
 - **A new name has its first step guessed again,** as the old one was about something else. A step they gave, or have started, is never touched. After the last card those steps are gone, so Back leaves as usual.
-- **"Forget this one" can be undone** until they do something else or reload, along with what they'd typed about it. What comes back is a copy, as a removed goal has to stay removed for a tab still open on an older version (ADR 10).
+- **"Forget this one" can be undone,** along with what they'd typed about it, like any other slip ([ADR 13](0013-doing-it-and-undo.md)).
 - **Progress only counts what the person put in,** so not Nudge's own steps, nor a thing that changed kind or came back.
 - **Questions from before ADR 9 are gone.** Nudge fills in what those goals were still being asked. "Is that all of it?" stays, as only the person knows.
 

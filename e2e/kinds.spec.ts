@@ -290,9 +290,20 @@ for (const [answer, isOver] of [
 			JSON.stringify({ seq: 0, confirmed: [], pending }),
 		)
 		await page.goto('/')
-		await expect(page.getByRole('heading', { name: question })).toBeVisible()
+		// It waits to be asked, rather than getting in the way.
+		await page.getByRole('button', { name: question }).click()
+		await expect(page.getByRole('heading', { name: 'Is that all of it?' })).toBeFocused()
+		await page.waitForTimeout(600)
 		await page.getByRole('button', { name: answer }).click()
-		await expect(page.getByRole('heading', { name: question })).toHaveCount(0)
+		if (isOver) {
+			await expect(page.getByTestId('done')).toContainText(
+				'All of “Sort the loft”. The whole thing.',
+			)
+			await page.waitForTimeout(600)
+			await page.getByRole('button', { name: 'That’ll do for now' }).click()
+			await page.getByRole('button', { name: 'Back to my notes' }).click()
+		}
+		await expect(page.getByRole('button', { name: question })).toHaveCount(0)
 		if (isOver) await expect(list(page)).toHaveCount(0)
 		else await expect(list(page)).toContainText('Sweep it out')
 	})

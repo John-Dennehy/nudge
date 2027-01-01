@@ -9,7 +9,7 @@ Many apps for neurodivergent people soften failure ("shelved", "archived") to av
 ## Decision
 
 - `Failed` is a first-class outcome, shown plainly and framed as feedback.
-- Every goal has a due date. When it passes, the goal fails by itself. Nobody marks failures by hand.
+- Every goal has a due date. When it passes, the goal fails by itself, unless it's being done right then ([ADR 13](0013-doing-it-and-undo.md)). Nobody marks failures by hand.
 - Each failure records whether the goal was **never started** or **ran out of time**, because they teach different things.
 - Reflection is optional, after successes as well as failures. Nudge learns from the pattern either way.
 - After a failure, Nudge offers a fresh try sized by what the failure taught (smaller, later, or "just start").

@@ -1,5 +1,5 @@
 import { type Change, type Command, type DecideContext, decide } from './decide'
-import { saysPlainly } from './distress'
+import { isNotForAList, saysPlainly } from './distress'
 import { apply, isOpen, listGoals } from './journal'
 import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { PART_OF } from './steps'
@@ -22,7 +22,9 @@ export interface LeftOut {
 	/** What the same parts say instead. */
 	instead: Change
 	/** Why there's nowhere to put it, if there isn't. A quick task has no pace, for one. */
-	nowhere: 'finished' | 'removed' | 'noRoom' | null
+	nowhere: 'finished' | 'removed' | 'noRoom' | 'undo' | null
+	/** A step that goes with it, if they'd said anything about one. */
+	step?: Change
 }
 
 const TYPED = [
@@ -127,6 +129,127 @@ function whatItWas(id: string, side: NudgeState, before: NudgeState): Goal | und
 	return before.goals[id] ?? (from ? whatItWas(from, side, before) : undefined)
 }
 
+/** What someone typed about a step that Nudge may well have come up with, or null if nothing. */
+function typedStep(step: Goal, bigger?: Goal): Change | null {
+	// Older steps don't say what was guessed, so they count as all Nudge's own.
+	if (!step.guesses || saysPlainly(step.title)) return null
+	const isTyped = (part: Typed) =>
+		part !== 'kind' &&
+		isTheirs(step, part) &&
+		partOf(step, part) !== null &&
+		// What it's for can have given it its day.
+		!(part === 'dueAt' && step.smart.dueAt === bigger?.smart.dueAt)
+	const typed = TYPED.filter(isTyped)
+	if (!typed.length) return null
+	const isMore = (part: Typed) => part !== 'specific' || step.smart.specific !== step.title
+	return sayable(asChange(step, ['title', ...typed.filter((p) => p !== 'title' && isMore(p))]))
+}
+
+/** Without any words that are never said back. */
+function sayable({ patch, ...rest }: Change): Change {
+	const isFine = ([, words]: [string, unknown]) => !saysPlainly(String(words))
+	return {
+		...(Object.fromEntries(Object.entries(rest).filter(isFine)) as Omit<Change, 'patch'>),
+		patch: Object.fromEntries(Object.entries(patch).filter(isFine)),
+	}
+}
+
+/**
+ * An undo goes in whole or not at all (ADR 13). When it can't, and the thing is still off the list,
+ * this is what they'd have had back: to add again with one tap, along with everything they'd said
+ * about it. A step that's been done is a result now, so it's never in here. `latest` is what it had
+ * become where it was undone.
+ */
+function afterRefusedUndo(
+	goalId: string,
+	/** Its steps that went with it, and would have come back. */
+	stepIds: readonly string[],
+	state: NudgeState,
+	latest: (goal: Goal) => Goal = (goal) => goal,
+): LeftOut[] {
+	const was = state.goals[goalId]
+	if (!was || isNotForAList(was, state)) return []
+	const steps = stepIds.flatMap((id) => {
+		const step = state.goals[id]
+		const isOff = step?.status === 'removed' && !step.finishedAt && !step.isUndone
+		return isOff ? (typedStep(latest(step), was) ?? []) : []
+	})
+	const alone = (change: Change): LeftOut => ({
+		...{ goalId: null, title: change.title ?? '', change: { ...change, kind: 'task' } },
+		...{ instead: NOTHING, nowhere: 'undo' },
+	})
+	if (was.parentId) {
+		const change = was.status === 'removed' && typedStep(latest(was), state.goals[was.parentId])
+		return change ? [alone(change)] : []
+	}
+	const now = sameThing(goalId, state, state)
+	const isSwapped = now !== undefined && now.id !== goalId && isOpen(now)
+	// It's on the list after all, or there with its result, and so is what they'd said about it.
+	if (was.status !== 'removed' && !isSwapped) return steps.map(alone)
+
+	const goal = latest(was)
+	if (!isSwapped) {
+		const offer = withWhatTheyGave(goal, NOTHING)
+		const [step, ...others] = steps
+		const change = { kind: kindOf(goal), ...sayable(offer.change) }
+		return [{ ...offer, change, nowhere: 'undo', ...(step ? { step } : {}) }, ...others.map(alone)]
+	}
+	// It's there as a quick task, which has no place for some of it.
+	const typed = TYPED.filter(
+		(part) =>
+			part !== 'kind' &&
+			isTheirs(goal, part) &&
+			partOf(goal, part) !== null &&
+			partOf(goal, part) !== partOf(now, part) &&
+			hasRoomFor(goal, part),
+	)
+	const parts: Typed[] = typed.includes('pace') ? [...typed, 'kind'] : typed
+	const shown: LeftOut = {
+		...{ goalId: now.id, title: now.title, change: sayable(asChange(goal, parts)) },
+		...{ instead: asChange(now, parts), nowhere: null },
+	}
+	return [...(typed.length ? [shown] : []), ...steps.map(alone)]
+}
+
+/**
+ * The same, for an undo that's refused there and then. `then` is how the thing and its steps were
+ * before, if that's still known, as a change of theirs may never have gone in.
+ */
+export function refusedAtOnce(
+	goalId: string,
+	stepIds: readonly string[],
+	state: NudgeState,
+	then: NudgeState['goals'] = {},
+): LeftOut[] {
+	return afterRefusedUndo(goalId, stepIds, state, (goal) => {
+		const was = then[goal.id]
+		if (!was) return goal
+		const isGiven = (part: Typed) => isTheirs(was, part) && partOf(was, part) !== null
+		return withParts(goal, was, TYPED.filter(isGiven))
+	})
+}
+
+/** `goal` with some of its parts as they are in `from`. */
+function withParts(goal: Goal, from: Goal, parts: readonly Typed[]): Goal {
+	const { title, kind, pace, ...smart } = Object.fromEntries(
+		parts.map((part) => [part, partOf(from, part)]),
+	)
+	const guesses = { ...goal.guesses }
+	for (const part of parts) {
+		if (part === 'title') continue
+		delete guesses[part]
+		if (from.guesses?.[part]) guesses[part] = from.guesses[part]
+	}
+	return {
+		...goal,
+		...(title ? { title } : {}),
+		...(kind ? { kind } : {}),
+		...(pace ? { pace } : {}),
+		smart: { ...goal.smart, ...smart },
+		guesses: goal.guesses && guesses,
+	} as Goal
+}
+
 /** The longest note a reflection can hold (core/events.ts). */
 const MAX_NOTE = 1000
 
@@ -224,6 +347,19 @@ export function mendCrossing(
 		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now)
 	}
 
+	/** A result that's put back says what was changed on the other side since, too. */
+	const withNewerWords = (goal: Goal, was?: Goal, there?: Goal) =>
+		there && was
+			? withParts(
+					goal,
+					there,
+					TYPED.filter(
+						(part) =>
+							part !== 'kind' && isTheirs(there, part) && partOf(goal, part) === partOf(was, part),
+					),
+				)
+			: goal
+
 	const mendResult = (side: NudgeState, goal: Goal) => {
 		const was = before.goals[goal.id]
 		const isNews = isNewResult(goal)
@@ -233,23 +369,27 @@ export function mendCrossing(
 		if (!isNews && !reflection) return
 
 		const outcome = goal.status === 'succeeded' ? 'succeeded' : 'failed'
-		const goalId = goal.id
+		const there = state.goals[goal.id]
+		// It was finished here while it was being given back elsewhere, so that one's finished too.
+		// Unless this is the very result that was undone.
+		const isOther = there?.isUndone && there.finishedAt !== goal.finishedAt
+		const back = isOther && isNews ? sameThing(goal.id, side, state) : undefined
+		const goalId = back && isOpen(back) ? back.id : goal.id
+		const tellNote = (title: string) => {
+			const note = reflection?.note
+			const nothing = { change: NOTHING, instead: NOTHING }
+			if (note) leftOut.push({ goalId: null, title, note, ...nothing, nowhere: 'noRoom' })
+		}
+		// It was undone elsewhere, so there's nothing to look back on.
+		if (state.goals[goalId]?.isUndone && (state.goals[goalId].replacedBy || !isNews))
+			return tellNote(goal.title)
 		if (isNews && state.goals[goalId]?.status === 'split') does({ type: 'complete', goalId })
 		else if (isNews) does({ type: 'finish', goalId, outcome })
 
 		const now = state.goals[goalId]
 		if (now && isOpen(now)) {
 			// It was missed here, and given more time elsewhere. There's nothing to look back on yet.
-			const { note } = reflection ?? {}
-			if (note)
-				leftOut.push({
-					goalId: null,
-					title: now.title,
-					change: NOTHING,
-					note,
-					instead: NOTHING,
-					nowhere: 'noRoom',
-				})
+			tellNote(now.title)
 			return
 		}
 		const isCounted = now?.status === outcome || now?.status === 'succeeded'
@@ -262,7 +402,7 @@ export function mendCrossing(
 			}
 		}
 		// If both have a result, what was said about it there stays.
-		const as = now && isResult(now) ? now : goal
+		const as = now && isResult(now) ? now : withNewerWords(goal, was, there)
 		const parent = goal.parentId ? sameThing(goal.parentId, side, state) : undefined
 		add([
 			{
@@ -296,12 +436,41 @@ export function mendCrossing(
 			mendWords(side, goal)
 			mendResult(side, goal)
 		}
-	for (const side of sides) for (const goal of listGoals(side, isOpen)) mendWords(side, goal)
+
+	/** What's already shown, by every id it has had. */
+	const isShown = new Set<string>()
+	const madeInto = (goal: Goal): Goal => {
+		const next = goal.replacedBy ? mine.goals[goal.replacedBy] : undefined
+		return next ? madeInto(next) : goal
+	}
+	const mineNow = (goal: Goal): Goal => {
+		const then = mine.goals[goal.id]
+		if (!then) return goal
+		const now = madeInto(then)
+		const both = before.goals[goal.id] ?? then
+		const changed = TYPED.filter((part) => partOf(now, part) !== partOf(both, part))
+		// If both have changed the same part, the other's is shown by itself.
+		if (changed.every((part) => partOf(goal, part) === partOf(both, part))) isShown.add(goal.id)
+		isShown.add(now.id)
+		return withParts(goal, now, changed)
+	}
+	// An undo that didn't go in, of something that's still on the list here.
+	for (const was of listGoals(mine, ({ isUndone }) => isUndone === true)) {
+		const now = madeInto(was)
+		const isRefused = state.goals[was.id] && !state.goals[was.id]?.isUndone && !state.goals[now.id]
+		const isWithBigger = was.parentId && mine.goals[was.parentId]?.isUndone
+		if (!isRefused || !isOpen(now) || isWithBigger) continue
+		const isStepOfIt = (goal: Goal) => goal.parentId === was.id && goal.isUndone === true
+		const stepIds = listGoals(mine, isStepOfIt).map(({ id }) => id)
+		leftOut.push(...afterRefusedUndo(was.id, stepIds, state, mineNow))
+	}
+	for (const side of sides)
+		for (const goal of listGoals(side, isOpen)) if (!isShown.has(goal.id)) mendWords(side, goal)
 	return { events, leftOut }
 }
 
 /** What of it isn't on the list. The rest may have been added since, here or in another tab. */
-export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note')[] {
+export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | 'step')[] {
 	const { title, kind, pace, patch } = left.change
 	const typed = { title, kind, pace, ...patch }
 	const name = title ?? left.title
@@ -313,7 +482,14 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note')[] 
 	const isNoteKept = Object.values(state.goals).some(
 		(goal) => goal.title === left.title && goal.reflection?.note?.includes(left.note ?? ''),
 	)
-	return [...TYPED.filter(isMissing), ...(left.note && !isNoteKept ? ['note' as const] : [])]
+	const step = left.step?.title
+	const isStepThere =
+		there && Object.values(state.goals).some((g) => g.parentId === there.id && g.title === step)
+	return [
+		...TYPED.filter(isMissing),
+		...(step && !isStepThere ? ['step' as const] : []),
+		...(left.note && !isNoteKept ? ['note' as const] : []),
+	]
 }
 
 /**
@@ -321,7 +497,7 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note')[] 
  * has words, with nowhere on the list for them.
  */
 export function addAgain(
-	{ goalId, title, change, nowhere }: LeftOut,
+	{ goalId, title, change, nowhere, step }: LeftOut,
 	state: NudgeState,
 	now: Date,
 ): Command | null {
@@ -339,7 +515,9 @@ export function addAgain(
 		kind,
 		kindIs: change.kind ? 'theirs' : 'fair',
 		said: { ...(kind === 'task' ? patch : shared), ...(isAhead ? { dueAt } : {}) },
-		theirStep: stepFrom(name, specific, minutes),
+		theirStep: step
+			? stepFrom(name, step.title, step.patch.minutes)
+			: stepFrom(name, specific, minutes),
 		hunches: {},
 		steps: [],
 		// It was on the list before, so the person has been asked about it already.
@@ -349,6 +527,24 @@ export function addAgain(
 	return { type: 'dump', text: '', drafts: [draft] }
 }
 
+/** What a new one has no place for until it's there: its pace, and the rest of what they said about a step. */
+export function restOfIt(left: LeftOut, added: readonly NudgeEvent[], now: Date): Command[] {
+	const goals = added.flatMap((event) => (event.type === 'dumped' ? event.goals : []))
+	const goal = goals.find(({ parentId }) => !parentId)
+	const step = goals.find(({ parentId }) => parentId)
+	const { pace } = left.change
+	const { dueAt, minutes: _, ...words } = left.step?.patch ?? {}
+	const patch = { ...words, ...(dueAt && Date.parse(dueAt) > now.getTime() ? { dueAt } : {}) }
+	return [
+		...(goal && pace ? [{ type: 'edit', goalId: goal.id, pace, patch: {} } as const] : []),
+		...(step && Object.keys(patch).length
+			? [{ type: 'edit', goalId: step.id, patch } as const]
+			: []),
+	]
+}
+
 /** Only the words in it, for the box they can be put back into. */
-export const wordsIn = ({ change: { title, pace, patch }, note }: LeftOut): string =>
-	[title, patch.specific, patch.measurable, patch.relevant, pace, note].filter(Boolean).join('\n')
+export const wordsIn = ({ change: { title, pace, patch }, step, note }: LeftOut): string =>
+	[title, patch.specific, patch.measurable, patch.relevant, pace, step?.title, note]
+		.filter(Boolean)
+		.join('\n')

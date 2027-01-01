@@ -80,6 +80,101 @@ const makeIt = (goalId: string, kind: GoalKind, relevant?: string): Command => (
 	patch: relevant ? { relevant } : {},
 })
 
+it('keeps newer words with a result that’s put back', () => {
+	const s = session()
+	s.dump('sort the garage')
+	const { id } = s.goal('Sort the garage')
+	const phone = away(s.events, 'phone', NOW, [
+		{ type: 'edit', goalId: id, patch: { relevant: WHY } },
+		{ type: 'remove', goalId: id },
+	])
+	const computer = away(s.events, 'computer', NOW, [{ type: 'complete', goalId: id }])
+	const { state } = catchUp(s.events, phone, computer)
+	expect(state.goals[id]).toMatchObject({ status: 'succeeded', smart: { relevant: WHY } })
+})
+
+describe('an undo that couldn’t go in, as another device got there first', () => {
+	/** Taken off and undone on the phone, offline, while the computer does a step of it. */
+	const refused = (say: (s: ReturnType<typeof session>, jobId: string) => void) => {
+		const s = session()
+		s.dump('sort the garage')
+		const { id } = s.goal('Sort the garage')
+		say(s, id)
+		const both = s.events
+		const computer = away(both, 'computer', NOW, [
+			{ type: 'finish', goalId: s.stepOf('Sort the garage').id, outcome: 'succeeded' },
+		])
+		const removed = away(both, 'phone', NOW, [{ type: 'remove', goalId: id }])
+		const undone = away([...both, ...removed], 'undo', NOW, [
+			{ type: 'undo', before: replay(both), did: removed },
+		])
+		return { id, ...catchUp(both, computer, [...removed, ...undone]) }
+	}
+
+	it('offers it again with what they’d said, and never counts the finished step twice', () => {
+		const { id, list, state, leftOut } = refused((s, id) =>
+			s.run({ type: 'edit', goalId: id, patch: { relevant: WHY } }),
+		)
+		expect(state.goals[id]?.status).toBe('removed')
+		expect(leftOut).toEqual([
+			{
+				goalId: null,
+				title: 'Sort the garage',
+				change: { kind: 'job', patch: { relevant: WHY } },
+				instead: { patch: {} },
+				nowhere: 'undo',
+			},
+		])
+		const again = addAgain(leftOut[0] as LeftOut, state, NOW) as Command
+		const after = replay([...list, ...away(list, 'again', NOW, [again])])
+		expect(open(after)).toMatchObject([{ title: 'Sort the garage', smart: { relevant: WHY } }])
+		expect(open(after)[0]?.stepsDone).toEqual([])
+		const done = listGoals(after, ({ finishedAt }) => finishedAt !== null)
+		expect(done).toHaveLength(1)
+		expect(quietProgress(list, state, NOW).allTime.done).toBe(1)
+	})
+
+	it('has a step they named in it, unless that’s the one that’s done', () => {
+		const named = (s: ReturnType<typeof session>) =>
+			s.run({
+				type: 'edit',
+				goalId: s.stepOf('Sort the garage').id,
+				patch: { relevant: WHY },
+				title: 'Move the boxes',
+			})
+		expect(refused(named).leftOut).toMatchObject([{ title: 'Sort the garage', nowhere: 'undo' }])
+		expect(refused(named).leftOut[0]).not.toHaveProperty('step')
+
+		// This time the computer changes the whole thing instead, so the step is still to do.
+		const s = session()
+		s.dump('sort the garage')
+		named(s)
+		const { id } = s.goal('Sort the garage')
+		const removed = away(s.events, 'phone', NOW, [{ type: 'remove', goalId: id }])
+		const undone = away([...s.events, ...removed], 'undo', NOW, [
+			{ type: 'undo', before: replay(s.events), did: removed },
+		])
+		const later = new Date(NOW.getTime() + 60_000)
+		const computer = away(s.events, 'computer', later, [{ type: 'remove', goalId: id }])
+		const { leftOut } = catchUp(s.events, computer, [...removed, ...undone])
+		expect(leftOut).toMatchObject([
+			{ title: 'Sort the garage', step: { title: 'Move the boxes', patch: { relevant: WHY } } },
+		])
+	})
+
+	it('has nothing worrying in it, whoever typed it', () => {
+		const said = refused((s, id) =>
+			s.run({
+				type: 'edit',
+				goalId: id,
+				patch: { relevant: 'I want to kill myself', measurable: 'The bikes fit' },
+			}),
+		)
+		expect(said.leftOut[0]?.change).toEqual({ kind: 'job', patch: { measurable: 'The bikes fit' } })
+		expect(JSON.stringify(said.leftOut)).not.toContain('kill')
+	})
+})
+
 describe('words typed on one device while the other made it another kind of thing', () => {
 	it.each(['words', 'kind'])('go along to the new one, when the %s saved first', (first) => {
 		const { both, id } = plumber()

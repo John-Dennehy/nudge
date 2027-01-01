@@ -5,14 +5,16 @@ import { isOpen } from '@/core/journal'
 import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
 import { type Checking, keep, keptNow } from './keptHere'
-import { type Step, useBackSteps } from './useBackSteps'
+import { isDoingAt, type Step, useBackSteps } from './useBackSteps'
 import type { useChangingGoals } from './useChangingGoals'
 import { useFixing } from './useFixing'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
+import type { useUndo } from './useUndo'
 
 interface Options {
 	journal: ReturnType<typeof useJournal>
+	undoing: ReturnType<typeof useUndo>
 	changing: ReturnType<typeof useChangingGoals>
 	isSetAside: (boxes: (string | undefined)[]) => boolean
 	swapScreen: (change: () => void) => void
@@ -33,21 +35,15 @@ function screenIn(checking: Checking | null, state: NudgeState) {
 	return null
 }
 
-/** Something they took off, with what they'd typed about it. */
-interface Forgotten {
-	goal: Goal
-	checking: Checking
-	typed: ReturnType<ReturnType<typeof useFixing>['typedAbout']>
-}
-
 /** Going through what Nudge understood. It can stop at any point, as it's all on the list already. */
 export function useChecking(options: Options) {
-	const { journal, changing, isSetAside, swapScreen, announce, now } = options
+	const { journal, undoing, changing, isSetAside, swapScreen, announce, now } = options
 	const { state, stateNow, dispatch } = journal
 	const { checking, screen: shownScreen } = useKept()
 	const [news, setNews] = useState('')
-	/** The one they last took off, until they do something else. */
-	const [forgotten, setForgotten] = useState<Forgotten | null>(null)
+	/** Where they were when they took something off here, or made it a quick task, to go back to. */
+	const [slipped, setSlipped] = useState<{ goalId: string; checking: Checking } | null>(null)
+	const slip = undoing.slip?.goalId === slipped?.goalId ? undoing.slip : null
 	/** Why "Yes" to what they typed led back to the form. */
 	const [problem, setProblem] = useState<string | null>(null)
 	const isChecking = shownScreen === 'checking'
@@ -69,6 +65,7 @@ export function useChecking(options: Options) {
 
 	/** Back and Forward in the browser. What's typed and what's on the list stay as they are. */
 	const steps = useBackSteps((at: Step) => {
+		if (isDoingAt(at)) return
 		const { checking, screen } = keptNow()
 		const state = stateNow()
 		setNews('')
@@ -154,9 +151,11 @@ export function useChecking(options: Options) {
 		else steps.replace(at)
 	}
 
+	const slippedAt = (goalId: string, checking: Checking | null) =>
+		setSlipped(checking && { goalId, checking })
+
 	const start = (screens: string[][]) => {
 		setNews('')
-		setForgotten(null)
 		const next = show({ screens, fixing: null, again: [], answered: [] })
 		if (next) steps.start({ place: next.place, fixing: null })
 	}
@@ -193,7 +192,8 @@ export function useChecking(options: Options) {
 		cards,
 		fixing,
 		problem,
-		forgotten: forgotten && shortName(forgotten.goal.title),
+		/** What can be undone, if it was done here. */
+		slip,
 
 		start,
 		startAgain: () => start(planChecks(uncheckedGoals(stateNow()), new Date())),
@@ -212,7 +212,8 @@ export function useChecking(options: Options) {
 			for (const [i, goal] of screen.goals.entries()) {
 				const card = cards[i]
 				if (!card || !isTyped[i]) continue
-				const saved = fixing.saveCard(goal, card, view)
+				const saved = undoing.undoably(goal.id, () => fixing.saveCard(goal, card, view))
+				slippedAt(goal.id, checking)
 				if ('isAgreed' in saved && saved.isAgreed) continue
 				if ('isAgreed' in saved) return showAgain(goal.id, saved.goalId)
 				changeChecking(() => ({ again }))
@@ -227,7 +228,6 @@ export function useChecking(options: Options) {
 				return goal && isUnchecked(goal)
 			})
 			if (isLeft) return setNews(CHANGED_MEANWHILE)
-			setForgotten(null)
 			moveOn(screen.goals.map(({ id }) => id))
 		},
 
@@ -237,9 +237,11 @@ export function useChecking(options: Options) {
 		fixed: (isAllShown: boolean): string | null => {
 			const { goal } = fixing
 			const isInAList = (screen?.goals.length ?? 0) > 1
-			const fixed = fixing.save(isAllShown ? 'all' : isInAList ? 'row' : 'card')
+			const save = () => fixing.save(isAllShown ? 'all' : isInAList ? 'row' : 'card')
+			const before = keptNow().checking
+			const fixed = goal ? undoing.undoably(goal.id, save) : save()
 			if (fixed.problem !== null || !goal) return fixed.problem
-			setForgotten(null)
+			slippedAt(goal.id, before)
 			if (!fixed.isGuessedAgain) {
 				moveOn([goal.id, fixed.goalId])
 				return null
@@ -267,26 +269,21 @@ export function useChecking(options: Options) {
 			const { goal } = fixing
 			const { checking } = keptNow()
 			if (!goal || !checking) return
-			const typed = fixing.typedAbout(goal)
-			dispatch({ type: 'remove', goalId: goal.id })
+			undoing.undoably(goal.id, () => dispatch({ type: 'remove', goalId: goal.id }))
 			fixing.close(goal)
 			announce(`“${shortName(goal.title)}” is off your list.`)
-			setForgotten({ goal, checking, typed })
+			slippedAt(goal.id, checking)
 			moveOn([goal.id])
 		},
-		undoForget: () => {
-			if (!forgotten) return
-			const { goal, checking, typed } = forgotten
-			const result = dispatch({ type: 'restore', goalId: goal.id })
+		undo: () => {
+			if (!slipped) return
+			const result = undoing.undo()
 			if (!result.ok) return setNews(result.message)
-			announce(`“${shortName(goal.title)}” is back on your list.`)
-			fixing.putBack(goal.id, typed)
-			setForgotten(null)
-			const next = show({ ...checking, fixing: null, again: [goal.id] })
+			announce(`${result.name} is back, just as it was.`)
+			const next = show({ ...slipped.checking, fixing: null, again: [result.goalId] })
+			setSlipped(null)
 			if (next) steps.push({ place: next.place, fixing: null })
 		},
-		/** They've moved on to something else. */
-		letGo: () => setForgotten(null),
 
 		/** The box for new thoughts, with Back leading home from it. */
 		openBox: () => {
@@ -302,7 +299,6 @@ export function useChecking(options: Options) {
 		later: () => {
 			announce('That’s fine. It’s all on your list.')
 			setNews('')
-			setForgotten(null)
 			show(null)
 			steps.leave()
 		},

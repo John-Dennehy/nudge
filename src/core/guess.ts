@@ -97,12 +97,15 @@ export function guessParts(draft: Draft, now: Date, calibration: Calibration): P
 
 	const known = knownTask(title)
 	const { minutes: usual, startWith, isOneGo, doneWhen: looksDone } = known ?? ANY_TASK
+	const isSignKnown = known !== null && looksDone !== null
 	const trust: Trust = known ? 'fair' : 'unsure'
 	// "Spend an hour on the garden" is over when the hour is.
 	const isTimed = said.minutes && !isOneGo
-	const doneWhen = isTimed ? `I’ve spent ${describeMinutes(said.minutes ?? 0)} on it` : looksDone
+	const doneWhen = isTimed
+		? `I’ve spent ${describeMinutes(said.minutes ?? 0)} on it`
+		: (looksDone ?? ANY_TASK.doneWhen)
 	const minutes = said.minutes ?? sizeFor(hunches.minutes ?? usual, calibration)
-	if (!said.minutes) guesses.minutes = hunches.minutes ? 'fair' : trust
+	if (!said.minutes) guesses.minutes = hunches.minutes || known?.isSized ? 'fair' : 'unsure'
 	return {
 		smart: {
 			// With nothing better, the name is what to do, in their own words.
@@ -110,7 +113,7 @@ export function guessParts(draft: Draft, now: Date, calibration: Calibration): P
 				startWith || hunches.specific || said.specific
 					? fill('specific', [startWith ?? title, trust])
 					: title,
-			measurable: fill('measurable', [doneWhen, isTimed ? 'fair' : trust]),
+			measurable: fill('measurable', [doneWhen, isTimed || isSignKnown ? 'fair' : 'unsure']),
 			minutes,
 			relevant: fill('relevant', [WHY.task, 'unsure']),
 			dueAt: fill('dueAt', [

@@ -1,7 +1,14 @@
 import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { asMeant, wordsIn as wordsInChange } from '@/core/asTyped'
-import { addAgain, type LeftOut, notOnList, withWhatTheyGave, wordsIn } from '@/core/crossed'
+import {
+	addAgain,
+	type LeftOut,
+	notOnList,
+	restOfIt,
+	withWhatTheyGave,
+	wordsIn,
+} from '@/core/crossed'
 import { type Change, PASSED_DAY } from '@/core/decide'
 import type { NudgeEvent } from '@/core/types'
 import { GONE_MS, giveBack, keep } from './keptHere'
@@ -33,9 +40,7 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 		const result = command && flushSync(() => dispatch(command))
 		if (!command || !result?.ok) return null
 		const added = newGoalIn(result.events)
-		// A draft has no place for a pace, so that goes on after.
-		const { pace } = left.change
-		if (added && pace) dispatch({ type: 'edit', goalId: added.id, pace, patch: {} })
+		for (const more of restOfIt(left, result.events, new Date())) dispatch(more)
 		announce('That’s back on your list.')
 		return added?.id ?? (command.type === 'edit' ? command.goalId : null)
 	}

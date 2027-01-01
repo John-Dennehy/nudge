@@ -39,31 +39,43 @@ export function quietProgress(
 	const allTime = zero()
 	const since = startOfToday.getTime()
 
+	// A result put back after two devices crossed (crossed.ts) is the same one, not another.
+	const counted = new Set<string>()
+	const isNew = (goalId: string, what: string) => {
+		const key = `${what} ${goalId}`
+		return !counted.has(key) && counted.add(key)
+	}
+
 	for (const event of events) {
 		const counts = Date.parse(event.at) >= since ? [today, allTime] : [allTime]
 		const add = (key: keyof ProgressCounts, amount = 1) => {
 			for (const c of counts) c[key] += amount
 		}
+		// What was undone never happened.
+		if ('goalId' in event && state.goals[event.goalId]?.isUndone && event.type !== 'answered')
+			continue
 		switch (event.type) {
 			case 'dumped':
-				// Calling something a different kind of thing isn't another thought, and nor is undoing
-				// "Forget this one". Steps are Nudge's own.
-				if (!event.replaces && !event.restores)
+				// Calling something a different kind of thing isn't another thought, and nor is an
+				// undo. Steps are Nudge's own.
+				if (!event.replaces && !event.undoes)
 					add('untangled', event.goals.filter(({ parentId }) => !parentId).length)
 				break
 			case 'answered':
 				if (!event.auto) add('untangled')
-				if (event.effect.kind === 'complete') add('done')
+				if (event.effect.kind === 'complete' && !state.goals[event.goalId]?.isUndone) add('done')
 				break
 			case 'finished':
-				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
+				if (isNew(event.goalId, event.outcome))
+					add(event.outcome === 'succeeded' ? 'done' : 'lessons')
 				break
 			case 'kept':
-				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
-				if (event.reflection) add('reflections')
+				if (isNew(event.goalId, event.outcome))
+					add(event.outcome === 'succeeded' ? 'done' : 'lessons')
+				if (event.reflection && isNew(event.goalId, 'reflection')) add('reflections')
 				break
 			case 'reflected':
-				add('reflections')
+				if (isNew(event.goalId, 'reflection')) add('reflections')
 				if (event.reflection.stretched && state.goals[event.goalId]?.status === 'succeeded')
 					add('stretches')
 				break

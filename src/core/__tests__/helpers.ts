@@ -36,6 +36,11 @@ export function session(start = NOW, saved: NudgeEvent[] = []) {
 			replayBefore75(events)
 			return result.events
 		},
+		/** Takes back what was just done, from the changes it made. */
+		undo(did: NudgeEvent[]) {
+			const first = events.findIndex(({ id }) => id === did[0]?.id)
+			return this.run({ type: 'undo', before: replay(events.slice(0, first)), did })
+		},
 		dump(text: string) {
 			return this.run({ type: 'dump', text, drafts: untangle(text, { now }) })
 		},

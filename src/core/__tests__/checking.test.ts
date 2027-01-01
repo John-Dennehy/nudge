@@ -265,8 +265,8 @@ describe('undoing “Forget this one”', () => {
 		const s = session()
 		s.dump('sort the garage')
 		const [before, step] = [s.goal('Sort the garage'), s.stepOf('Sort the garage')]
-		s.run({ type: 'remove', goalId: before.id })
-		s.run({ type: 'restore', goalId: before.id })
+		const did = s.run({ type: 'remove', goalId: before.id })
+		s.undo(did)
 		const [back] = uncheckedGoals(s.state())
 		expect(back).toMatchObject({
 			title: before.title,
@@ -280,7 +280,7 @@ describe('undoing “Forget this one”', () => {
 		expect(asItIsNow(before.id, s.state())?.id).toBe(back?.id)
 		expect(quietProgress(s.events, s.state(), NOW).allTime.untangled).toBe(1)
 		// A second tap on it does nothing.
-		expect(() => s.run({ type: 'restore', goalId: before.id })).toThrow('not there')
+		expect(() => s.undo(did)).toThrow('has changed')
 	})
 })
 

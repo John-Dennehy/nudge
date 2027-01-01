@@ -53,12 +53,14 @@ async function openFromServer(page: Page) {
 }
 
 /** Opens Nudge again, waits for it all to save, and checks the server has what was on screen. */
-async function savesAsShown(page: Page, shown: unknown[]) {
-	await page.reload()
-	await expect(saved(page)).toBeVisible()
-	expect(await titles(page)).toEqual(shown)
-	await openFromServer(page)
-	expect(await titles(page)).toEqual(shown)
+/** With something started, Nudge opens on that, and the list is one step back. */
+async function savesAsShown(page: Page, shown: unknown[], { doing = false } = {}) {
+	for (const open of [() => page.reload(), () => openFromServer(page)]) {
+		await open()
+		await expect(saved(page)).toBeVisible()
+		if (doing) await page.goBack()
+		await expect.poll(() => titles(page)).toEqual(shown)
+	}
 }
 
 const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')
@@ -133,7 +135,8 @@ test.describe('a list that was stuck', () => {
 		await add(page, title)
 		await row(page, title).getByRole('button', { name: 'Do this' }).press('Enter')
 		await page.getByRole('button', { name: 'Done', exact: true }).press('Enter')
-		await expect(page.getByRole('heading', { name: title })).toBeVisible()
+		await expect(page.getByTestId('done')).toBeVisible()
+		await page.goBack()
 		await expect(removeButtons(page)).toHaveCount(0)
 		await saveAgain()
 		await savesAsShown(page, [])
@@ -168,15 +171,17 @@ test.describe('a list that was stuck', () => {
 		await add(page, `sort out tax-${'x'.repeat(250)}`)
 		await page.getByRole('button', { name: 'Do this' }).first().press('Enter')
 		await page.getByRole('button', { name: 'Done', exact: true }).press('Enter')
-		await page.getByRole('button', { name: 'Skip the questions' }).press('Enter')
+		await page.getByRole('button', { name: 'Another little one?' }).press('Enter')
 		// The next step comes by itself.
 		const step = 'Log in to the tax website'
 		await row(page, step).getByRole('button', { name: 'Do this' }).press('Enter')
+		await page.goBack()
 		await add(page, 'ring the bank')
 		const shown = await titles(page)
 		expect(shown).toEqual([`Sort out tax-${'x'.repeat(250)}`, step, 'Ring the bank'])
 		await saveAgain()
-		await savesAsShown(page, shown)
+		await savesAsShown(page, shown, { doing: true })
+		await page.goForward()
 		await expect(page.getByTestId('agreed')).toContainText(step)
 	})
 })
@@ -341,12 +346,14 @@ test('picking another goal sticks, even if the one before it could not be saved'
 	await expect(leftOut(page)).toBeVisible()
 	const doing = page.getByTestId('agreed')
 	await expect(doing).toContainText('Paint the fence')
+	await page.goBack()
 	await row(page, 'Buy milk').getByRole('button', { name: 'Do this' }).click()
 	await expect(leftOut(page)).toBeVisible()
 	await expect(doing).toContainText('Buy milk')
 	await page.reload()
 	await expect(leftOut(page)).toBeVisible()
 	await expect(doing).toContainText('Buy milk')
+	await page.goBack()
 	await expect(row(page, 'Paint the fence')).toHaveCount(1)
 })
 
