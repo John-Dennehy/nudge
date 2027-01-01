@@ -5,6 +5,9 @@ import { listGoals } from '@/core/journal'
 import { MAX_TEXT } from '@/core/limits'
 import type { EditPatch, Goal, NudgeState } from '@/core/types'
 
+/** Links to this go straight to the full list. */
+export const FULL_LIST_ID = 'everything'
+
 interface Props {
 	state: NudgeState
 	now: Date
@@ -27,8 +30,8 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 	)
 
 	return (
-		<section aria-labelledby="everything" className="panel p-5">
-			<h2 id="everything" className="text-xl font-bold">
+		<section aria-labelledby={FULL_LIST_ID} className="panel p-5">
+			<h2 id={FULL_LIST_ID} tabIndex={-1} className="scroll-mt-4 text-xl font-bold">
 				Everything ({open.length})
 			</h2>
 			<p className="mt-2 text-sm text-muted">
@@ -39,7 +42,7 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 					<li key={goal.id}>
 						{row(goal)}
 						{children(goal.id).length > 0 && (
-							<ul className="mt-2 ml-5 space-y-2 border-l-2 border-edge pl-4">
+							<ul className="mt-2 ml-1 space-y-2 border-l-2 border-edge pl-1 sm:ml-5 sm:pl-4">
 								{children(goal.id).map((step) => (
 									<li key={step.id}>{row(step)}</li>
 								))}
@@ -51,6 +54,15 @@ export function Everything({ state, now, onPick, onRemove, onEdit }: Props) {
 		</section>
 	)
 }
+
+/**
+ * Laying out a list of names longer than this holds up the whole page. Only a pasted address or a
+ * very long thought gets there, and tapping it still shows all of it.
+ */
+const MOST_SHOWN = 500
+
+const startOf = (title: string) =>
+	title.length > MOST_SHOWN ? `${title.slice(0, MOST_SHOWN)}…` : title
 
 const STATUS: Record<string, string> = {
 	shaping: 'Has a question waiting',
@@ -74,17 +86,17 @@ function Row({
 }) {
 	const [editing, setEditing] = useState(false)
 	const canEdit = goal.status !== 'split'
-	const line = goalLine(goal, now)
+	const line = goalLine({ ...goal, title: startOf(goal.title) }, now)
 	const status = STATUS[goal.status]
 
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
+				<div className="min-w-0">
 					{canEdit ? (
 						<button
 							type="button"
-							className="text-left font-bold underline-offset-4 hover:underline"
+							className="max-w-full text-left font-bold underline-offset-4 hover:underline"
 							aria-expanded={editing}
 							onClick={() => setEditing((e) => !e)}
 						>
@@ -95,7 +107,7 @@ function Row({
 					)}
 					{status && <p className="text-sm text-muted">{status}</p>}
 				</div>
-				<div className="flex gap-1">
+				<div className="flex flex-wrap gap-1">
 					{goal.status === 'ready' && (
 						<button type="button" className="btn-ghost text-sm" onClick={() => onPick(goal.id)}>
 							Do this
@@ -128,8 +140,11 @@ function Row({
 
 const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
 
+/** The most letters a part of a goal usually has. */
+const USUAL_LONGEST = 200
+
 /** A part longer than usual came from a long thought, and has to stay possible to change. */
-const room = (was: string | null) => ((was?.length ?? 0) > 200 ? MAX_TEXT : 200)
+const room = (was: string | null) => ((was?.length ?? 0) > USUAL_LONGEST ? MAX_TEXT : USUAL_LONGEST)
 
 /** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
 function EditGoal({
@@ -258,7 +273,7 @@ function EditGoal({
 				/>,
 			)}
 			{problem && (
-				<p role="alert" className="text-sm text-apricot sm:col-span-2">
+				<p role="alert" className="text-sm font-bold text-ink sm:col-span-2">
 					{problem}
 				</p>
 			)}

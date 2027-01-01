@@ -1,5 +1,10 @@
 import { describeDue, describeMinutes } from '@/core/dates'
+import { parentOf, wordsFor } from '@/core/noteWords'
 import type { Goal, NudgeState } from '@/core/types'
+import { useJustAppeared } from '@/lib/useJustAppeared'
+
+/** What a picked note grows into. */
+export const DOING_NOW_ID = 'doing-now'
 
 interface Props {
 	goal: Goal
@@ -12,20 +17,24 @@ interface Props {
 
 /** The one thing being worked on. No timer: the due date is a date, never a countdown. */
 export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Props) {
-	const parent = goal.parentId ? state.goals[goal.parentId] : undefined
+	const parent = parentOf(goal, state)
+	const { heading, wayIn } = wordsFor(goal, state)
 	const { smart } = goal
+	const justAppeared = useJustAppeared()
 	return (
 		<section
+			id={DOING_NOW_ID}
 			aria-labelledby="now"
-			className="panel space-y-5 border-sage p-6 sm:p-8"
+			className="panel space-y-5 border-accent p-6 sm:p-8"
 			data-testid="agreed"
 		>
 			<div>
-				<p className="eyebrow text-sage">Doing now</p>
-				<h2 id="now" className="mt-2 text-3xl font-bold">
-					{goal.title}
+				<p className="eyebrow text-accent">Doing now</p>
+				<h2 id="now" className="mt-2 text-3xl font-bold wrap-anywhere">
+					{heading}
 				</h2>
-				{parent && <p className="mt-1 text-muted">A step towards “{parent.title}”</p>}
+				{wayIn && <p className="mt-2 text-xl font-bold">{wayIn}</p>}
+				{parent && !wayIn && <p className="mt-1 text-muted">A step towards “{parent.title}”</p>}
 			</div>
 			<dl className="grid gap-3 sm:grid-cols-2">
 				{smart.specific && smart.specific !== goal.title && (
@@ -38,7 +47,8 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 				{smart.dueAt && <Detail term="By">{describeDue(smart.dueAt, now)}</Detail>}
 				{smart.relevant && !parent && <Detail term="Why">{smart.relevant}</Detail>}
 			</dl>
-			<div className="flex flex-wrap gap-3">
+			{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
+			<div className={`flex flex-wrap gap-3 ${justAppeared ? 'pointer-events-none' : ''}`}>
 				<button type="button" className="btn-primary" onClick={onDone}>
 					Done
 				</button>

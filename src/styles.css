@@ -1,91 +1,234 @@
 @import "tailwindcss";
 
+/* Split so that accented letters are only fetched when a goal has some. */
+@font-face {
+	font-family: "Bricolage Grotesque";
+	src: url("./assets/bricolage-grotesque-english.woff2") format("woff2");
+	font-weight: 500 800;
+	font-display: swap;
+	unicode-range:
+		U+20-7E, U+A0, U+A3, U+B7, U+E9, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+20AC;
+}
+
+@font-face {
+	font-family: "Bricolage Grotesque";
+	src: url("./assets/bricolage-grotesque-accents.woff2") format("woff2");
+	font-weight: 500 800;
+	font-display: swap;
+	unicode-range:
+		U+A1-A2, U+A4-B6, U+B8-E8, U+EA-FF, U+131, U+152-153, U+201A, U+201E, U+2022, U+2212;
+}
+
+/* Sized to take up the same room, so nothing jumps when Nudge's own lettering arrives. */
+@font-face {
+	font-family: "Bricolage Fallback";
+	src: local("Arial"), local("Liberation Sans"), local("Roboto");
+	font-weight: 500;
+	size-adjust: 106.3%;
+	ascent-override: 87.5%;
+	descent-override: 25.4%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Bricolage Fallback";
+	src:
+		local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Roboto Bold");
+	font-weight: 800;
+	ascent-override: 93%;
+	descent-override: 27%;
+	line-gap-override: 0%;
+}
+
+/* The look approved in docs/design: yellow, blue, near-black and white, with square corners. */
+@custom-variant very-small {
+	/* The same screens get two notes: see lib/useNoteCount.ts. */
+	@media (max-width: 21.24em), (max-height: 34.99em) {
+		@slot;
+	}
+}
+
 @theme {
-	--font-display: "Fraunces", ui-serif, Georgia, serif;
-	--font-sans:
-		"Atkinson Hyperlegible Next", "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+	--font-sans: var(--lettering), "Bricolage Fallback", ui-sans-serif, system-ui, sans-serif;
+	--font-weight-bold: 800;
+
+	--color-yellow: #ffd23f;
+	--color-blue: #1f4fff;
+	--color-near-black: #161616;
 
 	--color-paper: var(--paper);
 	--color-surface: var(--surface);
 	--color-edge: var(--edge);
 	--color-ink: var(--ink);
 	--color-muted: var(--muted);
-	--color-sage: var(--sage);
-	--color-sage-soft: var(--sage-soft);
-	--color-apricot: var(--apricot);
-	--color-apricot-soft: var(--apricot-soft);
-	--color-plum: var(--plum);
-	--color-plum-soft: var(--plum-soft);
+	--color-accent: var(--accent);
+	--color-accent-soft: var(--accent-soft);
+
+	--radius-2xl: 0;
+	--radius-3xl: 0;
+
+	/* Follows the size of the text, like every breakpoint here. lib/useNoteCount.ts uses it too. */
+	--breakpoint-wide: 56.25rem;
+
+	--text-headline: clamp(1.75rem, 1rem + 4.6vw, 3.5rem);
+	--text-headline--line-height: 1;
+	--text-note-title: clamp(1.5rem, 1rem + 2.6vw, 2.125rem);
+	--text-note-title--line-height: 1.12;
+	--text-note-title-long: 1.375rem;
+	--text-note-title-long--line-height: 1.12;
+
+	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
+	--spacing-note-wide: 11.5rem;
+
+	/* The same as ever with ordinary text. With very large text, words get the room instead. */
+	--spacing-note-side: min(1.25rem, 5.2vw);
+	--spacing-board-side: min(1.5rem, 6.2vw);
+
+	--shadow-note: 0 10px 20px rgb(0 0 0 / 0.2);
+	--shadow-note-lifted: 0 18px 30px rgb(0 0 0 / 0.27);
+	--shadow-note-pressed: 0 3px 6px rgb(0 0 0 / 0.3);
 
 	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* Inline, so that each note can have its own --place in the deal. */
+@theme inline {
+	--animate-note-deal: note-deal 0.75s var(--ease-spring) calc(var(--place) * 95ms) backwards;
+	--animate-note-nudge: note-nudge 0.7s 1.9s ease-in-out;
+
+	@keyframes note-deal {
+		from {
+			transform: translateY(110vh) rotate(24deg);
+		}
+	}
+
+	@keyframes note-nudge {
+		30% {
+			transform: translateX(-12px) rotate(-1.5deg);
+		}
+		60% {
+			transform: translateX(5px);
+		}
+	}
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+	:root {
+		--ease-spring: linear(
+			0,
+			0.32 9%,
+			0.82 20%,
+			1.07 31%,
+			1.11 38%,
+			1.05 50%,
+			0.99 62%,
+			0.985 70%,
+			1
+		);
+	}
+}
+
+/* Two notes and "Not these" fit on a very small screen without scrolling. */
+@media (max-width: 21.24em), (max-height: 34.99em) {
+	:root {
+		--text-note-title: 1.25rem;
+		--text-note-title-long: 1.125rem;
+	}
+}
+
 :root {
-	--paper: #f7f3ec;
-	--surface: #fffdf9;
-	--edge: #e4dccf;
-	--ink: #2a2730;
-	--muted: #6a6572;
-	--sage: #3f6f58;
-	--sage-soft: #e1ede5;
-	--apricot: #b8561f;
-	--apricot-soft: #fbe6d6;
-	--plum: #6b4a8a;
-	--plum-soft: #ece4f4;
+	--paper: #ffffff;
+	--surface: #ffffff;
+	--edge: #161616;
+	--ink: #161616;
+	--muted: #55555a;
+	--accent: #1f4fff;
+	--accent-soft: #e6ebff;
 	color-scheme: light;
+}
+
+/* Not from the start, so that it doesn't hold up the app: see lib/useLettering.ts. */
+:root {
+	--lettering: "Bricolage Fallback";
+}
+
+:root.own-lettering {
+	--lettering: "Bricolage Grotesque";
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--paper: #1b1a1f;
-		--surface: #24232a;
-		--edge: #39363f;
-		--ink: #eeeaf2;
-		--muted: #a8a2b0;
-		--sage: #8cc5a6;
-		--sage-soft: #24362d;
-		--apricot: #f0a274;
-		--apricot-soft: #3b2a20;
-		--plum: #c7a8e6;
-		--plum-soft: #312840;
+		--paper: #161616;
+		--surface: #161616;
+		--edge: #6f6f76;
+		--ink: #ffffff;
+		--muted: #c3c3ca;
+		--accent: #9db2ff;
+		--accent-soft: #232b4d;
 		color-scheme: dark;
 	}
 }
 
 @layer base {
 	body {
-		@apply bg-paper font-sans text-ink antialiased;
+		@apply bg-paper font-sans font-medium text-ink antialiased;
 		min-height: 100dvh;
+		/* However long a name or a web address is, it never makes the page wider. */
+		overflow-wrap: break-word;
 	}
 	h1,
 	h2,
 	h3 {
-		@apply font-display;
-		font-optical-sizing: auto;
+		letter-spacing: -0.02em;
+		line-height: 1.1;
 	}
 	:focus-visible {
-		@apply outline-2 outline-offset-2 outline-sage;
+		@apply outline-4 outline-offset-4 outline-accent;
 	}
+	/* Headings only get focus so that screen readers and the Tab key carry on from there. */
+	:is(h1, h2)[tabindex="-1"]:focus {
+		outline: none;
+	}
+}
+
+/* Most of the width, or all of it if large text needs that. */
+@utility most-of-the-width {
+	width: max(80%, min(100%, 16rem));
 }
 
 @utility panel {
-	@apply rounded-3xl border border-edge bg-surface shadow-[0_1px_0_var(--edge),0_8px_24px_-16px_rgb(0_0_0/0.25)];
+	@apply border-3 border-edge bg-surface;
+}
+
+/* Bounces back after a hover or a press. */
+@utility springy {
+	@media (prefers-reduced-motion: no-preference) {
+		transition: scale 0.35s var(--ease-spring);
+	}
+}
+
+@utility fades {
+	transition: opacity 0.3s;
 }
 
 @utility btn {
-	@apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 font-bold transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
+	@apply springy inline-flex min-h-12 items-center justify-center gap-2 px-5 py-2.5 font-bold active:not-disabled:opacity-80 motion-safe:active:not-disabled:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 @utility btn-primary {
-	@apply btn bg-sage text-surface hover:brightness-110;
+	@apply btn bg-ink text-paper;
 }
 
 @utility btn-quiet {
-	@apply btn border border-edge bg-surface text-ink hover:border-sage;
+	@apply btn border-3 border-ink bg-surface text-ink;
 }
 
 @utility btn-ghost {
 	@apply btn px-3 text-muted hover:text-ink;
+}
+
+@utility btn-link {
+	@apply btn px-1 underline underline-offset-4 hover:decoration-3;
 }
 
 @utility eyebrow {
@@ -104,12 +247,14 @@ header:has(> nav) {
 	> nav {
 		flex-wrap: wrap;
 	}
+	@container (width < 20rem) {
+		> nav > a {
+			padding-inline: 0.5rem;
+		}
+	}
 	@container (width < 18rem) {
 		> nav {
 			margin-inline: -0.5rem;
-		}
-		> nav > a {
-			padding-inline: 0.5rem;
 		}
 	}
 }
@@ -121,6 +266,6 @@ header:has(> nav) {
 		/* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over utilities */
 		animation-duration: 0.01ms !important;
 		/* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over utilities */
-		transition-duration: 0.01ms !important;
+		transition-duration: 0s !important;
 	}
 }

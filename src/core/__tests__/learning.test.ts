@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { CARD_QUESTIONS } from '../cards'
-import { cardDetails, curateNudges } from '../nudges'
+import { curateNudges, moreDueSoon, passOver, readyGoals } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
 import { quietProgress } from '../progress'
 import { allTemplateText } from '../templates'
@@ -86,8 +86,8 @@ describe('focus cards', () => {
 		)
 		expect(minutesOf(s, picked[0]?.goalId ?? '')).toBe(smallest)
 		for (const n of picked) {
-			expect(n.reason.length).toBeGreaterThan(0)
-			expect(isPlainEnglish(`${n.label} ${n.reason}`)).toBe(true)
+			expect(n.smallPrint.length).toBeGreaterThan(0)
+			expect(isPlainEnglish(n.smallPrint)).toBe(true)
 		}
 	})
 
@@ -117,7 +117,59 @@ describe('focus cards', () => {
 		const shown = new Set(picked.map((n) => n.goalId))
 		expect(urgent.filter((g) => !shown.has(g.id))).toEqual([])
 		expect(picked.at(-1)?.kind).toBe('frog')
-		expect(picked.some((n) => n.kind === 'urgent' && /close to failing/.test(n.reason))).toBe(true)
+		expect(picked.some((n) => n.kind === 'urgent' && / Due today\.$/.test(n.smallPrint))).toBe(true)
+	})
+
+	describe('when little fits on the screen', () => {
+		const deal = (s: ReturnType<typeof session>, count: number, now = NOW) => {
+			const shown = curateNudges(s.state(), calibrate(s.state()), now, { count })
+			const titles = shown.map((n) => s.state().goals[n.goalId]?.title)
+			const more = moreDueSoon(
+				s.state(),
+				shown.map((n) => n.goalId),
+				now,
+			)
+			return { titles, more }
+		}
+
+		it('gives every place to urgent goals if there are more than fit, and says how many more', () => {
+			const s = session()
+			s.dump('write the report next week\ncall mum today\ncall dad today\ncall Jo today')
+			s.dump('call Sam today\ncall Priya today\ntidy the desk by Friday')
+			const { titles, more } = deal(s, 3)
+			expect(titles).toHaveLength(3)
+			for (const title of titles) expect(title).toMatch(/^Call /)
+			expect(more).toBe('2 more due today')
+			expect(deal(s, 5).more).toBeNull()
+		})
+
+		it('never leaves out an urgent goal for one that can wait', () => {
+			const s = session()
+			// The report is the frog, and the desk isn't urgent either.
+			s.dump('write the report next week\ntidy the desk by Friday\ncall mum today')
+			for (const count of [2, 3]) {
+				expect(deal(s, count).titles).toContain('Call mum')
+				expect(deal(s, count).more).toBeNull()
+			}
+		})
+
+		it('says so for tomorrow too, and for a mix of days', () => {
+			const lateOn = new Date(2025, 10, 5, 23, 59, 0)
+			const s = session()
+			s.dump('call mum tomorrow\ncall dad tomorrow\ncall Jo tomorrow')
+			expect(deal(s, 2, lateOn).more).toBe('1 more due tomorrow')
+			const lateAtNight = new Date(2025, 10, 5, 23, 59, 30)
+			const mixed = session()
+			mixed.dump('call mum today\ncall dad tomorrow')
+			mixed.events.push({
+				id: 'soon',
+				at: NOW.toISOString(),
+				type: 'edited',
+				goalId: mixed.goal('Call mum').id,
+				patch: { dueAt: new Date(2025, 10, 5, 23, 59, 45).toISOString() },
+			})
+			expect(moreDueSoon(mixed.state(), [], lateAtNight)).toBe('2 more due by tomorrow')
+		})
 	})
 
 	it('keeps a second try on the cards because it still matters', () => {
@@ -135,6 +187,52 @@ describe('focus cards', () => {
 		const shown = cards(s).map((n) => n.goalId)
 		expect(shown).toContain(desk.id)
 		expect(shown).toContain(report.id)
+	})
+
+	it.each([2, 3, 5])('fills a screen with room for %i, from the quick win to the frog', (count) => {
+		const s = readyList()
+		s.dump('post the parcel\nwater the plants\nring the dentist')
+		const picked = curateNudges(s.state(), calibrate(s.state()), NOW, { count })
+		expect(picked).toHaveLength(count)
+		expect(picked[0]?.kind).toBe('quick')
+		expect(picked.at(-1)?.kind).toBe('frog')
+	})
+
+	it('deals different ones until they run out, then brings them round again', () => {
+		const s = readyList()
+		s.dump('post the parcel\nwater the plants\nring the dentist')
+		const ready = readyGoals(s.state()).map((g) => g.id)
+		let passedOver: string[] = []
+		const deal = () => {
+			const ids = curateNudges(s.state(), calibrate(s.state()), NOW, { count: 3, passedOver }).map(
+				(n) => n.goalId,
+			)
+			passedOver = passOver(passedOver, ids, ready)
+			return ids
+		}
+		const firstRound = Array.from({ length: Math.ceil(ready.length / 3) }, deal)
+		expect(firstRound.flat().sort()).toEqual([...ready].sort())
+		expect(deal()).toEqual(firstRound[0])
+		expect(deal()).toEqual(firstRound[1])
+	})
+
+	it('says when something is due, and never brings up what already ran out', () => {
+		const s = session()
+		s.dump('call mum today\ncall dad today')
+		expect(moreDueSoon(s.state(), [], NOW)).toBe('2 more due today')
+		// Before Nudge has noticed that their time is up.
+		expect(moreDueSoon(s.state(), [], at(1))).toBeNull()
+	})
+
+	it('gives short reasons, even for a step of a goal with a very long name', () => {
+		const s = session()
+		s.dump(
+			`sort out the ${'very '.repeat(12)}untidy garage\ntext Jo today\nring the bank\npost the parcel`,
+		)
+		for (const n of cards(s)) {
+			expect(n.smallPrint.length).toBeLessThanOrEqual(65)
+			expect(isPlainEnglish(n.smallPrint)).toBe(true)
+		}
 	})
 
 	it('shows the one thing there is when there is only one', () => {
@@ -155,36 +253,6 @@ describe('quiet progress', () => {
 		expect(allTime).toMatchObject({ done: 2, lessons: 1 })
 		expect(allTime.untangled).toBeGreaterThanOrEqual(3)
 		expect(today).toMatchObject({ done: 1, lessons: 0 })
-	})
-})
-
-describe('focus card details', () => {
-	it('shows when it fails, how much it matters, what waits on it and its size', () => {
-		const s = session()
-		s.dump('text Jo today\nsort out my taxes')
-		const jo = cardDetails(s.goal('Text Jo'), s.state(), NOW)
-		expect(jo).toMatchObject({ urgency: 'Fails today if not done', soon: true })
-		expect(jo.waiting).toBe('Nothing else is waiting on this')
-		expect(jo.size).toMatch(/^\d+ min$/)
-
-		const step = s.goal('Find where the paperwork for my taxes is')
-		const details = cardDetails(step, s.state(), NOW)
-		expect(details.waiting).toBe('1 thing is waiting on this: “Sort out my taxes”')
-		expect(details.impact).toBe('Part of something bigger')
-		for (const d of [jo, details]) {
-			expect(isPlainEnglish(`${d.urgency} ${d.impact} ${d.waiting} ${d.size}`)).toBe(true)
-		}
-	})
-
-	it('says a second try matters a lot', () => {
-		const s = session()
-		s.dump('tidy the desk by Friday')
-		const desk = s.goal('Tidy the desk')
-		for (let i = 0; i < 2; i++) {
-			s.run({ type: 'agree', goalId: desk.id })
-			s.run({ type: 'putBack', goalId: desk.id })
-		}
-		expect(cardDetails(s.goal('Tidy the desk'), s.state(), NOW).impact).toBe('A lot')
 	})
 })
 

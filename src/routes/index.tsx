@@ -1,23 +1,43 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
-import { AgreedTask } from '@/components/AgreedTask'
-import { BrainDump } from '@/components/BrainDump'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
+import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
-import { Everything } from '@/components/Everything'
+import { Everything, FULL_LIST_ID } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
-import { Nudges } from '@/components/Nudges'
+import { InHeader } from '@/components/molecules/HeaderSlot'
+import { SavingNote } from '@/components/molecules/SavingNote'
+import { NothingToPick } from '@/components/organisms/NothingToPick'
+import { SaveProblem } from '@/components/organisms/SaveProblem'
+import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
-import { SyncNote } from '@/components/SyncNote'
+import type { Command } from '@/core/decide'
 import { listGoals } from '@/core/journal'
-import { curateNudges } from '@/core/nudges'
 import { quietProgress } from '@/core/progress'
 import { untangleDump } from '@/lib/untangleDump'
-import { useJournal } from '@/lib/useJournal'
+import { type SyncStatus, useJournal } from '@/lib/useJournal'
+import { useNotesToPick } from '@/lib/useNotesToPick'
+import { useNotSaved } from '@/lib/useNotSaved'
+import { useNudgeOnce } from '@/lib/useNudgeOnce'
 
 export const Route = createFileRoute('/')({
 	ssr: false,
 	component: Goals,
+	pendingComponent: Opening,
+	pendingMinMs: 0,
 })
+
+function Opening() {
+	return <p className="py-24 text-center text-muted">Opening your list…</p>
+}
+
+/** What the header says about saving. Trouble has a place of its own (SaveProblem). */
+function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
+	if (status === 'loading') return 'opening'
+	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
+	return status === 'offline' ? null : status
+}
 
 function useNow(everyMs = 60_000) {
 	const [now, setNow] = useState(() => new Date())
@@ -29,11 +49,15 @@ function useNow(everyMs = 60_000) {
 }
 
 function Goals() {
-	const { state, events, calibration, dispatch, status, ai } = useJournal()
+	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = useJournal()
+	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
+	const { hasNudged, nudged } = useNudgeOnce()
+	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
+	const { notes, moreDue, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
 
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
 	const asking = listGoals(state, (g) => g.card !== null)
@@ -46,7 +70,6 @@ function Goals() {
 		(g) =>
 			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
 	).reverse()
-	const nudges = useMemo(() => curateNudges(state, calibration, now), [state, calibration, now])
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
 		() => quietProgress(events, state, startOfToday),
@@ -66,17 +89,51 @@ function Goals() {
 		}
 	}
 
+	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
+	const changeScreen = (command: Command) => {
+		const result = flushSync(() => dispatch(command))
+		const heading = page.current?.querySelector<HTMLElement>('h1, h2')
+		if (!result.ok || !heading) return
+		window.scrollTo(0, 0)
+		heading.tabIndex = -1
+		heading.focus({ preventScroll: true })
+	}
+	const start = (goalId: string) => changeScreen({ type: 'agree', goalId })
+
 	// Only before the first list shows. If another tab swaps the list later, whatever is half typed
 	// here has to stay.
 	const opening = status === 'loading' && isEmpty
 	if (!opening && !opened) setOpened(true)
 	if (opening && !opened) {
-		return <p className="py-24 text-center text-muted">Opening your list…</p>
+		return <Opening />
 	}
 
 	return (
-		<div className="space-y-6">
-			<SyncNote status={status} />
+		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
+			<InHeader>
+				<SavingNote saving={savingNow(status, notSaved !== null)} />
+			</InHeader>
+			<SaveProblem
+				isOffline={status === 'offline'}
+				notSaved={notSaved}
+				isBrief={agreed !== undefined}
+				isTrying={status === 'saving'}
+				onTryAgain={tryAgain}
+				onUnderstood={understood}
+			/>
+			{/* Before any older questions: it's what a tap on a note leads to. */}
+			{agreed && (
+				<AgreedTask
+					key={agreed.id}
+					goal={agreed}
+					state={state}
+					now={now}
+					onDone={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
+					onFailed={() => changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
+					onPutBack={() => changeScreen({ type: 'putBack', goalId: agreed.id })}
+				/>
+			)}
+
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>
@@ -87,19 +144,8 @@ function Goals() {
 					goal={unreflected[0]}
 					waiting={unreflected.length - 1}
 					onSave={(reflection, retry) =>
-						dispatch({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
+						changeScreen({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
 					}
-				/>
-			)}
-
-			{agreed && (
-				<AgreedTask
-					goal={agreed}
-					state={state}
-					now={now}
-					onDone={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })}
-					onFailed={() => dispatch({ type: 'finish', goalId: agreed.id, outcome: 'failed' })}
-					onPutBack={() => dispatch({ type: 'putBack', goalId: agreed.id })}
 				/>
 			)}
 
@@ -118,12 +164,22 @@ function Goals() {
 				/>
 			)}
 
-			{!agreed && !isEmpty && (
-				<Nudges
-					nudges={nudges}
-					state={state}
-					now={now}
-					onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+			{!agreed && !isEmpty && notes.length === 0 && <NothingToPick />}
+			{!agreed && notes.length > 0 && (
+				<ScatteredNotes
+					notes={notes}
+					moreDue={moreDue}
+					canDealAgain={canDealAgain}
+					onDealAgain={() => {
+						dealAgain()
+						setAnnouncement('No problem. How about these?')
+					}}
+					onStart={start}
+					startsInId={DOING_NOW_ID}
+					hasNudged={hasNudged}
+					onNudged={nudged}
+					fullListHref={`#${FULL_LIST_ID}`}
+					onAdd={() => document.getElementById(NEW_THOUGHT_ID)?.focus()}
 				/>
 			)}
 
@@ -134,7 +190,7 @@ function Goals() {
 			<Everything
 				state={state}
 				now={now}
-				onPick={(goalId) => dispatch({ type: 'agree', goalId })}
+				onPick={start}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
 				onEdit={(goalId, title, patch) => {
 					const result = dispatch({ type: 'edit', goalId, title, patch })

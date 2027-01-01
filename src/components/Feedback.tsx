@@ -27,7 +27,7 @@ export function Feedback({ goal, waiting, onSave }: Props) {
 	return (
 		<section aria-labelledby="feedback" className="panel space-y-5 p-6" data-testid="feedback">
 			<div>
-				<p className={failed ? 'eyebrow text-apricot' : 'eyebrow text-sage'}>
+				<p className={failed ? 'eyebrow text-ink' : 'eyebrow text-accent'}>
 					{failed ? (goal.auto ? 'Failed: its date passed' : 'Failed') : 'Done'}
 				</p>
 				<h2 id="feedback" className="mt-1 text-2xl font-bold">
@@ -94,7 +94,7 @@ export function Feedback({ goal, waiting, onSave }: Props) {
 						type="checkbox"
 						checked={retry}
 						onChange={(e) => setRetry(e.target.checked)}
-						className="size-5 accent-sage"
+						className="size-5 accent-accent"
 					/>
 					Try again with a better-sized goal
 				</label>
@@ -158,7 +158,7 @@ function Choice<T extends string>({
 				{options.map(([v, text]) => (
 					<label
 						key={v}
-						className="btn-quiet cursor-pointer has-checked:border-sage has-checked:bg-sage-soft has-focus-visible:outline-2 has-focus-visible:outline-sage"
+						className="btn-quiet cursor-pointer has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent"
 					>
 						<input
 							type="radio"

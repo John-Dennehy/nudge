@@ -158,6 +158,50 @@ it('saves everything around a change the server refuses, which stays on the list
 	expect(replay(server.list).agreedId).toBe(goalId)
 })
 
+/** A server that won't take anything with `words` in it, until `refusing` is turned off. */
+function pickyServer(words: string) {
+	vi.spyOn(console, 'warn').mockImplementation(() => {})
+	const server = Object.assign(fakeServer(), { refusing: true })
+	const save = vi.mocked(appendEvents).getMockImplementation()
+	vi.mocked(appendEvents).mockImplementation((async (call: { data: { events: NudgeEvent[] } }) =>
+		server.refusing && JSON.stringify(call.data.events).includes(words)
+			? { ok: false, conflict: false, reason: 'No' }
+			: save?.(call as never)) as unknown as typeof appendEvents)
+	return server
+}
+
+it('stops saying something could not be saved once another tab has saved it', async () => {
+	const server = pickyServer('Call mum')
+	const one = await openTab()
+	const two = await openTab()
+	await add(one.tab, 'call mum')
+	await tellTabs()
+	for (const { tab } of [one, two]) {
+		await waitFor(() => expect(tab.current.status).toBe('problem'))
+		expect(tab.current.couldNotSave).toHaveLength(1)
+	}
+	server.refusing = false
+	await act(async () => one.tab.current.tryAgain())
+	await waitFor(() => expect(one.tab.current.status).toBe('saved'))
+	await tellTabs()
+	expect(two.tab.current.status).toBe('saved')
+	expect(two.tab.current.couldNotSave).toEqual([])
+	expect(titles(two.tab)).toEqual(['Call mum'])
+})
+
+it('forgets what could not be saved when the list it was on is deleted or swapped', async () => {
+	pickyServer('Call mum')
+	const { tab } = await openTab()
+	await add(tab, 'call mum')
+	await waitFor(() => expect(tab.current.couldNotSave).toHaveLength(1))
+	// The new list can't be loaded yet, so nothing else can clear it.
+	vi.mocked(loadJournal).mockReturnValue(new Promise(() => {}) as never)
+	await act(() => leaveSpace(async () => ({ ok: true })))
+	await tellTabs()
+	expect(titles(tab)).toEqual([])
+	expect(tab.current.couldNotSave).toEqual([])
+})
+
 it('a copy to keep has goals the server refused, but not a "Doing now" since replaced', async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {})
 	const server = fakeServer()

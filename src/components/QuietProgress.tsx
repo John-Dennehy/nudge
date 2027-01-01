@@ -19,13 +19,13 @@ export function QuietProgress({ today }: { today: ProgressCounts }) {
 	return (
 		<aside
 			aria-label="Today so far"
-			className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-plum-soft px-5 py-4"
+			className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-yellow text-near-black px-5 py-4"
 		>
 			<p>
 				<span className="font-bold">Today so far: </span>
 				{lines.length ? lines.join(' · ') : 'Opening this counts. Start wherever you like.'}
 			</p>
-			<Link to="/progress" className="text-sm font-bold text-plum underline">
+			<Link to="/progress" className="text-sm font-bold underline">
 				See all progress
 			</Link>
 		</aside>

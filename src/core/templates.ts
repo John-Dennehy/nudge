@@ -72,17 +72,42 @@ export function kindOf(title: string): Kind {
 	return KIND_WORDS.find(([, words]) => words.test(title))?.[0] ?? 'other'
 }
 
-/** Shortens a title for use inside a suggestion: "Sort out my taxes" → "my taxes". */
-function topic(title: string): string {
-	const stripped = title
-		.replace(
-			/^(?:sort out|sort|do|finish|start|clean|tidy|organi[sz]e|fix|write|plan|work on|deal with|get)\s+/i,
-			'',
-		)
-		.trim()
-	const short = stripped.split(/\s+/).slice(0, 5).join(' ')
-	return short.charAt(0).toLowerCase() + short.slice(1)
+const TAKES_A_THING = /^(?:sort out|sort|do|finish|start|clean|tidy|organi[sz]e|fix|write|plan)\s+/i
+const POINTS_AT_A_THING = /^(?:my|our|the|this|that|these|those|his|her|their)$/i
+/** Any of these after the first word means there is more to it than the name of one thing. */
+const MORE_THAN_A_THING =
+	/^(?:my|our|the|this|that|these|those|his|her|their|your|a|an|i|me|you|he|she|we|they|it|him|them|us|and|or|but|so|to|of|at|in|on|by|for|from|with|about|into|before|after|until|while|if|whether|because|which|who|what|when|where|how|up|out|off|down|away|over|back|again|soon|now|later|properly|together|online|first|asap|is|are|was|has|have)$/i
+const MOST_WORDS = 5
+
+/**
+ * The thing a goal is about, if its own words are sure to read well inside a suggestion: "Sort out
+ * my taxes" is about "my taxes". Null for anything else, such as "Ask the neighbours whether they
+ * want it", so that a suggestion says "it" rather than something clumsy or cut off.
+ */
+function thingIn(title: string): string | null {
+	const verb = TAKES_A_THING.exec(title)?.[0]
+	if (!verb) return null
+	const thing = title.slice(verb.length).trim()
+	const [first = '', ...rest] = thing.split(/\s+/)
+	// One word by itself can only be a thing after "sort out": "Finish reading" isn't.
+	if (!rest.length)
+		return /^sort out\s/i.test(verb) && !MORE_THAN_A_THING.test(first) ? thing : null
+	const isOneThing =
+		POINTS_AT_A_THING.test(first) &&
+		rest.length < MOST_WORDS &&
+		!/[,;:.!?()]/.test(thing) &&
+		!rest.some((word) => MORE_THAN_A_THING.test(word))
+	return isOneThing ? thing.charAt(0).toLowerCase() + thing.slice(1) : null
 }
+
+/** A suggestion with the goal's own thing in it, or worded without one. */
+function about(title: string, withThing: (thing: string) => string, without: string): string {
+	const thing = thingIn(title)
+	return thing ? withThing(thing) : without
+}
+
+/** The first step of a goal that Nudge can't guess one for. */
+export const JUST_TWO_MINUTES = 'Give it just two minutes'
 
 const GENERIC_WHY = [
 	"Someone's counting on it",
@@ -112,10 +137,10 @@ const doneWhen = (title: string) => DONE_BY_VERB.find(([verb]) => verb.test(titl
 
 const TEMPLATES: Record<Kind, Template> = {
 	cleaning: {
-		starters: (t) => [
+		starters: () => [
 			{ title: 'Put on a song and clear one surface', minutes: 5 },
 			{ title: 'Fill one bag with things to throw away', minutes: 10 },
-			{ title: `Do just the dishes or laundry part of ${topic(t)}`, minutes: 15 },
+			{ title: 'Do one small corner and stop there', minutes: 15 },
 		],
 		doneOptions: () => [
 			'One surface is clear',
@@ -131,9 +156,23 @@ const TEMPLATES: Record<Kind, Template> = {
 	},
 	money: {
 		starters: (t) => [
-			{ title: `Find where the paperwork for ${topic(t)} is`, minutes: 5 },
+			{
+				title: about(
+					t,
+					(thing) => `Find where the paperwork for ${thing} is`,
+					'Find the paperwork',
+				),
+				minutes: 5,
+			},
 			{ title: 'Write down the one number or date I need', minutes: 5 },
-			{ title: `Open the website or app for ${topic(t)} and log in`, minutes: 5 },
+			{
+				title: about(
+					t,
+					(thing) => `Open the website or app for ${thing} and log in`,
+					'Open the website or app and log in',
+				),
+				minutes: 5,
+			},
 		],
 		doneOptions: () => [
 			"It's paid or sent",
@@ -163,7 +202,14 @@ const TEMPLATES: Record<Kind, Template> = {
 	},
 	writing: {
 		starters: (t) => [
-			{ title: `Open a blank page and give ${topic(t)} a title`, minutes: 2 },
+			{
+				title: about(
+					t,
+					(thing) => `Open a blank page and give ${thing} a title`,
+					'Open a blank page and write a title',
+				),
+				minutes: 2,
+			},
 			{ title: 'Write three bullet points, badly on purpose', minutes: 10 },
 			{ title: 'Write the messiest possible first paragraph', minutes: 15 },
 		],
@@ -195,7 +241,14 @@ const TEMPLATES: Record<Kind, Template> = {
 	},
 	building: {
 		starters: (t) => [
-			{ title: `Open ${topic(t)} and read where I left off`, minutes: 5 },
+			{
+				title: about(
+					t,
+					(thing) => `Open ${thing} and read where I left off`,
+					'Open it and read where I left off',
+				),
+				minutes: 5,
+			},
 			{ title: 'Write down the next three small changes', minutes: 10 },
 			{ title: 'Fix or finish the smallest thing on the list', minutes: 15 },
 		],
@@ -254,8 +307,8 @@ const TEMPLATES: Record<Kind, Template> = {
 		doneWhen,
 	},
 	other: {
-		starters: (t) => [
-			{ title: `Spend two minutes looking at ${topic(t)}`, minutes: 2 },
+		starters: () => [
+			{ title: JUST_TWO_MINUTES, minutes: 2 },
 			{ title: 'Write down the very first step', minutes: 5 },
 			{ title: 'Do the first step and stop there', minutes: 10 },
 		],
@@ -269,12 +322,46 @@ export function templateFor(kind: Kind): Template {
 	return TEMPLATES[kind]
 }
 
+/** How steps with a goal's words in them can read, and the same step without. */
+const WORDED: [RegExp, string][] = [
+	[/^Spend two minutes looking at (.+)$/, JUST_TWO_MINUTES],
+	[/^Find where the paperwork for (.+) is$/, 'Find the paperwork'],
+	[/^Open the website or app for (.+) and log in$/, 'Open the website or app and log in'],
+	[/^Open a blank page and give (.+) a title$/, 'Open a blank page and write a title'],
+	[/^Open (.+) and read where I left off$/, 'Open it and read where I left off'],
+	[/^Do just the dishes or laundry part of (.+)$/, 'Do one small corner and stop there'],
+]
+
+/**
+ * How to begin on a goal, if this step of it is one of Nudge's that doesn't say what it's about.
+ * That includes steps saved before Nudge checked that they read well, such as "Spend two minutes
+ * looking at book the car MOT". Null for a step that says what it's about.
+ */
+export function wayInto(step: string, goal: string): string | null {
+	// A second try at a step that never got started.
+	const again = /^Just start: (.)(.*)$/.exec(step)
+	if (again) return wayInto(`${again[1]?.toUpperCase()}${again[2]}`, goal)
+	const saysNothing = Object.values(TEMPLATES).some(({ starters }) =>
+		starters('').some(({ title }) => title === step),
+	)
+	if (saysNothing) return step
+	const readsWell = templateFor(kindOf(goal))
+		.starters(goal)
+		.some(({ title }) => title === step)
+	if (readsWell) return null
+	for (const [worded, plain] of WORDED) {
+		const words = worded.exec(step)?.[1]
+		if (words && goal.toLowerCase().includes(words.toLowerCase())) return plain
+	}
+	return null
+}
+
 /** Every template string, for the plain-English check. */
 export function allTemplateText(): string[] {
-	const sample = 'Sort out my taxes'
 	return Object.values(TEMPLATES).flatMap((t) => [
-		...t.starters(sample).map((s) => s.title),
-		...t.doneOptions(sample),
+		// One with a thing to name, and one without.
+		...['Sort out my taxes', 'Taxes'].flatMap((sample) => t.starters(sample).map((s) => s.title)),
+		...t.doneOptions(''),
 		...t.whyOptions,
 		...DONE_BY_VERB.map(([, text]) => text),
 	])
