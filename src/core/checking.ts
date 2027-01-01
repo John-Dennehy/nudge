@@ -2,7 +2,7 @@ import { describeDue, describeMinutes } from './dates'
 import type { Seen } from './decide'
 import { isNotForAList } from './distress'
 import { isDayUnclear } from './guess'
-import { listGoals, openSteps } from './journal'
+import { isOpen, listGoals, openSteps } from './journal'
 import { isGuess, KIND_NAMES, kindOf, partOf, type Typed } from './kinds'
 import type { Goal, NudgeState, Part } from './types'
 
@@ -10,8 +10,6 @@ import type { Goal, NudgeState, Part } from './types'
  * Going through what Nudge understood, one thing at a time. Everything is on the list with its
  * guesses before this starts, so it can stop at any point.
  */
-
-export const isOpen = ({ status }: Goal) => ['ready', 'agreed', 'split'].includes(status)
 
 /**
  * Whether the person has yet to say if Nudge got it right. A yes always covers what kind of thing
@@ -51,96 +49,105 @@ export function planChecks(goals: readonly Goal[], now: Date): string[][] {
 	return [...alone.map(({ id }) => [id]), ...(together.length ? [together] : [])]
 }
 
-export interface PartToCheck {
+export interface Line {
 	label: string
 	words: string
-	/** Said on the screen, with a dashed outline. Empty when Nudge is fairly sure, or was told. */
-	doubt: string
 }
+
+/** How much of something was on the screen: a row in a list, its card, or all of it. */
+export type View = 'row' | 'card' | 'all'
 
 export interface ToCheck {
 	goalId: string
 	name: string
-	kind: string
-	isKindUnsure: boolean
-	/** What's on the card, the least sure first. */
-	shown: PartToCheck[]
+	/** Said once, for the whole of it. */
+	isUnsure: boolean
+	/** What's on the card. A line that's the doubtful part is worded as a guess. */
+	lines: Line[]
 	/** One tap away. */
-	rest: PartToCheck[]
-	/** What they're saying yes to, with the rest in view or not. */
-	seen: (isRestOpen: boolean) => { goalId: string; seen: Seen }[]
+	more: Line[]
+	/** How long it takes, or how long its first step does. */
+	minutes: string
+	/** What they're saying yes to. Never the day, unless they gave it: a guessed one stays a guess. */
+	seen: (view: View) => { goalId: string; seen: Seen }[]
 }
 
-const NOT_SURE = 'Not sure about this'
-
-const LABELS = {
-	task: { measurable: 'Done when', dueAt: 'By' },
-	job: { measurable: 'Done when', dueAt: 'By, or look at it again' },
-	goal: { measurable: 'You’ll know you’re there when', dueAt: 'By, or look at it again' },
-}
+const SIGN = { task: 'Done when', job: 'Done when', goal: 'You’ll know you’re there when' }
 
 const seenIn = (goal: Goal, parts: readonly Typed[]): Seen =>
 	Object.fromEntries(parts.map((part) => [part, partOf(goal, part)]))
 
-/** One thing in plain words, with what Nudge isn't sure of marked. */
+/** As it reads after a label: "Start: ring the garage". "I" and names in capitals stay. */
+const inLine = (words: string) =>
+	/^[A-Z][a-z]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words
+
+/** What the person wrote stays as they wrote it. */
+const asWritten = (words: string, isNudges: boolean) => (isNudges ? inLine(words) : words)
+
+const asGuess = (words: string) => `maybe ${inLine(words)}?`
+
+/** One thing in plain words, with what Nudge isn't sure of worded as a question. */
 export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 	const kind = kindOf(goal)
 	const step = kind === 'task' ? undefined : openSteps(state.goals, goal.id)[0]
-	const { specific, minutes, measurable, relevant, dueAt } = goal.smart
-	const doubtAbout = (part: Part) => (isUnsure(goal, part) ? NOT_SURE : '')
+	const { measurable, relevant, dueAt } = goal.smart
+	const line = (label: string, words: string, part: Part, isDoubt = false): Line => ({
+		label,
+		words: isDoubt ? asGuess(words) : asWritten(words, isGuess(goal, part)),
+	})
 
-	const shown: PartToCheck[] = []
-	if (step) {
-		const size = step.smart.minutes ? `. ${describeMinutes(step.smart.minutes)}` : ''
-		const isStepUnsure = isUnsure(step, 'specific') || isUnsure(goal, 'kind')
-		shown.push({
-			label: 'Start with',
-			words: `${step.title}${size}`,
-			doubt: isStepUnsure ? NOT_SURE : '',
-		})
+	const first = step ?? goal
+	const start = first.smart.specific
+	const { minutes } = first.smart
+	const isKindUnsure = isUnsure(goal, 'kind')
+	const isSizeUnsure = kind === 'task' && isUnsure(goal, 'minutes')
+	const isSignUnsure = isUnsure(goal, 'measurable')
+	const isStart = start !== null && start !== goal.title
+	const size = minutes ? `${describeMinutes(minutes)}${step ? ' to begin' : ''}` : ''
+	const sign = measurable ? [line(SIGN[kind], measurable, 'measurable', isSignUnsure)] : []
+
+	const lines: Line[] = []
+	// What kind of thing it is shows in how it starts, so that's the line for a doubt about it.
+	if (isStart) {
+		const isDoubt = isKindUnsure || isUnsure(first, 'specific')
+		lines.push({ label: 'Start', words: isDoubt ? asGuess(start) : inLine(start) })
 	}
-	if (kind === 'task' && specific && specific !== goal.title)
-		shown.push({ label: 'Start with', words: specific, doubt: doubtAbout('specific') })
-	if (kind === 'task' && minutes)
-		shown.push({ label: 'Takes', words: describeMinutes(minutes), doubt: doubtAbout('minutes') })
-	if (goal.pace) shown.push({ label: 'How often', words: goal.pace, doubt: doubtAbout('pace') })
+	if (size) lines.push(line('Takes', size, 'minutes', isSizeUnsure || (isKindUnsure && !isStart)))
 	if (dueAt) {
 		const day = describeDue(dueAt, now)
-		shown.push({
-			label: LABELS[kind].dueAt,
-			words: isGuess(goal, 'dueAt') ? `maybe ${day}` : day,
-			doubt: isDayUnclear(goal, now) ? 'Nudge couldn’t read the day' : doubtAbout('dueAt'),
-		})
+		const isTheirs = !isGuess(goal, 'dueAt')
+		if (isTheirs) lines.push({ label: 'By', words: day })
+		else if (kind !== 'task') lines.push({ label: 'Look again', words: day })
+		else
+			lines.push({ label: 'By', words: isDayUnclear(goal, now) ? `maybe ${day}?` : `maybe ${day}` })
 	}
-	shown.sort((a, b) => Number(Boolean(b.doubt)) - Number(Boolean(a.doubt)))
+	// With the kind in doubt as well, that's the one to say. The rest follows from it.
+	const isSignShown = isSignUnsure && !isKindUnsure
+	if (isSignShown) lines.push(...sign)
 
-	const rest: PartToCheck[] = []
-	if (measurable)
-		rest.push({
-			label: LABELS[kind].measurable,
-			words: measurable,
-			doubt: doubtAbout('measurable'),
-		})
-	if (relevant)
-		rest.push({ label: 'Why it matters', words: relevant, doubt: doubtAbout('relevant') })
+	const more: Line[] = [{ label: 'What kind of thing', words: inLine(KIND_NAMES[kind]) }]
+	if (goal.pace) more.push({ label: 'How often', words: goal.pace })
+	if (!isSignShown) more.push(...sign)
+	if (relevant) more.push(line('Why it matters', relevant, 'relevant'))
 
 	return {
 		goalId: goal.id,
 		name: goal.title,
-		kind: KIND_NAMES[kind],
-		isKindUnsure: isUnsure(goal, 'kind'),
-		shown,
-		rest,
-		seen: (isRestOpen) => {
-			const size = kind === 'task' ? (['specific', 'minutes'] as const) : (['pace'] as const)
-			const more = isRestOpen ? (['measurable', 'relevant'] as const) : []
-			const own = {
-				goalId: goal.id,
-				seen: seenIn(goal, ['title', 'kind', 'dueAt', ...size, ...more]),
-			}
-			return step
-				? [own, { goalId: step.id, seen: seenIn(step, ['title', 'specific', 'minutes']) }]
-				: [own]
+		isUnsure: isDayUnclear(goal, now) || isKindUnsure || isSizeUnsure || isSignUnsure,
+		lines,
+		more,
+		minutes: size,
+		seen: (view) => {
+			const begin = view === 'row' ? (['minutes'] as const) : (['specific', 'minutes'] as const)
+			const own = seenIn(goal, [
+				'title',
+				'kind',
+				...(step ? [] : begin),
+				...(view !== 'row' && isSignShown ? (['measurable'] as const) : []),
+				...(view === 'all' ? (['pace', 'measurable', 'relevant'] as const) : []),
+			])
+			const ofStep = step ? [{ goalId: step.id, seen: seenIn(step, begin) }] : []
+			return [{ goalId: goal.id, seen: own }, ...ofStep]
 		},
 	}
 }

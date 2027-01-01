@@ -1,12 +1,10 @@
 import { type FormEvent, useEffect, useRef } from 'react'
 import { Button } from '@/components/atoms/Button'
 import { GrowingBox } from '@/components/atoms/GrowingBox'
+import { StartTrouble } from '@/components/molecules/StartTrouble'
 
 /** For moving straight to the box, ready to type in. */
 export const NEW_THOUGHT_ID = 'new-thought'
-
-/** The most the server takes in one go (core/events.ts). */
-const MOST_LETTERS = 4000
 
 interface Props {
 	/** What's in the box. It's kept outside, so that it outlasts this screen. */
@@ -57,7 +55,6 @@ export function TipOut({ text, onType, onDone, isReading, news, privacy, onBack 
 						if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) onDone()
 					}}
 					readOnly={isReading}
-					maxLength={MOST_LETTERS}
 					autoComplete="off"
 					aria-describedby="how-to-tip-out"
 					className="min-h-44 scroll-mt-16 p-4 text-xl leading-relaxed very-small:min-h-28"
@@ -67,7 +64,8 @@ export function TipOut({ text, onType, onDone, isReading, news, privacy, onBack 
 				<p role="status" className="font-bold empty:hidden">
 					{news}
 				</p>
-				<Button type="submit" look="primary" aria-disabled={isReading} className="w-full text-xl">
+				<StartTrouble />
+				<Button type="submit" look="primary" aria-disabled={isReading} className="btn-main w-full">
 					{isReading ? 'Just reading it…' : 'I’m done'}
 				</Button>
 				{onBack && (

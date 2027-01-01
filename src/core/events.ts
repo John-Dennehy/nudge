@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MAX_GOALS, MAX_MINUTES, MAX_TEXT } from './limits'
+import { MAX_GOALS, MAX_MINUTES, MAX_PIECE, MAX_TEXT } from './limits'
 
 /**
  * Everything that happens in Nudge is recorded as an event. The journal of events is the only
@@ -115,10 +115,12 @@ export const eventSchema = z.discriminatedUnion('type', [
 	z.object({
 		...base,
 		type: z.literal('dumped'),
-		text: z.string().max(4000),
+		text: z.string().max(MAX_PIECE),
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 		/** The goal these take the place of, when the person says it's a different kind of thing. */
 		replaces: id.optional(),
+		/** The goal these bring back, as it was, when the person undoes taking it off. */
+		restores: id.optional(),
 	}),
 	z.object({
 		...base,

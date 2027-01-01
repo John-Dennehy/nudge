@@ -20,7 +20,7 @@ export function Choice<T extends string>({
 				{options.map(([v, text]) => (
 					<label
 						key={v}
-						className="btn-quiet max-w-full cursor-pointer @max-[14rem]:px-3 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent"
+						className="btn-quiet max-w-full cursor-pointer @max-[14rem]:px-3 has-checked:bg-ink has-checked:text-paper has-focus-visible:outline-2 has-focus-visible:outline-accent"
 					>
 						<input
 							type="radio"

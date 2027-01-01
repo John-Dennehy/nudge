@@ -1,10 +1,10 @@
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { saysPlainly } from './distress'
-import { apply, listGoals } from './journal'
+import { apply, isOpen, listGoals } from './journal'
 import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { PART_OF } from './steps'
 import type { Goal, NudgeEvent, NudgeState, Reflection } from './types'
-import { type Draft, guessKind } from './untangle'
+import { type Draft, guessKind, stepFrom } from './untangle'
 
 /**
  * Two devices can change the same thing before either hears from the other. Nothing the person
@@ -36,7 +36,6 @@ const TYPED = [
 	'dueAt',
 ] as const satisfies Typed[]
 
-const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'agreed', 'split'].includes(status)
 const isResult = ({ status }: Goal) => status === 'succeeded' || status === 'failed'
 
 /** Whether the person gave this part, as far as anyone can tell. */
@@ -333,11 +332,14 @@ export function addAgain(
 	const { dueAt, ...patch } = change.patch
 	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
 	const name = change.title ?? title
+	const kind = change.kind ?? guessKind(name).kind
+	const { specific, minutes, ...shared } = patch
 	const draft: Draft = {
 		title: name,
-		kind: change.kind ?? guessKind(name).kind,
+		kind,
 		kindIs: change.kind ? 'theirs' : 'fair',
-		said: { ...patch, ...(isAhead ? { dueAt } : {}) },
+		said: { ...(kind === 'task' ? patch : shared), ...(isAhead ? { dueAt } : {}) },
+		theirStep: stepFrom(name, specific, minutes),
 		hunches: {},
 		steps: [],
 		// It was on the list before, so the person has been asked about it already.

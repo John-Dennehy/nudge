@@ -48,8 +48,19 @@
 	}
 }
 
+/* Room for a row of buttons that stays at the foot, and for what it's about. */
+@custom-variant tall-enough {
+	@media (min-height: 22em) {
+		@slot;
+	}
+}
+
 /* This browser has a list, so it's about to open: see lib/listHint.ts. */
 @custom-variant has-list (:root.has-list &);
+
+/* Nudge is slow to load, or couldn't: see lib/starting.ts. */
+@custom-variant slow-start (:root.slow-start:not(.failed-start) &);
+@custom-variant failed-start (:root.failed-start &);
 
 @theme {
 	--font-sans: var(--lettering), "Bricolage Fallback", ui-sans-serif, system-ui, sans-serif;
@@ -79,6 +90,12 @@
 	--text-note-title--line-height: 1.12;
 	--text-note-title-long: 1.375rem;
 	--text-note-title-long--line-height: 1.12;
+
+	/* The one card on a screen of checking: see docs/design/new-journey.html. */
+	--text-card: 1.1875rem;
+	--text-card--line-height: 1.35;
+	--text-card-title: clamp(1.8125rem, 1rem + 3.3vw, 2.4375rem);
+	--text-card-title--line-height: 1;
 
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
 	--spacing-note-wide: 11.5rem;
@@ -144,6 +161,8 @@
 	:root {
 		--text-note-title: 1.25rem;
 		--text-note-title-long: 1.125rem;
+		--text-card: 1.0625rem;
+		--text-card-title: 1.375rem;
 	}
 }
 
@@ -210,14 +229,14 @@
 /* One thing at a time, in the middle. On a phone, the ways on from it are at the foot of the screen. */
 @utility one-screen {
 	@apply mx-auto flex w-full max-w-150 flex-col gap-5 very-small:gap-3;
-	min-height: calc(100dvh - 9rem);
+	min-height: calc(100dvh - 7rem);
 	@variant wide {
 		min-height: 0;
 	}
 }
 
-/* Pressed before Nudge has loaded: see lib/earlyDone.ts. */
-form[data-waiting] [type="submit"] {
+/* Pressed before Nudge has loaded: see lib/starting.ts. */
+:root:not(.failed-start) form[data-waiting] [type="submit"] {
 	opacity: 0.5;
 }
 
@@ -242,6 +261,11 @@ form[data-waiting] [type="submit"] {
 
 @utility btn-primary {
 	@apply btn bg-ink text-paper;
+}
+
+/* The one thing to press on a screen of its own, and what's beside it. */
+@utility btn-main {
+	@apply min-h-15 text-xl very-small:min-h-12;
 }
 
 @utility btn-quiet {

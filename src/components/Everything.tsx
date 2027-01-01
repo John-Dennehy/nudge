@@ -3,9 +3,9 @@ import { EditGoal } from '@/components/EditGoal'
 import { firstIds, uncheckedGoals } from '@/core/checking'
 import type { Change } from '@/core/decide'
 import { isNotForAList } from '@/core/distress'
-import { type Form, hasTyped, newForm } from '@/core/goalForm'
+import { type Form, goneFrom, hasTyped, newForm } from '@/core/goalForm'
 import { goalLine, isDayUnclear, isTimeToLookAgain, whereItStands } from '@/core/guess'
-import { listGoals } from '@/core/journal'
+import { isOpen, listGoals } from '@/core/journal'
 import { isGuess, kindOf } from '@/core/kinds'
 import { isResting } from '@/core/steps'
 import type { Goal, NudgeState } from '@/core/types'
@@ -35,8 +35,6 @@ interface Props {
 	/** Goes through what Nudge guessed, one thing at a time. */
 	onCheck: () => void
 }
-
-const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'split', 'agreed'].includes(status)
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
 export function Everything({ state, now, onCheck, ...actions }: Props) {
@@ -181,7 +179,7 @@ function Row({
 	/** Open to change its name, from the line above the list. */
 	isRenaming: boolean
 } & Omit<Props, 'state' | 'onCheck'>) {
-	const gone = isOpen(goal) ? null : goal.status === 'removed' ? 'removed' : 'finished'
+	const gone = goneFrom(goal)
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)
 	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
@@ -257,8 +255,8 @@ function Row({
 				<EditGoal
 					goal={goal}
 					form={form}
+					now={now}
 					onForm={onForm}
-					gone={gone}
 					startsInName={isRenaming}
 					onSave={(change) => {
 						const problem = onEdit(goal.id, change)

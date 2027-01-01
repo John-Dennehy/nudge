@@ -15,7 +15,7 @@ interface Props {
 	/** For a number. */
 	range?: Pick<ComponentProps<'input'>, 'min' | 'max'>
 	/** For answers that are quicker to tap than to type. */
-	quickAnswers?: { value: string; label: string }[]
+	quickAnswers?: [value: string, label: string][]
 	startsHere?: boolean
 }
 
@@ -68,15 +68,15 @@ export function Answer({
 			)}
 			{quickAnswers.length > 0 && (
 				<div className="flex flex-wrap gap-2 pt-1">
-					{quickAnswers.map((quick) => (
+					{quickAnswers.map(([quick, words]) => (
 						<button
-							key={quick.value}
+							key={quick}
 							type="button"
-							aria-pressed={quick.value === value}
+							aria-pressed={quick === value}
 							className="btn-quiet px-3 aria-pressed:bg-ink aria-pressed:text-paper"
-							onClick={() => onAnswer(quick.value)}
+							onClick={() => onAnswer(quick)}
 						>
-							{quick.label}
+							{words}
 						</button>
 					))}
 				</div>

@@ -1,112 +1,112 @@
-import { type CSSProperties, useState } from 'react'
+import { type CSSProperties, type ReactNode, useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
 import { PaperCard } from '@/components/atoms/PaperCard'
-import { GuessedPart } from '@/components/molecules/GuessedPart'
 
-interface Part {
+interface Line {
 	label: string
 	words: string
-	doubt: string
 }
 
 export interface ThingToCheck {
 	goalId: string
 	name: string
-	/** What kind of thing it is, in words. */
-	kind: string
-	isKindUnsure: boolean
-	shown: Part[]
+	/** Said once, in the heading, with a dashed card. */
+	isUnsure: boolean
+	lines: Line[]
 	/** One tap away. */
-	rest: Part[]
+	more: Line[]
+	/** How long it takes, for when it's one of many. */
+	minutes: string
 }
 
 interface Props {
 	thing: ThingToCheck
-	/** Which screen this is, from 1. */
+	/** Which screen this is, for its colour and its tilt. */
 	place: number
-	howMany: number
+	/** There were others, and this is the last. */
+	isLast: boolean
+	/** They went back from changing it, and what they typed is still there. */
+	isStarted: boolean
 	/** What changed while they were looking, if anything did. */
 	news: string
+	/** Something else to say above it. */
+	notice?: ReactNode
 	/** True for a moment after it shows, so that the second tap of a double tap does nothing. */
 	isSettling: boolean
 	/** Says whether the rest was in view. */
-	onYes: (isRestOpen: boolean) => void
+	onYes: (isMoreOpen: boolean) => void
 	onFix: () => void
 	onLater: () => void
 }
 
-const COLOURS: NoteColour[] = ['yellow', 'blue', 'black']
-/** In degrees. Small, as a tall card swings further out at its corners. */
-const TILTS = [-1.5, 1, -1, 1.5]
+const COLOURS: NoteColour[] = ['black', 'blue', 'white', 'yellow']
+/** In degrees. */
+const TILTS = [-3, 2, -1.5, 1.5, -2]
 
 const LONG_NAME = 60
 
-const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1)
+const Lines = ({ lines }: { lines: Line[] }) => (
+	<dl className="wrap-anywhere">
+		{lines.map(({ label, words }) => (
+			<div key={label}>
+				<dt className="inline">{label}: </dt>
+				<dd className="inline">{words}</dd>
+			</div>
+		))}
+	</dl>
+)
 
 /** One thing Nudge understood: is that right? */
 export function CheckCard({
 	thing,
 	place,
-	howMany,
+	isLast,
+	isStarted,
 	news,
+	notice,
 	isSettling,
 	onYes,
 	onFix,
 	onLater,
 }: Props) {
-	const [isRestOpen, setIsRestOpen] = useState(false)
-	const { name, kind, isKindUnsure, shown, rest } = thing
+	const [isMoreOpen, setIsMoreOpen] = useState(false)
+	const { name, isUnsure, lines, more } = thing
 	return (
 		<section aria-labelledby="check" className="one-screen">
-			<div
-				data-part
-				className="flex flex-wrap items-baseline justify-between gap-x-4 motion-safe:animate-rise"
-			>
-				<h1 id="check" className="text-headline font-bold">
-					Is that right?
+			<div data-part className="motion-safe:animate-rise">
+				{isLast && <p className="mb-3 text-card very-small:mb-1">Nearly there</p>}
+				<h1 id="check" className="text-headline font-bold text-balance">
+					{isUnsure ? 'Not sure about this one.' : 'Is that right?'}
 				</h1>
-				{howMany > 1 && (
-					<p>
-						{place} of {howMany}
-					</p>
-				)}
 			</div>
 			<p role="status" className="font-bold wrap-anywhere empty:hidden">
 				{news}
 			</p>
+			{notice}
 			<div data-part>
 				<PaperCard
-					colour={COLOURS[(place - 1) % COLOURS.length] ?? 'yellow'}
-					tilt={TILTS[(place - 1) % TILTS.length] ?? 0}
-					isUnsure={isKindUnsure}
-					className="space-y-3 very-small:space-y-1.5"
+					colour={COLOURS[place % COLOURS.length] ?? 'yellow'}
+					tilt={TILTS[place % TILTS.length] ?? 0}
+					isUnsure={isUnsure}
+					className="space-y-4 text-card very-small:space-y-1.5"
 				>
 					<h2
-						className={`font-bold tracking-tight wrap-anywhere ${name.length > LONG_NAME ? 'text-note-title-long' : 'text-note-title'}`}
+						className={`font-bold tracking-tight wrap-anywhere ${name.length > LONG_NAME ? 'text-note-title-long' : 'text-card-title'}`}
 					>
 						{name}
 					</h2>
-					<p>{isKindUnsure ? `Not sure: maybe ${lowerFirst(kind)}?` : kind}</p>
-					<dl className="space-y-2 very-small:space-y-1">
-						{shown.map((part) => (
-							<GuessedPart key={part.label} {...part} />
-						))}
-					</dl>
-					{rest.length > 0 && (
-						<details
-							open={isRestOpen}
-							onToggle={(event) => setIsRestOpen(event.currentTarget.open)}
+					<Lines lines={lines} />
+					{isMoreOpen ? (
+						<Lines lines={more} />
+					) : (
+						<button
+							type="button"
+							className="-mb-3 min-h-11 text-base underline underline-offset-4 focus-visible:outline-current"
+							onClick={() => setIsMoreOpen(true)}
 						>
-							<summary className="min-h-12 cursor-pointer content-center font-bold underline underline-offset-4 focus-visible:outline-current">
-								{rest.map(({ label }, i) => (i ? lowerFirst(label) : label)).join(', and ')}
-							</summary>
-							<dl className="space-y-2 pt-1">
-								{rest.map((part) => (
-									<GuessedPart key={part.label} {...part} />
-								))}
-							</dl>
-						</details>
+							More about this
+						</button>
 					)}
 				</PaperCard>
 			</div>
@@ -116,14 +116,14 @@ export function CheckCard({
 				style={{ '--place': 2 } as CSSProperties}
 				className={`mt-auto grid gap-3 very-small:grid-cols-2 very-small:gap-x-2 very-small:gap-y-0 motion-safe:animate-rise wide:mt-4 ${isSettling ? 'pointer-events-none' : ''}`}
 			>
-				<Button look="primary" className="text-xl" onClick={() => onYes(isRestOpen)}>
-					Yes
+				<Button look="primary" className="btn-main" onClick={() => onYes(isMoreOpen)}>
+					{isUnsure ? 'Yes, that’s it' : 'Yes'}
 				</Button>
-				<Button look="quiet" onClick={onFix}>
-					Not quite
+				<Button look="quiet" className="text-card" onClick={onFix}>
+					{isStarted ? 'Carry on changing it' : 'Not quite'}
 				</Button>
-				<Button look="link" className="very-small:col-span-2" onClick={onLater}>
-					{place < howMany ? 'Leave the rest for later' : 'Leave it for later'}
+				<Button look="link" className="text-card very-small:col-span-2" onClick={onLater}>
+					{isLast ? 'Leave it for later' : 'Leave the rest for later'}
 				</Button>
 			</div>
 		</section>

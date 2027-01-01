@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { asNotMeant, type Distress, setAside } from '@/core/distress'
 import type { Draft } from '@/core/untangle'
-import { giveBack, keep, keptNow } from './keptHere'
+import { forgetStored, giveBack, keep, keptNow } from './keptHere'
 
 /** Words that aren't for a list. They're only ever here, and gone once the panel is closed. */
 export interface Aside {
@@ -30,6 +30,8 @@ export function useAside(notBroughtOver: Draft[], goToTop: () => void) {
 	const [aside, setWords] = useState<Aside | null>(null)
 	const from = useRef<HTMLElement | null>(null)
 	const show = (what: Omit<Aside, 'at' | 'from'>) => {
+		// The panel says none of it is saved, so the start of it mustn't be either.
+		forgetStored()
 		from.current = document.activeElement as HTMLElement | null
 		setWords({ ...what, from: from.current, at: performance.now() })
 	}

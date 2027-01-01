@@ -3,7 +3,7 @@ import type { ComponentProps, CSSProperties } from 'react'
 import type { NoteColour } from './NoteSurface'
 
 const cardLook = cva(
-	'rotate-(--card-tilt) border-4 px-note-side py-5 very-small:py-3 motion-safe:animate-note-deal',
+	'rotate-(--card-tilt) border-4 px-note-side py-6 very-small:py-3 motion-safe:animate-note-deal',
 	{
 		variants: {
 			colour: {

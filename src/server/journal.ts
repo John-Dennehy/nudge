@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { deleteCookie, getCookie, setCookie } from '@tanstack/react-start/server'
 import { z } from 'zod'
+import { MAX_PIECE } from '@/core/limits'
 import { acceptBatch, saveSchema, storable } from './accept'
 import { makePairCode, normalisePairCode } from './pairCode'
 import { getStore } from './store'
@@ -95,5 +96,5 @@ export const deleteEverything = createServerFn({ method: 'POST' }).handler(async
 })
 
 export const suggestGoals = createServerFn({ method: 'POST' })
-	.validator(z.object({ text: z.string().trim().min(1).max(4000) }))
+	.validator(z.object({ text: z.string().trim().min(1).max(MAX_PIECE) }))
 	.handler(async ({ data }) => ({ suggestions: await suggestWithAi(data.text) }))

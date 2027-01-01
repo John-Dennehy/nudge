@@ -66,20 +66,24 @@ export function withoutGuesses(guesses: Guesses | null, given: readonly string[]
 	return Object.fromEntries(Object.entries(guesses).filter(([part]) => !given.includes(part)))
 }
 
-const OPEN: readonly GoalStatus[] = ['shaping', 'ready', 'agreed']
+const TO_DO: readonly GoalStatus[] = ['shaping', 'ready', 'agreed']
+
+/** One thing that can still be done, rather than something bigger. */
+export const isToDo = ({ status }: Pick<Goal, 'status'>) => TO_DO.includes(status)
+
+/** Still on the list: not done, missed or taken off. */
+export const isOpen = (goal: Pick<Goal, 'status'>) => isToDo(goal) || goal.status === 'split'
 
 /** Steps of a bigger job or goal that haven't finished yet. */
 export const openSteps = (goals: NudgeState['goals'], parentId: string): Goal[] =>
-	Object.values(goals).filter((g) => g.parentId === parentId && OPEN.includes(g.status))
-
-const isStillOpen = ({ status }: Goal) => OPEN.includes(status) || status === 'split'
+	Object.values(goals).filter((g) => g.parentId === parentId && isToDo(g))
 
 /** Every goal a change is about, counting one that it takes the place of. */
 export function goalsIn(event: NudgeEvent): string[] {
 	if (event.type === 'removed' && event.replacedBy) return [event.goalId, event.replacedBy]
 	if (!('goals' in event)) return [event.goalId]
-	const replaced = event.type === 'dumped' && event.replaces ? [event.replaces] : []
-	return [...event.goals.map(({ id }) => id), ...replaced]
+	const before = event.type === 'dumped' ? [event.replaces, event.restores] : []
+	return [...event.goals.map(({ id }) => id), ...before.filter((id) => id !== undefined)]
 }
 
 const fail = (reason: string): ApplyResult => ({ ok: false, reason })
@@ -133,6 +137,12 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 					const goal = goals[id]
 					if (goal && !parentId) goals[id] = { ...goal, createdAt: replaced.createdAt }
 				}
+			}
+			if (event.type === 'dumped' && event.restores) {
+				const was = goals[event.restores]
+				if (was?.status !== 'removed' || was.replacedBy)
+					return fail('It is on the list already, or never was')
+				update(was.id, { replacedBy: event.goals[0]?.id ?? null })
 			}
 			break
 		}
@@ -200,8 +210,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'finished': {
 			const goal = goals[event.goalId]
 			if (!goal) return fail('Unknown goal')
-			const open = goal.status === 'ready' || goal.status === 'agreed' || goal.status === 'shaping'
-			if (!open) return fail('That goal is already finished')
+			if (!isToDo(goal)) return fail('That goal is already finished')
 			if (event.outcome === 'succeeded') {
 				if (goal.status === 'shaping') return fail('A goal still being shaped cannot be done')
 				if (event.auto || event.cause) return fail('Only a miss can be automatic')
@@ -250,8 +259,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'edited': {
 			const goal = goals[event.goalId]
 			if (!goal) return fail('Unknown goal')
-			if (!['shaping', 'ready', 'agreed'].includes(goal.status))
-				return fail('Only a goal that is still open can be changed')
+			if (!isToDo(goal)) return fail('Only a goal that is still open can be changed')
 			if (!event.title && !Object.keys(event.patch).length) return fail('Nothing to change')
 			// The person may have filled it in on another device meanwhile.
 			if (event.guesses && goal.status !== 'shaping') return fail('Nothing is missing any more')
@@ -292,11 +300,11 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'removed': {
 			const goal = goals[event.goalId]
 			if (!goal || goal.status === 'removed') return fail('Unknown goal')
-			if (event.ifOpen && !isStillOpen(goal)) return fail('It has finished since')
+			if (event.ifOpen && !isOpen(goal)) return fail('It has finished since')
 			if (event.replacedBy && !goals[event.replacedBy])
 				return fail('What takes its place is not there')
 			const removeTree = (id: string) => {
-				const isResult = goals[id] && !isStillOpen(goals[id])
+				const isResult = goals[id] && !isOpen(goals[id])
 				// What's been done stays done when the thing it was for becomes another kind.
 				if (event.replacedBy && isResult) update(id, { isClosed: true })
 				else update(id, { status: 'removed', card: null })
@@ -314,7 +322,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const { goal: as, outcome, auto, cause, finishedAt, reflection } = event
 			const was = goals[event.goalId]
 			if (as.id !== event.goalId) return fail('A result belongs to its own goal')
-			if (was && isStillOpen(was)) return fail('It is still open, so it can finish as usual')
+			if (was && isOpen(was)) return fail('It is still open, so it can finish as usual')
 			const parentId = was ? was.parentId : as.parentId
 			if (parentId && !goals[parentId]) return fail(`Unknown bigger goal ${parentId}`)
 			if (!was) order.push(as.id)

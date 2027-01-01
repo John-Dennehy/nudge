@@ -2,7 +2,7 @@ import type { Calibration } from './calibration'
 import { endOfDay } from './dates'
 import { sizeFor } from './guess'
 import { hearMinutes } from './ideas'
-import { listGoals, openSteps } from './journal'
+import { isToDo, listGoals, openSteps } from './journal'
 import { isGuess, kindOf } from './kinds'
 import { doneWhenFor, ideasFor, needsAName } from './playbooks'
 import { knownTask } from './smallTasks'
@@ -40,6 +40,8 @@ interface StepOptions {
 	isTheirs?: boolean
 	/** How many steps in a row were missed just before this. Each one gives a little more room. */
 	missesBefore?: number
+	/** How long the person said it takes. */
+	theirMinutes?: number
 }
 
 /** How the reason for a step begins. */
@@ -50,7 +52,7 @@ export function makeStep(
 	parent: Bigger,
 	{ title, minutes, doneWhen }: NextStep,
 	{ now, newId, calibration }: StepContext,
-	{ isTheirs = false, missesBefore = 0 }: StepOptions = {},
+	{ isTheirs = false, missesBefore = 0, theirMinutes }: StepOptions = {},
 ): NewGoal {
 	const minutesInName = hearMinutes(title)
 	const seen = doneWhen ?? doneWhenFor(title) ?? knownTask(title)?.doneWhen
@@ -62,7 +64,9 @@ export function makeStep(
 	const guesses: Guesses = {
 		...(isTheirs ? {} : { specific: 'fair' }),
 		measurable: seen ? 'fair' : 'unsure',
-		...(isTheirs && minutesInName ? {} : { minutes: isTheirs && !seen ? 'unsure' : 'fair' }),
+		...(theirMinutes || (isTheirs && minutesInName)
+			? {}
+			: { minutes: isTheirs && !seen ? 'unsure' : 'fair' }),
 		...(isHeldToTheirDay ? {} : { dueAt: 'unsure' }),
 	}
 	return {
@@ -73,7 +77,7 @@ export function makeStep(
 		smart: {
 			specific: title,
 			measurable: seen ?? ANY_STEP_DONE,
-			minutes: minutesInName ?? sizeFor(minutes, calibration),
+			minutes: theirMinutes ?? minutesInName ?? sizeFor(minutes, calibration),
 			relevant: `${PART_OF}${parent.title}”`,
 			dueAt: isHeldToTheirDay ? theirDay : due,
 		},
@@ -92,8 +96,6 @@ export function firstStep(title: string, kind: GoalKind, taken: ReadonlySet<stri
 	const choices = [...steps, ...again]
 	return (choices.find((step) => !isTaken(step, taken)) ?? choices[0]) as NextStep
 }
-
-const isOpen = (goal: Goal) => ['shaping', 'ready', 'agreed'].includes(goal.status)
 
 /** Every step there has been, the latest last. */
 const stepsOf = (parentId: string, state: NudgeState) =>
@@ -153,7 +155,7 @@ export function suits(stepTitle: string, goal: Goal): boolean {
 export function nextStep(goal: Goal, state: NudgeState, didItWork: boolean): NextStep | null {
 	const { steps, again } = choicesFor(goal)
 	const tried = stepsOf(goal.id, state).map(({ title }) => title)
-	const elsewhere = new Set(listGoals(state, isOpen).map(({ title }) => title))
+	const elsewhere = new Set(listGoals(state, isToDo).map(({ title }) => title))
 	const untried = steps.filter((step) => !tried.includes(step.title) && !isTaken(step, elsewhere))
 	if (!didItWork) untried.sort((a, b) => a.minutes - b.minutes)
 	if (untried[0]) return untried[0]

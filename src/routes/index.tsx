@@ -3,12 +3,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
 import { Button } from '@/components/atoms/Button'
-import { CheckThings } from '@/components/CheckThings'
 import { Everything, FULL_LIST_ID, focusOnName } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
 import { LeftOutBox } from '@/components/LeftOutBox'
 import { InHeader } from '@/components/molecules/HeaderSlot'
 import { SavingNote } from '@/components/molecules/SavingNote'
+import { StartTrouble } from '@/components/molecules/StartTrouble'
+import { CheckThings } from '@/components/organisms/CheckThings'
+import { Forgotten } from '@/components/organisms/Forgotten'
+import { GoalForm } from '@/components/organisms/GoalForm'
 import { IsThatAll } from '@/components/organisms/IsThatAll'
 import { NotForAList } from '@/components/organisms/NotForAList'
 import { NothingToPick } from '@/components/organisms/NothingToPick'
@@ -91,6 +94,7 @@ function Goals() {
 
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
 	const changeScreen = (command: Command) => {
+		checking.letGo()
 		const result = flushSync(() => dispatch(command))
 		if (result.ok) goToTop()
 	}
@@ -98,9 +102,12 @@ function Goals() {
 	const aside = useAside(journal.notBroughtOver, goToTop)
 	const changing = useChangingGoals({ journal, aside, announce })
 	const lookingBack = useLookingBack({ journal, aside, changeScreen })
-	const tippingOut = useTippingOut({ journal, aside, swapScreen, announce })
 	const { isSetAside } = aside
 	const checking = useChecking({ journal, changing, isSetAside, swapScreen, announce, now })
+	const { start: startChecking, fixing } = checking
+	const tippingOut = useTippingOut({ journal, aside, startChecking, announce })
+	// Words that change under the finger count too, as from another device.
+	const isCheckSettling = useJustAppeared(JSON.stringify([checking.cards, fixing.goal?.id]))
 
 	const doingNow = state.agreedId ? state.goals[state.agreedId] : undefined
 	const agreed = doingNow && !isNotForAList(doingNow, state) ? doingNow : undefined
@@ -144,6 +151,7 @@ function Goals() {
 			onUnderstood={understood}
 		/>
 	)
+	const forgotten = <Forgotten name={checking.forgotten} onUndo={checking.undoForget} />
 	const leftOutBox = (
 		<LeftOutBox
 			leftOut={changing.stillOut}
@@ -196,7 +204,10 @@ function Goals() {
 				</div>
 			)}
 			{isOpening && (
-				<p className="hidden py-24 text-center text-muted has-list:block">Opening your list…</p>
+				<div className="hidden space-y-4 py-24 text-center has-list:block">
+					<p className="text-muted">Opening your list…</p>
+					<StartTrouble isList />
+				</div>
 			)}
 			{/* With no list there's no home to show these on. */}
 			{isTippingOut && isEmpty && !isOpening && leftOutBox}
@@ -204,7 +215,35 @@ function Goals() {
 			{isChecking && (
 				<>
 					<div>
-						<CheckThings checking={checking} />
+						{fixing.goal && fixing.view ? (
+							<GoalForm
+								key={fixing.goal.id}
+								name={`Put this right: “${shortName(fixing.goal.title)}”`}
+								heading="What should it be?"
+								{...fixing.view}
+								onAnswer={fixing.answer}
+								onKind={fixing.pickKind}
+								saveWords={fixing.isGone ? 'Add it again' : 'That’s better'}
+								onSave={checking.fixed}
+								leaveWords={fixing.isGone ? 'Leave it out' : 'Back'}
+								onLeave={checking.leaveForm}
+								onForget={fixing.isGone ? undefined : checking.forget}
+								isSettling={isCheckSettling}
+							/>
+						) : (
+							<CheckThings
+								things={checking.cards}
+								place={checking.place}
+								isLast={checking.isLast}
+								isStarted={checking.isStarted}
+								news={checking.news}
+								notice={forgotten}
+								isSettling={isCheckSettling}
+								onYes={checking.yes}
+								onFix={checking.fix}
+								onLater={checking.later}
+							/>
+						)}
 					</div>
 					{/* Underneath, so that it never moves what's being checked. */}
 					{saveProblem}
@@ -214,6 +253,7 @@ function Goals() {
 			{isHome && (
 				<>
 					{checking.hasJustFinished && <SecondTapGuard />}
+					{forgotten}
 					{saveProblem}
 					{leftOutBox}
 					{/* Before any questions: it's what a tap on a note leads to. */}
@@ -327,7 +367,7 @@ function Goals() {
 							setTimeout(() => focusOnName(changed.goalId))
 							return null
 						}}
-						onCheck={checking.start}
+						onCheck={checking.startAgain}
 						onComplete={(goalId) => {
 							dispatch({ type: 'complete', goalId })
 							announce(`Done: ${state.goals[goalId]?.title}`)

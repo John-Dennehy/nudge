@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Kept, NOTHING_KEPT, storable, takeIn } from './keptHere'
+import { type Kept, NOTHING_KEPT, storable, takeIn, withoutWords } from './keptHere'
 
 const kept = (some: Partial<Kept>): Kept => ({ ...NOTHING_KEPT, ...some })
 const form = (typed: Record<string, string>) => ({
@@ -48,17 +48,68 @@ describe('taking over what a closed tab left', () => {
 		expect(mine.screen).toBe('typing')
 	})
 
-	it('leaves a form for the next tab when this one has words about the same thing', () => {
+	it('takes their open forms and answers too', () => {
 		const { mine, left } = takeIn(
 			kept({ forms: { g1: form({ relevant: 'here' }) } }),
 			kept({
-				forms: { g1: form({ relevant: 'there' }), g2: form({ minutes: '5' }), g3: form({}) },
+				forms: { g2: form({ minutes: '5' }), g3: form({}) },
+				lookingBack: { g4: { reflection: { note: 'ok' }, wantsRetry: true } },
 			}),
 		)
 		expect(mine.forms.g1?.typed.relevant).toBe('here')
 		expect(mine.forms.g2?.typed.minutes).toBe('5')
 		expect(mine.forms.g3).toBeUndefined()
-		expect(left.forms.g1?.typed.relevant).toBe('there')
+		expect(mine.lookingBack.g4?.reflection.note).toBe('ok')
+		expect(left).toEqual(NOTHING_KEPT)
+	})
+
+	it('leaves them for the next tab when this one has words about the same thing', () => {
+		const theirs = { g1: form({ relevant: 'there' }), g2: form({ minutes: '5' }) }
+		const { mine, left } = takeIn(
+			kept({ forms: { g1: form({ relevant: 'here' }) } }),
+			kept({ thought: 'buy milk', forms: theirs }),
+		)
+		expect(mine.forms.g1?.typed.relevant).toBe('here')
+		expect(mine.thought).toBe('buy milk')
+		expect(left).toMatchObject({ thought: '', forms: theirs })
+	})
+})
+
+describe('what’s half typed when they leave', () => {
+	const left = (thought: string) => storable(kept({ thought })).thought
+
+	it.each([
+		'he hit',
+		'I want to kill',
+		'I want to ki',
+		'I just want to',
+		'buy milk\nhe keeps hitting',
+	])('isn’t stored when it could be about to become a worrying phrase: %s', (thought) => {
+		expect(left(thought)).toBe(thought.includes('milk') ? 'buy milk' : '')
+	})
+
+	it.each([
+		'ring the den',
+		'book the car in for its M',
+		'buy milk\nI need to call mu',
+		'sort the gar',
+	])('is stored when it’s anything else: %s', (thought) => expect(left(thought)).toBe(thought))
+
+	it('goes for a form and a note as well', () => {
+		const all = kept({
+			forms: { g1: form({ relevant: 'he hit', minutes: '5' }) },
+			lookingBack: { g2: { reflection: { note: 'I want to kill' }, wantsRetry: false } },
+		})
+		expect(storable(all).forms.g1?.typed).toEqual({ minutes: '5' })
+		expect(storable(all).lookingBack.g2?.reflection).toEqual({})
+	})
+})
+
+describe('taking out what was read', () => {
+	it('leaves anything typed since', () => {
+		expect(withoutWords('call mum', 'call mum')).toBe('')
+		expect(withoutWords('fix the boiler\ncall mum', 'call mum')).toBe('fix the boiler')
+		expect(withoutWords('something else', 'call mum')).toBe('something else')
 	})
 })
 
@@ -71,13 +122,18 @@ describe('in the browser', () => {
 	})
 	const stored = () => JSON.stringify(localStorage)
 
-	it('waits for a pause in the typing, and is there after a reload', async () => {
+	const isHidden = (is: boolean) => {
+		vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(is ? 'hidden' : 'visible')
+		document.dispatchEvent(new Event('visibilitychange'))
+	}
+
+	it('is only stored once the page is hidden or closed, and is there after a reload', async () => {
 		const first = await import('./keptHere')
 		first.openKept()
-		first.keep(() => ({ thought: 'buy m' }), { isTyping: true })
-		expect(stored()).not.toContain('buy m')
 		first.keep(() => ({ thought: 'buy milk' }), { isTyping: true })
-		vi.advanceTimersByTime(1000)
+		vi.advanceTimersByTime(60_000)
+		expect(stored()).not.toContain('buy milk')
+		window.dispatchEvent(new Event('pagehide'))
 		expect(stored()).toContain('buy milk')
 
 		vi.resetModules()
@@ -89,11 +145,26 @@ describe('in the browser', () => {
 		expect(stored()).not.toContain('buy milk')
 	})
 
-	it('is stored as the page goes, without waiting', async () => {
+	it('is stored when they look at something else, and what changes while they do', async () => {
 		const { openKept, keep } = await import('./keptHere')
 		openKept()
 		keep(() => ({ thought: 'half a th' }), { isTyping: true })
-		window.dispatchEvent(new Event('pagehide'))
+		isHidden(true)
 		expect(stored()).toContain('half a th')
+		keep(() => ({ thought: 'the rest' }))
+		expect(stored()).toContain('the rest')
+		isHidden(false)
+	})
+
+	it('goes from every tab’s place when everything is deleted', async () => {
+		localStorage.setItem('nudge_half_typed_v1:closed', JSON.stringify({ thought: 'ring Jo' }))
+		const { openKept, keep, forgetAll, keptNow } = await import('./keptHere')
+		openKept()
+		keep(() => ({ thought: 'buy milk' }), { isTyping: true })
+		isHidden(true)
+		forgetAll()
+		expect(keptNow().thought).toBe('')
+		expect(stored()).not.toMatch(/ring Jo|buy milk/)
+		isHidden(false)
 	})
 })

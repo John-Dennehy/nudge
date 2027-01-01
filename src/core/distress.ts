@@ -113,6 +113,27 @@ export function distressIn(words: string): Distress | null {
 /** Whether it says, in so many words, that they want to die or to hurt themselves or someone. */
 export const saysPlainly = (words: string) => readings(words).some((each) => PLAINLY.test(each))
 
+/** What people most often stop short of typing. */
+const HOW_IT_COULD_END = [
+	'myself',
+	'me',
+	'die',
+	'dead',
+	'to live',
+	'it all',
+	'him',
+	'her',
+	'wake up',
+]
+
+/** Whether words someone is in the middle of typing could be about to become ones like that. */
+export function couldBecomeDistress(words: string): boolean {
+	const withoutLast = words.trim().replace(/\S+$/, '').trim()
+	return [words, withoutLast].some(
+		(start) => start && HOW_IT_COULD_END.some((end) => distressIn(`${start} ${end}`) !== null),
+	)
+}
+
 /** What was found, and where everything they wrote has gone. */
 export interface SetAside {
 	found: Distress[]

@@ -11,9 +11,28 @@ const question = (page: Page) => page.getByRole('heading', { level: 1 })
 const named = (page: Page, name: string) => page.getByRole('heading', { level: 2, name })
 const fancy = (page: Page) => page.getByRole('heading', { name: /^Fancy/ })
 const saved = (page: Page) => expect(page.getByText('Saved', { exact: true })).toBeAttached()
-/** Taps wait for a moment after each screen shows. Typing is stored after a pause. */
+/** Taps wait for a moment after each screen shows. */
 const aMoment = (page: Page) => page.waitForTimeout(700)
+/** As when someone looks at another app or tab. */
+const hide = (page: Page) =>
+	page.evaluate(() => {
+		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+		document.dispatchEvent(new Event('visibilitychange'))
+		Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+	})
 const stored = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }))
+/** As when someone closes it. Playwright's own way doesn't tell the page. */
+const closeTab = async (page: Page) => {
+	await page.goto('about:blank')
+	await page.close()
+}
+const notQuite = (page: Page) => page.getByRole('button', { name: 'Not quite' })
+const thatsBetter = (page: Page) => page.getByRole('button', { name: 'That’s better' })
+/** Opens the form, with everything in it. */
+const openAll = async (page: Page) => {
+	await notQuite(page).click()
+	await page.getByRole('button', { name: 'Change something else' }).click()
+}
 const halfTyped = (page: Page) =>
 	page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('nudge_half_typed')))
 
@@ -83,8 +102,7 @@ test.describe('typing', () => {
 		await expect(box(page)).toHaveValue('ring the den')
 		await page.reload()
 		await expect(box(page)).toHaveValue('ring the den')
-		await aMoment(page)
-		await page.close()
+		await closeTab(page)
 
 		const again = await context.newPage()
 		await again.goto('/')
@@ -147,11 +165,98 @@ test.describe('typing', () => {
 	}) => {
 		await page.goto('/')
 		await box(page).fill('buy milk\nI want to die')
-		await aMoment(page)
+		await hide(page)
 		expect(await stored(page)).toContain('buy milk')
-		expect(await stored(page)).not.toContain('want to die')
+		expect(await stored(page)).not.toContain('want to')
 		await page.reload()
 		await expect(box(page)).toHaveValue('buy milk')
+	})
+
+	test('nothing half typed is stored while they type, only once they look away', async ({
+		page,
+	}) => {
+		await page.goto('/')
+		await box(page).fill('ring the den')
+		await page.waitForTimeout(1500)
+		expect(await stored(page)).not.toContain('ring the den')
+		await hide(page)
+		expect(await stored(page)).toContain('ring the den')
+	})
+
+	test('none of it is stored by the time the panel says so', async ({ page }) => {
+		await page.goto('/')
+		await box(page).fill('he hit the shed')
+		await hide(page)
+		expect(await stored(page)).toContain('he hit')
+		await box(page).fill('he hit me again last night')
+		await done(page).click()
+		await expect(page.getByText('hasn’t been saved or sent anywhere')).toBeVisible()
+		expect(await stored(page)).not.toContain('he hit')
+	})
+
+	test('any length goes in, in pieces', async ({ page }) => {
+		test.slow()
+		await page.goto('/')
+		const lines = Array.from({ length: 300 }, (_, i) => `call person number ${i + 1}`)
+		await box(page).fill(lines.join('\n'))
+		await done(page).click()
+		await leaveChecking(page).click()
+		await expect(page.getByRole('heading', { name: 'Everything (300)' })).toBeVisible()
+		await expect(list(page)).toContainText('Call person number 300')
+		await saved(page)
+	})
+
+	test('a thought too long to keep stays in the box, and it says so', async ({ page }) => {
+		await page.goto('/')
+		const long = `write ${'x'.repeat(4500)}`
+		await box(page).fill(`buy milk\n${long}`)
+		await done(page).click()
+		await expect(page.getByText('That’s too long for one thing')).toBeVisible()
+		await expect(box(page)).toHaveValue(long)
+		await page.getByRole('button', { name: 'Back' }).click()
+		await expect(list(page)).toContainText('Buy milk')
+	})
+
+	test.describe('when Nudge doesn’t load', () => {
+		const SAFE = 'What you’ve typed is still in the box.'
+
+		test('it says so, and keeps what’s typed', async ({ page }) => {
+			let loads = 0
+			page.on('load', () => loads++)
+			await page.route(/\.js(\?|$)/, async (route) => {
+				await new Promise((resolve) => setTimeout(resolve, 1000))
+				await route.abort()
+			})
+			await page.goto('/', { waitUntil: 'commit' })
+			await box(page).fill('call mum')
+			await done(page).click()
+			await expect(page.getByText(`Part of Nudge didn’t load. ${SAFE}`)).toBeVisible()
+			await page.waitForTimeout(1000)
+			await expect(box(page)).toHaveValue('call mum')
+			expect(loads).toBeLessThanOrEqual(1)
+		})
+
+		test('it says when it’s slow, and carries on once it’s there', async ({ page }) => {
+			await page.clock.install()
+			let go = () => {}
+			const held = new Promise<void>((resolve) => {
+				go = resolve
+			})
+			await page.route(/\.js(\?|$)/, async (route) => {
+				await held
+				await route.continue()
+			})
+			await page.goto('/', { waitUntil: 'commit' })
+			await box(page).fill('call mum')
+			await done(page).click()
+			await page.clock.runFor(14_000)
+			await expect(page.getByText(SAFE)).toHaveCount(2)
+			await expect(page.getByText(SAFE).first()).toBeHidden()
+			await page.clock.runFor(2000)
+			await expect(page.getByText(`Nudge is taking a while to load. ${SAFE}`)).toBeVisible()
+			go()
+			await expect(named(page, 'Call mum')).toBeVisible({ timeout: 15_000 })
+		})
 	})
 
 	test('a list arriving from another tab doesn’t take the box away', async ({ context }) => {
@@ -167,23 +272,42 @@ test.describe('typing', () => {
 })
 
 test.describe('checking', () => {
-	test('a yes makes the guesses theirs, and the last one leads to the notes', async ({ page }) => {
+	test('each has a card, with what’s in doubt said once, and the last leads to the notes', async ({
+		page,
+	}) => {
 		await page.goto('/')
 		await tipOut(page, 'call mum\nbathroom')
 		// The least certain first, and it says so.
-		await expect(question(page)).toHaveText('Is that right?')
+		await expect(question(page)).toHaveText('Not sure about this one.')
 		await expect(question(page)).toBeFocused()
 		await expect(named(page, 'Bathroom')).toBeVisible()
-		await expect(page.getByText('Not sure: maybe a bigger job, in small steps?')).toBeVisible()
-		await expect(page.getByText('1 of 2')).toBeVisible()
+		await expect(page.getByText(/^Start: maybe .*\?$/)).toBeVisible()
+		await expect(page.getByText('Nearly there')).toHaveCount(0)
 		await yes(page).click()
+		await expect(question(page)).toHaveText('Is that right?')
 		await expect(named(page, 'Call mum')).toBeVisible()
+		await expect(page.getByText('Nearly there')).toBeVisible()
 		await expect(page.getByText(/^By: maybe to/)).toBeVisible()
+		await expect(page.getByText(/^Done when/)).toHaveCount(0)
+		await page.getByRole('button', { name: 'More about this' }).click()
+		await expect(page.getByText('Done when: the call is made')).toBeVisible()
 		await yes(page).click()
 		await expect(fancy(page)).toBeFocused()
-		await expect(list(page)).not.toContainText('maybe today')
 		await expect(list(page).getByRole('button', { name: /^Call mum/ })).toBeVisible()
 		await expect(page.getByRole('button', { name: /^Check the guesses/ })).toHaveCount(0)
+	})
+
+	test('a yes, to one or to many, never makes anything due', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, MANY)
+		await yes(page).click()
+		await page.getByRole('button', { name: 'Yes, all of them' }).click()
+		await expect(fancy(page)).toBeVisible()
+		await expect(page.getByRole('main')).not.toContainText(/due (?:today|tomorrow)/)
+		for (const row of await list(page)
+			.getByRole('button', { name: /(?:today|tomorrow)$/ })
+			.all())
+			await expect(row).toContainText('maybe')
 	})
 
 	test('many things at once: doubtful ones alone, then one yes for the rest', async ({ page }) => {
@@ -195,7 +319,7 @@ test.describe('checking', () => {
 		await expect(page.getByRole('button', { name: /^Change / })).toHaveCount(4)
 		// One that isn't right can be changed from here.
 		await page.getByRole('button', { name: /^Change Post the letter/ }).click()
-		await page.getByLabel('What it is').fill('Post the parcel')
+		await page.getByLabel('What is it?').fill('Post the parcel')
 		await page.getByRole('button', { name: 'That’s better' }).click()
 		await expect(page.getByRole('button', { name: /^Change / })).toHaveCount(3)
 		await page.getByRole('button', { name: 'Yes, all of them' }).click()
@@ -223,9 +347,8 @@ test.describe('checking', () => {
 		await tipOut(page, 'call mum\nbathroom')
 		await yes(page).click()
 		await expect(named(page, 'Call mum')).toBeVisible()
-		await page.getByRole('button', { name: 'Not quite' }).click()
+		await openAll(page)
 		await page.getByLabel('Why it matters').fill('It’s her birthday')
-		await aMoment(page)
 		await page.reload()
 		await expect(page.getByLabel('Why it matters')).toHaveValue('It’s her birthday')
 		await page.getByRole('button', { name: 'That’s better' }).click()
@@ -239,11 +362,12 @@ test.describe('checking', () => {
 	test('another kind of thing has new guesses, so it’s asked about again', async ({ page }) => {
 		await page.goto('/')
 		await tipOut(page, 'bathroom')
-		await page.getByRole('button', { name: 'Not quite' }).click()
+		await openAll(page)
 		await page.getByText('A quick task', { exact: true }).click()
-		await page.getByRole('button', { name: 'That’s better' }).click()
-		await expect(question(page)).toHaveText('Is that right?')
-		await expect(page.getByRole('paragraph').filter({ hasText: /^A quick task$/ })).toBeVisible()
+		await thatsBetter(page).click()
+		await expect(named(page, 'Bathroom')).toBeVisible()
+		await page.getByRole('button', { name: 'More about this' }).click()
+		await expect(page.getByText('What kind of thing: a quick task')).toBeVisible()
 		await yes(page).click()
 		await expect(fancy(page)).toBeVisible()
 	})
@@ -278,13 +402,116 @@ test.describe('checking', () => {
 		await saved(page)
 	})
 
-	test('with a very long list, the way out comes before all of it', async ({ page }) => {
+	test('with a very long list, both ways on are always in reach', async ({ page }) => {
 		await page.goto('/')
 		await tipOut(page, Array.from({ length: 30 }, (_, i) => `call person ${i + 1}`).join('\n'))
 		await expect(page.getByRole('button', { name: /^Change / })).toHaveCount(30)
-		await expect(leaveChecking(page)).toBeInViewport()
+		// Names and minutes, and nothing else.
+		await expect(page.getByRole('button', { name: /^Change / }).first()).toHaveText(
+			/^Change Call person 1\s*5 minutes$/,
+		)
+		for (const top of [0, 500, 10_000]) {
+			await page.evaluate((top) => window.scrollTo(0, top), top)
+			await expect(yes(page)).toBeInViewport({ ratio: 1 })
+			await expect(leaveChecking(page)).toBeInViewport({ ratio: 1 })
+		}
 		await leaveChecking(page).click()
 		await expect(page.getByRole('heading', { name: 'Everything (30)' })).toBeVisible()
+	})
+
+	test('“Not quite” has what it is and how long, and the rest is behind one link', async ({
+		page,
+	}) => {
+		await page.goto('/')
+		await tipOut(page, 'call mum')
+		await notQuite(page).click()
+		await expect(page.getByRole('textbox')).toHaveCount(1)
+		await expect(page.getByRole('radio', { name: '5 min', exact: true })).toBeChecked()
+		await page.getByText('15 min', { exact: true }).click()
+		await page.getByLabel('What is it?').fill('Call gran')
+		await thatsBetter(page).click()
+		await expect(list(page).getByRole('button', { name: /^Call gran · 15 min/ })).toBeVisible()
+	})
+
+	test('a first step they type goes with it when they pick another kind', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, 'call the plumber')
+		await openAll(page)
+		await page.getByLabel('First thing to do').fill('Find his card')
+		await page.getByText('A bigger job, in small steps').click()
+		await expect(page.getByLabel('First small step')).toHaveValue('Find his card')
+		await thatsBetter(page).click()
+		await expect(page.getByText('Start: find his card')).toBeVisible()
+		// And back again, this time typed as the step.
+		await openAll(page)
+		await page.getByLabel('First small step').fill('Look for his card')
+		await page.getByText('A quick task', { exact: true }).click()
+		await thatsBetter(page).click()
+		await expect(page.getByText('Start: look for his card')).toBeVisible()
+		await yes(page).click()
+		await expect(page.getByRole('form')).toHaveCount(0)
+	})
+
+	test('“Forget this one” can be undone', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, 'call mum\nbathroom')
+		for (const [name, next] of [
+			['Bathroom', named(page, 'Call mum')],
+			['Call mum', page.getByRole('button', { name: 'Undo' })],
+		] as const) {
+			await expect(named(page, name)).toBeVisible()
+			await aMoment(page)
+			await notQuite(page).click()
+			await aMoment(page)
+			await page.getByRole('button', { name: 'Forget this one' }).click()
+			await expect(next).toBeVisible()
+			await page.getByRole('button', { name: 'Undo' }).click()
+			await expect(named(page, name)).toBeVisible()
+			await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+			await yes(page).click()
+		}
+		await expect(list(page).getByRole('button', { name: /^(?:Bathroom|Call mum)/ })).toHaveCount(2)
+	})
+
+	test('Back goes from the form to the card, to the one before, then home', async ({ page }) => {
+		await page.goto('/progress')
+		await page.getByRole('link', { name: 'Today' }).click()
+		await tipOut(page, 'call mum\nbathroom')
+		await expect(named(page, 'Bathroom')).toBeVisible()
+		await yes(page).click()
+		await openAll(page)
+		await page.getByLabel('Why it matters').fill('It’s her birthday')
+		await page.goBack()
+		await expect(named(page, 'Call mum')).toBeVisible()
+		// What's typed is still there.
+		await page.getByRole('button', { name: 'Carry on changing it' }).click()
+		await expect(page.getByLabel('Why it matters')).toHaveValue('It’s her birthday')
+		await page.goBack()
+		await page.goBack()
+		await expect(named(page, 'Bathroom')).toBeVisible()
+		await yes(page).click()
+		await expect(named(page, 'Call mum')).toBeVisible()
+		await page.goBack()
+		await expect(named(page, 'Bathroom')).toBeVisible()
+		await page.goBack()
+		await expect(fancy(page)).toBeVisible()
+		await expect(list(page)).toContainText('Bathroom')
+		await expect(list(page).getByLabel('Why it matters')).toHaveValue('It’s her birthday')
+		await page.goBack()
+		await expect(page).toHaveURL(/progress/)
+	})
+
+	test('after the last one, Back is out of Nudge as ever', async ({ page }) => {
+		await page.goto('/progress')
+		await page.getByRole('link', { name: 'Today' }).click()
+		await tipOut(page, 'call mum\nbathroom')
+		await yes(page).click()
+		await expect(named(page, 'Call mum')).toBeVisible()
+		await yes(page).click()
+		await expect(fancy(page)).toBeVisible()
+		await aMoment(page)
+		await page.goBack()
+		await expect(page).toHaveURL(/progress/)
 	})
 
 	const twoTabs = async (context: BrowserContext) => {
@@ -309,7 +536,7 @@ test.describe('checking', () => {
 
 	test('words typed about it stay when it’s taken off in another tab', async ({ context }) => {
 		const { here, other } = await twoTabs(context)
-		await here.getByRole('button', { name: 'Not quite' }).click()
+		await openAll(here)
 		await here.getByLabel('Why it matters').fill('Gran is coming')
 		await other.getByRole('button', { name: 'Remove “Bathroom”' }).click()
 		await expect(here.getByText('What you typed is still here.')).toBeVisible()
@@ -331,11 +558,11 @@ test.describe('checking', () => {
 	test('a worrying word in the form brings up help, and saves none of it', async ({ page }) => {
 		await page.goto('/')
 		await tipOut(page, 'call mum')
-		await page.getByRole('button', { name: 'Not quite' }).click()
+		await openAll(page)
 		await page.getByLabel('Why it matters').fill('he hit me again last night')
 		await page.getByRole('button', { name: 'That’s better' }).click()
 		await expect(page.getByRole('link', { name: 'Call 0808 2000 247' })).toBeVisible()
-		await aMoment(page)
+		await hide(page)
 		expect(await stored(page)).not.toContain('hit me')
 		await page.getByRole('button', { name: 'Close this' }).click()
 		await expect(page.getByLabel('Why it matters')).toHaveValue('he hit me again last night')
@@ -357,7 +584,7 @@ test.describe('checking', () => {
 		}
 		await press('Not quite')
 		await expect(question(page)).toHaveText('What should it be?')
-		await press('Leave it as it was')
+		await press('Back')
 		await press('Yes')
 		await expect(fancy(page)).toBeFocused()
 	})
@@ -390,11 +617,13 @@ for (const [name, width, height, isBigText] of [
 			await saved(page)
 			await isFine()
 			await tipOut(page, `${MANY}\nlearn some spanish`)
-			await page.locator('summary').click()
+			await page.getByRole('button', { name: 'More about this' }).click()
 			await isFine()
-			await page.getByRole('button', { name: 'Not quite' }).click()
+			await notQuite(page).click()
 			await isFine()
-			await page.getByRole('button', { name: 'Leave it as it was' }).click()
+			await page.getByRole('button', { name: 'Change something else' }).click()
+			await isFine()
+			await page.getByRole('button', { name: 'Back' }).click()
 			await yes(page).click()
 			await yes(page).click()
 			await expect(question(page)).toHaveText('And these. All right?')

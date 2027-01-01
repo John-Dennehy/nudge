@@ -2,8 +2,8 @@ import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/r
 import { type ReactNode, useRef, useState } from 'react'
 import { HeaderSlot, HeaderSlotProvider } from '@/components/molecules/HeaderSlot'
 import { SomeoneToTalkTo } from '@/components/organisms/NotForAList'
-import { REMEMBER_EARLY_DONE } from '@/lib/earlyDone'
 import { HINT_AT_LIST } from '@/lib/listHint'
+import { useStarted, WHILE_STARTING } from '@/lib/starting'
 import { USE_KEPT_LETTERING, useLettering } from '@/lib/useLettering'
 import '../styles.css'
 
@@ -24,7 +24,7 @@ export const Route = createRootRoute({
 		scripts: [
 			{ children: USE_KEPT_LETTERING },
 			{ children: HINT_AT_LIST },
-			{ children: REMEMBER_EARLY_DONE },
+			{ children: WHILE_STARTING },
 		],
 	}),
 	component: RootLayout,
@@ -49,6 +49,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 
 function RootLayout() {
 	useLettering()
+	useStarted()
 	/** How many times help has been asked for, or 0 while it's closed. Asking again goes back to it. */
 	const [asked, setAsked] = useState(0)
 	const askedFrom = useRef<HTMLButtonElement>(null)
