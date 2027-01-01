@@ -15,6 +15,9 @@ Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/is
 | Danger to life, or hurting themselves | No goal. Samaritans, Shout and 999.                                                                  |
 | Someone hurting or controlling them   | No goal. The National Domestic Abuse Helpline and 999, with a link to the other UK nations' numbers. |
 | Grief, or feeling very low            | No goal. "It doesn't have to be a job", with Samaritans more quietly.                                |
+- **A day, a time or padding never hides them.** Each thought is read as typed, as the name it would get, and again with "on Friday", "tonight" or "really" taken out.
+- **Help doesn't depend on spotting anything.** "Having a really hard time? Talk to someone" is at the foot of every page. It works without a connection once the page is open.
+- **Nothing goes without the panel.** That includes words from the first version's list. If the AI rewords something ordinary into one of these, the person's own words are used.
 - **Those words aren't saved, logged or sent.** They're gone once the panel closes. Everything else in the same entry is kept as normal.
 - **Next to a danger to life, a few other things are left off too:** tablets, a knife, a letter. They could be part of it. The panel says so, and can put them back in the box.
 - **It's a list of phrases, so it gets things wrong both ways.** "That's not what I meant" gives the words back, and the same words then go through as an ordinary thing.

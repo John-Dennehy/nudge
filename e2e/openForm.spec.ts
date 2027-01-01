@@ -115,3 +115,27 @@ for (const name of ['Leave it out', 'Add it again'])
 		await expect(left(page)).toContainText('“Buy milk” came off your list')
 		await expect(left(page)).toContainText('1 more after this')
 	})
+
+test('a double tap on the last one doesn’t start the note that moves up', async ({ page }) => {
+	await page.goto('/')
+	await page.getByRole('textbox', { name: /on your mind/ }).fill('buy milk\ncall mum\nring Jo')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
+	for (const name of ['Leave it out', 'Add it again']) {
+		await page.evaluate(() => {
+			const change = { title: 'Post the card', patch: { relevant: 'It’s Jo’s birthday' } }
+			const gone = { goalId: null, title: 'Post the card', change, nowhere: 'removed' }
+			localStorage.setItem(
+				'nudge_left_out_v1',
+				JSON.stringify([{ ...gone, instead: { patch: {} } }]),
+			)
+		})
+		await page.reload()
+		await expect(left(page)).toContainText('Post the card')
+		await page.waitForTimeout(600)
+		await left(page).getByRole('button', { name }).dblclick()
+		await page.waitForTimeout(600)
+		await expect(left(page).getByRole('button')).toHaveCount(0)
+		await expect(page.getByTestId('agreed')).toHaveCount(0)
+	}
+})

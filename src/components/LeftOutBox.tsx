@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import { LABELS } from '@/components/EditGoal'
 import type { LeftOut } from '@/core/crossed'
@@ -41,6 +42,11 @@ const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
 	const [left] = leftOut
 	const justAppeared = useJustAppeared(JSON.stringify(left))
+	const [isAnswered, setIsAnswered] = useState(false)
+	const answer = (how: (left: LeftOut) => void) => {
+		setIsAnswered(true)
+		if (left) how(left)
+	}
 	const parts = PARTS.concat('kind').flatMap((part) => {
 		const words = left && inWords(left.change, part, now)
 		if (!left || !words) return []
@@ -52,37 +58,41 @@ export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.
 	return (
-		<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
-			<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
-				{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}
-			</p>
-			{left && (
-				<>
-					<dl className="max-w-3xl space-y-2 wrap-anywhere">
-						{parts.map(({ label, words, instead }) => (
-							<div key={label}>
-								<dt className="font-bold">{label}</dt>
-								<dd>
-									{words}
-									{instead && `. Now it’s ${instead}`}
-								</dd>
-							</div>
-						))}
-					</dl>
-					{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
-					<div
-						className={`flex flex-wrap items-center gap-x-4 ${justAppeared ? 'pointer-events-none' : ''}`}
-					>
-						<Button look="quiet" onClick={() => onAddAgain(left)}>
-							{left.nowhere ? 'Add it again' : 'Use this instead'}
-						</Button>
-						<Button look="link" onClick={() => onLeave(left)}>
-							Leave it out
-						</Button>
-						{leftOut.length > 1 && <p>{leftOut.length - 1} more after this</p>}
-					</div>
-				</>
-			)}
-		</div>
+		<>
+			{/* After the last one, the notes move up under the finger. This takes the second tap. */}
+			{!left && isAnswered && justAppeared && <div data-wide className="fixed inset-0 z-10 m-0!" />}
+			<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
+				<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
+					{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}
+				</p>
+				{left && (
+					<>
+						<dl className="max-w-3xl space-y-2 wrap-anywhere">
+							{parts.map(({ label, words, instead }) => (
+								<div key={label}>
+									<dt className="font-bold">{label}</dt>
+									<dd>
+										{words}
+										{instead && `. Now it’s ${instead}`}
+									</dd>
+								</div>
+							))}
+						</dl>
+						{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
+						<div
+							className={`flex flex-wrap items-center gap-x-4 ${justAppeared ? 'pointer-events-none' : ''}`}
+						>
+							<Button look="quiet" onClick={() => answer(onAddAgain)}>
+								{left.nowhere ? 'Add it again' : 'Use this instead'}
+							</Button>
+							<Button look="link" onClick={() => answer(onLeave)}>
+								Leave it out
+							</Button>
+							{leftOut.length > 1 && <p>{leftOut.length - 1} more after this</p>}
+						</div>
+					</>
+				)}
+			</div>
+		</>
 	)
 }
