@@ -48,6 +48,9 @@
 	}
 }
 
+/* This browser has a list, so it's about to open: see lib/listHint.ts. */
+@custom-variant has-list (:root.has-list &);
+
 @theme {
 	--font-sans: var(--lettering), "Bricolage Fallback", ui-sans-serif, system-ui, sans-serif;
 	--font-weight-bold: 800;
@@ -95,6 +98,14 @@
 @theme inline {
 	--animate-note-deal: note-deal 0.75s var(--ease-spring) calc(var(--place) * 95ms) backwards;
 	--animate-note-nudge: note-nudge 0.7s 1.9s ease-in-out;
+	--animate-rise: rise 0.5s var(--ease-spring) calc(var(--place, 0) * 70ms) backwards;
+
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(26px);
+		}
+	}
 
 	@keyframes note-deal {
 		from {
@@ -194,6 +205,20 @@
 /* Most of the width, or all of it if large text needs that. */
 @utility most-of-the-width {
 	width: max(80%, min(100%, 16rem));
+}
+
+/* One thing at a time, in the middle. On a phone, the ways on from it are at the foot of the screen. */
+@utility one-screen {
+	@apply mx-auto flex w-full max-w-150 flex-col gap-5 very-small:gap-3;
+	min-height: calc(100dvh - 9rem);
+	@variant wide {
+		min-height: 0;
+	}
+}
+
+/* Pressed before Nudge has loaded: see lib/earlyDone.ts. */
+form[data-waiting] [type="submit"] {
+	opacity: 0.5;
 }
 
 @utility panel {

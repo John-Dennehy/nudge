@@ -8,8 +8,9 @@ Nudge turns a messy brain dump into small SMART goals without ever showing a for
 
 1. **Dump it.** Write anything, however messy. Nudge splits it into separate goals, strips the "I really need to", spots dates like "by Friday" and guesses sizes.
 2. **Nudge guesses the rest.** It never makes you answer questions first. Quick tasks get a first action, what done looks like, a size, a due date and why it matters. Bigger jobs and long-term goals get one small step at a time, and the next comes by itself. Tap anything to change it.
-3. **Pick one thing.** Nudge offers a few notes, as many as fit your screen (5 on a computer, 3 on a phone), from a tiny quick win to something you may be putting off. Anything you said is due within a day comes first. Everything else is in the list below.
-4. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.
+3. **Check it, if you like.** Nudge says what it understood, one thing at a time, least sure first. Say yes, put it right, or leave it for later: it's all on your list already ([ADR 12](docs/adr/0012-tip-it-out-then-check.md)).
+4. **Pick one thing.** Nudge offers a few notes, as many as fit your screen (5 on a computer, 3 on a phone), from a tiny quick win to something you may be putting off. Anything you said is due within a day comes first. Everything else is in the list below.
+5. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.
 
 Some things people write aren't for a list. If it sounds as if someone is in danger, being hurt or grieving, Nudge makes no goal of it, doesn't save or send it, and says who they can talk to ([ADR 11](docs/adr/0011-not-for-a-list.md)).
 
@@ -33,7 +34,9 @@ src/
 │   ├── playbooks.ts      Signs and first steps for bigger jobs and long-term goals
 │   ├── smallTasks.ts     Sizes and endings for everyday quick tasks
 │   ├── steps.ts          Each next step of something bigger
-│   ├── cards.ts          "Is that all of it?", and questions older goals still have
+│   ├── cards.ts          "Is that all of it?"
+│   ├── checking.ts       What to check, on which screen, and how each thing is put
+│   ├── goalForm.ts       What's in the form for changing a goal, and what it would change
 │   ├── dates.ts          "by Friday", "in 3 days", "half an hour"
 │   ├── calibration.ts    Learning from the pattern of results
 │   ├── nudges.ts         Which few things to offer, and why each one
@@ -41,7 +44,7 @@ src/
 │   ├── progress.ts       Quiet Progress, worked out from the journal
 │   └── plainEnglish.ts   The banned-words list
 ├── server/               Server functions, Drizzle schema, storage, the optional AI engine
-├── lib/                  Browser sync (useJournal), untangling
+├── lib/                  Browser sync (useJournal), half-typed words (keptHere), untangling
 ├── components/           The notes, the task being done, the full list, feedback and so on
 └── routes/               The goals (/), Progress
 ```

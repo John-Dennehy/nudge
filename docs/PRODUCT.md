@@ -30,7 +30,7 @@ It has to do all three of these, as one flow: empty your head, get given somethi
 4. **Gentle nudges, never demands.** Nudge may notify before something fails. The wording is calm, there are no countdowns, and it's easy to ignore.
 5. **Show progress you can't feel.** Looking back, Nudge shows what got done, what was tried, and how goals have grown, even when it didn't feel like progress at the time.
 6. **Plain English everywhere.** Unchanged (see CONTEXT.md).
-7. **Be a good listener.** Never interrupt someone who is getting things out of their head, however long the pause. They say when they're done, with a button or a trigger word. Then Nudge says what it understood, briefly. Catching a thought should take almost no effort: typing and transcription for now, and in time saying it out loud or one tap and talking. (Not built yet: today you can only type.)
+7. **Be a good listener.** Never interrupt someone who is getting things out of their head, however long the pause. They say when they're done, with a button or a trigger word. Then Nudge says what it understood, briefly, one thing at a time ([ADR 12](adr/0012-tip-it-out-then-check.md)). Catching a thought should take almost no effort: typing and transcription for now, and in time saying it out loud or one tap and talking. (Not built yet: today you can only type.)
 
 8. **Not everything is a job.** If someone writes that they're in danger, being hurt or grieving, Nudge makes no goal of it, doesn't keep it, and says who they can talk to ([ADR 11](adr/0011-not-for-a-list.md)).
 

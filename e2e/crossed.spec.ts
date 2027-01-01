@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { type Browser, expect, type Page, test } from '@playwright/test'
+import { add } from './tipOut'
 
 /** Two devices changing the same thing before either has heard from the other. */
 
@@ -18,8 +19,7 @@ async function change(page: Page) {
 /** "Call the plumber", open on both. */
 async function twoDevices(page: Page, browser: Browser) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('call the plumber')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await add(page, 'call the plumber')
 	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
 	await page.getByRole('link', { name: 'See all progress' }).click()
 	await page.getByRole('button', { name: 'Get a linking code' }).click()

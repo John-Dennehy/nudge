@@ -7,7 +7,7 @@ afterEach(cleanup)
 it('says kindly that nothing is ready, and what could help', () => {
 	render(<NothingToPick resting={[]} fullListHref="#all" />)
 	expect(screen.getByRole('heading', { name: 'Nothing to pick just now.' })).toBeInTheDocument()
-	expect(screen.getByText(/Pop it in below/)).toBeInTheDocument()
+	expect(screen.getByText(/Got something in your head/)).toBeInTheDocument()
 	expect(screen.queryByText(/rest/)).toBeNull()
 })
 

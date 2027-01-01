@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
+import { add, box } from './tipOut'
 
 /** A Wi-Fi sign-in page answers every call. It used to be taken as a save, and sent again at once. */
 test('a save answered by a web page waits before it is sent again, and lands once', async ({
@@ -15,8 +16,7 @@ test('a save answered by a web page waits before it is sent again, and lands onc
 		calls++
 		return route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to the Wi-Fi</h1>' })
 	})
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
-	await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+	await add(page, 'call the bank')
 	await expect(status(/^Offline/)).toBeVisible()
 	await expect(goal).toHaveCount(1)
 	const before = calls
@@ -62,8 +62,7 @@ for (const [when, answer] of Object.entries(INSTEAD)) {
 		const goal = page.getByRole('button', { name: /^Call the bank · / })
 		const saved = page.getByRole('status').filter({ hasText: /^Saved$/ })
 		await page.goto('/today')
-		await page.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
-		await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+		await add(page, 'call the bank')
 		await expect(goal).toHaveCount(1)
 		await expect(saved).toBeVisible()
 		await page.goto('/progress')
@@ -85,7 +84,7 @@ for (const [when, answer] of Object.entries(INSTEAD)) {
 		await page.getByRole('button', { name: 'Yes, delete it all' }).click()
 		await expect(page).not.toHaveURL(/\/progress$/)
 		await page.goto('/today')
-		await expect(page.getByRole('textbox', { name: /on your mind/i })).toBeVisible()
+		await expect(box(page)).toBeVisible()
 		await expect(goal).toHaveCount(0)
 	})
 
@@ -188,8 +187,7 @@ for (const [first, second] of [
 		}) => {
 			await page.clock.install()
 			await page.goto('/today')
-			await page.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
-			await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+			await add(page, 'call the bank')
 			await expect(page.getByRole('button', { name: /^Call the bank · / })).toHaveCount(1)
 			await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
 			await page.goto('/progress')

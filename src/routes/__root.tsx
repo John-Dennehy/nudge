@@ -2,6 +2,8 @@ import { createRootRoute, HeadContent, Link, Outlet, Scripts } from '@tanstack/r
 import { type ReactNode, useRef, useState } from 'react'
 import { HeaderSlot, HeaderSlotProvider } from '@/components/molecules/HeaderSlot'
 import { SomeoneToTalkTo } from '@/components/organisms/NotForAList'
+import { REMEMBER_EARLY_DONE } from '@/lib/earlyDone'
+import { HINT_AT_LIST } from '@/lib/listHint'
 import { USE_KEPT_LETTERING, useLettering } from '@/lib/useLettering'
 import '../styles.css'
 
@@ -19,7 +21,11 @@ export const Route = createRootRoute({
 			{ property: 'og:description', content: description },
 		],
 		links: [{ rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }],
-		scripts: [{ children: USE_KEPT_LETTERING }],
+		scripts: [
+			{ children: USE_KEPT_LETTERING },
+			{ children: HINT_AT_LIST },
+			{ children: REMEMBER_EARLY_DONE },
+		],
 	}),
 	component: RootLayout,
 	shellComponent: RootDocument,

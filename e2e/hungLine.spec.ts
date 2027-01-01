@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 import { phoneLine } from './phoneLine'
+import { add as addNow, box, done, leaveChecking, openBox } from './tipOut'
 
 /**
  * A connection that hangs instead of failing. One unanswered call used to hold up every later save
@@ -26,12 +27,18 @@ async function openList(context: BrowserContext): Promise<Page> {
 	return page
 }
 
-/** Adds something, and waits until the save is on its way. */
-async function add(page: Page, text: string) {
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+/** Adds something, and waits until the save is on its way. Leads to checking it. */
+async function send(page: Page, text: string) {
+	await openBox(page)
+	await box(page).fill(text)
 	const sending = page.waitForRequest((request) => request.method() === 'POST')
-	await page.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+	await done(page).click()
 	await sending
+}
+
+async function add(page: Page, text: string) {
+	await send(page, text)
+	await leaveChecking(page).click()
 }
 
 /** What the server holds, seen by a second device with no copy of its own. */
@@ -76,7 +83,7 @@ for (const [when, hang] of Object.entries(HANGS)) {
 		await expect(status(page, /^Saved$/)).toBeVisible()
 
 		hang()
-		await add(page, 'water the plants')
+		await send(page, 'water the plants')
 		await page.waitForTimeout(500)
 		backToNormal()
 		await page.clock.fastForward(14_000)
@@ -86,6 +93,7 @@ for (const [when, hang] of Object.entries(HANGS)) {
 		await page.clock.fastForward(10_000)
 		await expect(status(page, /^Saved$/)).toBeVisible()
 
+		await leaveChecking(page).click()
 		await expect(goal(page, 'Water the plants')).toHaveCount(1)
 		await expectOnServer(context, ['Call the bank', 'Water the plants'])
 	})
@@ -99,8 +107,7 @@ test('with two tabs open, a hung save that did land is not saved again by either
 	line.answersHangAfter = 0
 	await add(one, 'call the bank')
 	await expect(goal(two, 'Call the bank')).toBeVisible()
-	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
-	await two.getByRole('button', { name: /^(Untangle it|Add)$/ }).click()
+	await addNow(two, 'water the plants')
 	await expect(goal(one, 'Water the plants')).toBeVisible()
 	backToNormal()
 

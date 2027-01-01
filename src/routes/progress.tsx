@@ -11,6 +11,7 @@ import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
 import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
+import { forgetAll, forgetAnswers } from '@/lib/keptHere'
 import { firstVersionTasks } from '@/lib/legacy'
 import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
@@ -195,6 +196,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 			takeUnsaved: true,
 		})
 		if (result.ok) {
+			forgetAnswers()
 			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
@@ -203,6 +205,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 
 	const remove = async () => {
 		await leaveSpace(() => deleteEverything())
+		forgetAll()
 		window.location.assign('/')
 	}
 

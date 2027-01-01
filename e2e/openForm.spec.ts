@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { add } from './tipOut'
 
 /** A change from another tab or device that arrives while the form for the same goal is open. */
 
@@ -14,8 +15,7 @@ const openForm = (page: Page) =>
 async function twoTabs(context: BrowserContext) {
 	const here = await context.newPage()
 	await here.goto('/')
-	await here.getByRole('textbox', { name: /on your mind/ }).fill('call the plumber')
-	await here.getByRole('button', { name: 'Untangle it' }).click()
+	await add(here, 'call the plumber')
 	await expect(here.getByText('Saved', { exact: true })).toBeAttached()
 	const other = await context.newPage()
 	await other.goto('/')
@@ -167,7 +167,9 @@ for (const [how, leave] of [
 	],
 	['reloading', (page: Page) => page.reload()],
 ] as const)
-	test(`${how} keeps the words of something that’s gone`, async ({ context }) => {
+	test(`${how} keeps the form of something that’s gone open, with its words`, async ({
+		context,
+	}) => {
 		const { here, other } = await twoTabs(context)
 		await here.getByLabel('Done when').fill('The tap is dry')
 		await here.getByLabel('Why it matters').fill('I can’t cope')
@@ -177,13 +179,13 @@ for (const [how, leave] of [
 		await openForm(here)
 		await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
 		await leave(here)
-		await expect(left(here)).toContainText('“Call the plumber” came off your list')
-		await expect(left(here)).toContainText('The tap is dry')
-		// Words that aren't for a list are never saved.
+		await expect(form(here)).toContainText('What you typed is still here.')
+		await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
+		// Words that aren't for a list are never stored.
 		expect(await here.evaluate(() => JSON.stringify(localStorage))).not.toContain('cope')
-		await here.waitForTimeout(600)
-		await left(here).getByRole('button', { name: 'Add it again' }).click()
-		await expect(left(here).getByRole('button')).toHaveCount(0)
+		await here.getByLabel('Why it matters').fill('')
+		await again(here).click()
+		await expect(form(here)).toHaveCount(0)
 		await openForm(here)
 		await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
 	})
@@ -239,8 +241,7 @@ test('the left out box is only for words that aren’t on the list', async ({ pa
 			leftOut(relevant),
 		)
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('call the plumber')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await add(page, 'call the plumber')
 	await openForm(page)
 	await page.getByLabel('Why it matters').fill('The ceiling is wet')
 	await save(page)
@@ -286,8 +287,7 @@ for (const name of ['Leave it out', 'Add it again'])
 
 test('a double tap on the last one doesn’t start the note that moves up', async ({ page }) => {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill('buy milk\ncall mum\nring Jo')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await add(page, 'buy milk\ncall mum\nring Jo')
 	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
 	for (const name of ['Leave it out', 'Add it again']) {
 		await page.evaluate(() => {

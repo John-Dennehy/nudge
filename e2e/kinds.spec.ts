@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { add as addNow } from './tipOut'
 
 /** Quick tasks, bigger jobs and long-term goals: seeing what Nudge made of them, and changing it. */
 
 async function add(page: Page, text: string) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await addNow(page, text)
 	await expect(page.getByRole('heading', { name: /^Everything/ })).toBeVisible()
 }
 

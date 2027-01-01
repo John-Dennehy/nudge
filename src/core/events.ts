@@ -177,9 +177,13 @@ export const eventSchema = z.discriminatedUnion('type', [
 		...base,
 		type: z.literal('edited'),
 		goalId: id,
+		/** They said it's a quick task, or Nudge took an older goal for one. */
+		kind: z.literal('task').optional(),
 		title: text.optional(),
 		isOrdinary: z.literal(true).optional(),
 		patch: editPatchSchema,
+		/** Only when Nudge filled in what an older goal was missing: what it guessed. */
+		guesses: guessesSchema.optional(),
 	}),
 	/**
 	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before

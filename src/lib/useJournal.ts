@@ -185,7 +185,8 @@ const sameCopy = (a: Copy, b: Copy) =>
 export function useJournal() {
 	const [cache, setCache] = useState<Copy>(emptyCopy)
 	const [status, setStatus] = useState<SyncStatus>('loading')
-	const [ai, setAi] = useState(false)
+	/** Null until the server says. Nothing is sent to an AI before that. */
+	const [ai, setAi] = useState<boolean | null>(null)
 	// What was still waiting when the server last refused something. It stays through another try.
 	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
 	const [leftOut, setLeftOut] = useState<LeftOut[]>(readLeftOut)
@@ -428,6 +429,11 @@ export function useJournal() {
 	}, [flush])
 
 	const state = useMemo(() => safeReplay([...cache.confirmed, ...cache.pending]), [cache])
+	/** With changes made since the screen was last drawn. */
+	const stateNow = useCallback(
+		() => safeReplay([...ref.current.confirmed, ...ref.current.pending]),
+		[],
+	)
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
 	const calibration = useMemo(() => calibrate(state), [state])
 
@@ -548,6 +554,7 @@ export function useJournal() {
 
 	return {
 		state,
+		stateNow,
 		events,
 		calibration,
 		dispatch,

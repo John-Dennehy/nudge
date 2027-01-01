@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
-import { LABELS } from '@/components/EditGoal'
 import { type LeftOut, notOnList } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
+import { LABELS } from '@/core/goalForm'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
 import type { NudgeState } from '@/core/types'
 import { useJustAppeared } from '@/lib/useJustAppeared'
 import { NEWS } from './organisms/SaveProblem'
+import { SecondTapGuard } from './SecondTapGuard'
 
 interface Props {
 	leftOut: LeftOut[]
@@ -67,7 +68,7 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 	return (
 		<>
 			{/* After the last one, the notes move up under the finger. This takes the second tap. */}
-			{!left && isAnswered && justAppeared && <div data-wide className="fixed inset-0 z-10 m-0!" />}
+			{!left && isAnswered && <SecondTapGuard />}
 			<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
 				<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
 					{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}

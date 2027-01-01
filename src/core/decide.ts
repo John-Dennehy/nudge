@@ -1,10 +1,10 @@
 import type { Calibration } from './calibration'
-import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
-import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
+import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
+import { describeMinutes, endOfDay } from './dates'
 import { isNotForAList } from './distress'
 import { guessLookAgain, guessParts } from './guess'
-import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
-import { isGuess, kindOf } from './kinds'
+import { apply, listGoals, openSteps, withoutGuesses } from './journal'
+import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { JUST_START } from './olderSteps'
 import {
 	type Bigger,
@@ -24,10 +24,11 @@ import type {
 	NewGoal,
 	NudgeEvent,
 	NudgeState,
+	Part,
 	Reflection,
 	Smart,
 } from './types'
-import { type Draft, meaningful } from './untangle'
+import { type Draft, guessKind, meaningful } from './untangle'
 
 /**
  * Commands are what a person asks for ("I did it", "this one"). decide() turns a command into
@@ -39,7 +40,6 @@ export type Command =
 	| { type: 'dump'; text: string; drafts: Draft[] }
 	| { type: 'import'; drafts: Draft[] }
 	| { type: 'answer'; goalId: string; optionId: string }
-	| { type: 'writeIn'; goalId: string; text: string }
 	| { type: 'agree'; goalId: string }
 	| { type: 'putBack'; goalId: string }
 	| { type: 'finish'; goalId: string; outcome: 'succeeded' | 'failed' }
@@ -47,6 +47,8 @@ export type Command =
 	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
 	| { type: 'remove'; goalId: string }
 	| ({ type: 'edit'; goalId: string } & Change)
+	/** "Yes, that's right": the guesses they were shown are theirs from now on. */
+	| { type: 'confirm'; each: { goalId: string; seen: Seen }[] }
 	/** Only the person can say that a bigger job or a long-term goal is done. */
 	| { type: 'complete'; goalId: string }
 	/** "Yes, I still want this": look at it again later. */
@@ -61,6 +63,9 @@ export interface Change {
 	/** The person says the new name is nothing worrying, whatever it sounds like (ADR 11). */
 	isOrdinary?: true
 }
+
+/** The parts someone was looking at when they said yes, and what each said. */
+export type Seen = Partial<Record<Typed, string | number | null>>
 
 export interface DecideContext {
 	now: Date
@@ -239,37 +244,6 @@ function betterStep(
 	return [removed, ...followUp(result.state, step, 'removed', ctx)]
 }
 
-/** Reads a write-in answer for the part a card is asking about. */
-function readWriteIn(goal: Goal, text: string, ctx: DecideContext) {
-	const about = goal.card?.about
-	switch (about) {
-		case 'split':
-		case 'next':
-			return {
-				kind: 'step' as const,
-				step: makeStep(asBigger(goal), { title: text, minutes: 10 }, ctx, { isTheirs: true }),
-			}
-		case 'minutes': {
-			const minutes = parseMinutes(text)
-			return minutes
-				? { kind: 'set' as const, patch: { minutes } }
-				: 'Try a number of minutes, like 10 or 45.'
-		}
-		case 'dueAt': {
-			const due = findDue(text, ctx.now)
-			return due
-				? { kind: 'set' as const, patch: { dueAt: due.dueAt.toISOString() } }
-				: "I didn't catch a day there. Try “tomorrow”, “Friday” or “next week”."
-		}
-		case 'specific':
-		case 'measurable':
-		case 'relevant':
-			return { kind: 'set' as const, patch: { [about]: text } }
-		default:
-			return 'There is no question waiting for that goal.'
-	}
-}
-
 export function decide(state: NudgeState, command: Command, ctx: DecideContext): Decision {
 	const at = ctx.now.toISOString()
 	const event = (body: EventBody): NudgeEvent => ({ id: ctx.newId(), at, ...body }) as NudgeEvent
@@ -293,47 +267,26 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			}
 		}
 
-		case 'answer':
-		case 'writeIn': {
+		case 'answer': {
 			const goal = state.goals[command.goalId]
 			const card = goal?.card
 			if (!goal || !card) return no('There is no question waiting for that goal.')
-
-			let answer: string
-			let effect: Extract<NudgeEvent, { type: 'answered' }>['effect']
-			let optionId: string | null = null
-			if (command.type === 'answer') {
-				const chosen = card.options.find((o) => o.id === command.optionId)
-				if (!chosen) return no('That option is no longer there.')
-				answer = chosen.label
-				optionId = chosen.id
-				effect =
-					chosen.effect.kind === 'step'
-						? {
-								kind: 'step',
-								step: makeStep(asBigger(goal), chosen.effect, ctx),
-							}
-						: chosen.effect
-			} else {
-				answer = command.text.trim()
-				if (!answer) return no('Write a few words first.')
-				const read = readWriteIn(goal, answer, ctx)
-				if (typeof read === 'string') return no(read)
-				effect = read
-			}
-
-			const events: NudgeEvent[] = [
-				event({ type: 'answered', goalId: goal.id, cardId: card.id, optionId, answer, effect }),
-			]
-			if (effect.kind === 'set') {
-				const smart = { ...goal.smart, ...effect.patch }
-				if (!isComplete(smart)) {
-					events.push(
-						event({ type: 'asked', goalId: goal.id, card: nextCard(goal.title, smart, ctx) }),
-					)
-				}
-			}
-			return check(state, events)
+			const chosen = card.options.find((o) => o.id === command.optionId)
+			if (!chosen) return no('That option is no longer there.')
+			const { effect } = chosen
+			return check(state, [
+				event({
+					type: 'answered',
+					goalId: goal.id,
+					cardId: card.id,
+					optionId: chosen.id,
+					answer: chosen.label,
+					effect:
+						effect.kind === 'step'
+							? { kind: 'step', step: makeStep(asBigger(goal), effect, ctx) }
+							: effect,
+				}),
+			])
 		}
 
 		case 'agree':
@@ -398,6 +351,13 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				!openSteps(current.goals, goal.id).length
 			for (const goal of listGoals(current, isWaiting)) {
 				const result = check(current, bringUpNext(current, goal, false, ctx))
+				if (result.ok) events.push(...result.events)
+			}
+			// Older goals came with questions. Nudge fills in what's missing now, and never asks.
+			const isMissingParts = (goal: Goal) =>
+				goal.status === 'shaping' && !isNotForAList(goal, state)
+			for (const goal of listGoals(current, isMissingParts)) {
+				const result = check(current, fillIn(goal, current, ctx))
 				if (result.ok) events.push(...result.events)
 			}
 			return { ok: true, events }
@@ -469,6 +429,23 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			])
 		}
 
+		case 'confirm': {
+			const isSame = ({ goalId, seen }: (typeof command.each)[number]) => {
+				const goal = state.goals[goalId]
+				const parts = Object.keys(seen) as Typed[]
+				return goal !== undefined && parts.every((part) => partOf(goal, part) === seen[part])
+			}
+			const same = command.each.filter(isSame)
+			if (command.each.length && !same.length) return no(CHANGED_MEANWHILE)
+			return check(
+				state,
+				same.flatMap(({ goalId, seen }) => {
+					const body = state.goals[goalId] && asTheirs(state.goals[goalId], seen, ctx.now)
+					return body ? [event(body)] : []
+				}),
+			)
+		}
+
 		case 'edit': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
@@ -497,6 +474,87 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			return check(state, [event({ type: 'edited', goalId: goal.id, ...newName(change), patch })])
 		}
 	}
+}
+
+/** For a yes to something that has just become something else, on another device or tab. */
+export const CHANGED_MEANWHILE = 'This has just changed on another device or tab. Is it right now?'
+
+/** Makes guesses someone has seen and said yes to their own. Null if there aren't any. */
+function asTheirs(goal: Goal, seen: Seen, now: Date): EventBody | null {
+	const hasBeen = Date.parse(goal.smart.dueAt ?? '') <= now.getTime()
+	const agreed = (Object.keys(goal.guesses ?? {}) as Part[]).filter(
+		(part) => seen[part] !== undefined && !(part === 'dueAt' && hasBeen),
+	)
+	if (!agreed.length || !['ready', 'agreed', 'split'].includes(goal.status)) return null
+	const patch = Object.fromEntries(
+		agreed
+			.filter((part) => part !== 'kind' && part !== 'pace')
+			.map((part) => [part, partOf(goal, part)]),
+	) as EditPatch
+	const kind = agreed.includes('kind') ? kindOf(goal) : undefined
+	if (goal.status !== 'split') {
+		// Something has to be in it for Nudge before ADR 10 to take it.
+		const name = Object.keys(patch).length ? {} : { title: goal.title }
+		return {
+			type: 'edited',
+			goalId: goal.id,
+			...name,
+			...(kind ? { kind: 'task' } : {}),
+			patch,
+		}
+	}
+	return {
+		type: 'reshaped',
+		goalId: goal.id,
+		...(kind && kind !== 'task' ? { kind } : {}),
+		...(goal.pace && agreed.includes('pace') ? { pace: goal.pace } : {}),
+		patch,
+		guesses: withoutGuesses(goal.guesses, agreed) ?? {},
+	}
+}
+
+/** Fills in what an older goal was still being asked about. What it has already stays. */
+function fillIn(goal: Goal, state: NudgeState, ctx: DecideContext): NudgeEvent[] {
+	const { specific, measurable, minutes, relevant, dueAt } = goal.smart
+	const isSized = specific !== null && minutes !== null
+	const guess = guessKind(goal.title, ctx.calibration.comfortMinutes)
+	const kind = isSized || goal.parentId ? 'task' : guess.kind
+	const given = {
+		...(measurable ? { measurable } : {}),
+		...(relevant ? { relevant } : {}),
+		...(dueAt ? { dueAt } : {}),
+	}
+	const draft: Draft = {
+		title: goal.title,
+		kind,
+		kindIs: guess.isSure && guess.kind === kind ? 'fair' : 'unsure',
+		said: {
+			...given,
+			...(kind === 'task' && specific ? { specific } : {}),
+			...(kind === 'task' && minutes ? { minutes } : {}),
+		},
+		hunches: {},
+		steps: [],
+		distress: null,
+		...(goal.isOrdinary ? { isOrdinary: true } : {}),
+	}
+	const base = { id: ctx.newId(), at: ctx.now.toISOString() }
+	if (kind === 'task') {
+		const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
+		return [{ ...base, type: 'edited', goalId: goal.id, kind, patch: smart as EditPatch, guesses }]
+	}
+	const goals = draftsToGoals([draft], state, ctx)
+	return [
+		{ ...base, type: 'dumped', text: '', goals, replaces: goal.id },
+		{
+			...base,
+			id: ctx.newId(),
+			type: 'removed',
+			goalId: goal.id,
+			ifOpen: true,
+			replacedBy: goals[0]?.id,
+		},
+	]
 }
 
 /** What to say about a day that has been. */

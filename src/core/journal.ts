@@ -253,12 +253,15 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (!['shaping', 'ready', 'agreed'].includes(goal.status))
 				return fail('Only a goal that is still open can be changed')
 			if (!event.title && !Object.keys(event.patch).length) return fail('Nothing to change')
+			// The person may have filled it in on another device meanwhile.
+			if (event.guesses && goal.status !== 'shaping') return fail('Nothing is missing any more')
 			const smart = { ...goal.smart, ...event.patch }
-			const given = Object.keys(event.patch)
+			const given = [...Object.keys(event.patch), ...(event.kind ? ['kind'] : [])]
 			const nowReady = goal.status === 'shaping' && isComplete(smart)
 			update(goal.id, {
 				smart,
-				guesses: withoutGuesses(goal.guesses, given),
+				guesses: event.guesses ?? withoutGuesses(goal.guesses, given),
+				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
 				...(event.isOrdinary ? { isOrdinary: true } : {}),
 				...(nowReady ? { status: 'ready', card: null } : {}),

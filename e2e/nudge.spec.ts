@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { type Browser, expect, type Page, test } from '@playwright/test'
 import { expectOneLine, SMALL_PHONE } from './oneLine'
+import { add, box } from './tipOut'
 
 async function dump(page: Page, text: string) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await add(page, text)
 }
 
 test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
@@ -245,5 +245,5 @@ test('delete everything starts afresh', async ({ page }) => {
 	await page.getByRole('button', { name: 'Delete everything' }).click()
 	await page.getByRole('button', { name: 'Yes, delete it all' }).click()
 	await expect(page).toHaveURL(/:\d+\/$/)
-	await expect(page.getByRole('textbox', { name: "What's on your mind?" })).toBeVisible()
+	await expect(box(page)).toBeVisible()
 })

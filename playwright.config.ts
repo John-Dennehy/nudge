@@ -20,7 +20,13 @@ export default defineConfig({
 		{ name: 'mobile', use: { ...devices['Pixel 7'] } },
 		// WebKit can't run on every computer, so it's asked for: `WEBKIT=1 pnpm test:e2e`.
 		...(process.env.CI || process.env.WEBKIT
-			? [{ name: 'webkit', use: { ...devices['iPhone 14'] }, testMatch: 'pickANote.spec.ts' }]
+			? [
+					{
+						name: 'webkit',
+						use: { ...devices['iPhone 14'] },
+						testMatch: ['pickANote.spec.ts', 'tipOut.spec.ts'],
+					},
+				]
 			: []),
 	],
 	webServer: {
