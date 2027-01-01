@@ -498,6 +498,57 @@ test.describe('undo', () => {
 		await expect(doing(page)).toHaveCount(0)
 	})
 
+	test('made offline too late offers a job again, with what they’d said about it', async ({
+		page,
+		browser,
+		browserName,
+	}) => {
+		test.skip(browserName === 'webkit', 'devices can’t be linked on localhost')
+		await open(page, 'sort the garage\ntidy the desk')
+		const job = (where: Page) => list(where).getByRole('button', { name: /^Sort the garage/ })
+		await job(page).click()
+		await page.getByLabel('Why it matters').fill('The bikes are stuck in there')
+		await page.getByRole('form').getByRole('button', { name: 'Save' }).click()
+		await expect(page.getByRole('form')).toHaveCount(0)
+		const other = await anotherDevice(page, browser)
+		await aMoment(page)
+		await page.context().setOffline(true)
+		await button(page, 'Remove “Sort the garage”').click()
+		await aMoment(page)
+		await undo(page).click()
+		await expect(job(page)).toBeVisible()
+
+		await aMoment(other)
+		await notes(other).filter({ hasText: 'Sort the garage' }).click()
+		await aMoment(other)
+		await button(other, 'Done').click()
+		await expect(done(other)).toBeVisible()
+		await saved(other)
+		await page.context().setOffline(false)
+		await expect(page.getByRole('main')).toContainText(
+			'“Sort the garage” has changed on another device or tab since, so it’s still off your list.',
+			{ timeout: 15_000 },
+		)
+		const box = page.getByTestId('left-out')
+		const offer = '“Sort the garage” can go back on your list, with this:'
+		await expect(box).toContainText(offer)
+		await expect(box).toContainText('The bikes are stuck in there')
+		await expect(job(page)).toHaveCount(0)
+		await saved(page)
+		await page.reload()
+		await expect(box).toContainText(offer)
+		await expect(box).toContainText('The bikes are stuck in there')
+
+		await button(page, 'Add it again').click()
+		await expect(box).toBeEmpty()
+		await job(page).click()
+		await expect(page.getByLabel('Why it matters')).toHaveValue('The bikes are stuck in there')
+		await saved(page)
+		// The step they did on the other device is still one thing done, not two.
+		await page.goto('/progress')
+		await expect(page.getByRole('main')).toContainText('1 thing done')
+	})
+
 	test('never reopens a step of a job the other device has finished', async ({
 		page,
 		browser,

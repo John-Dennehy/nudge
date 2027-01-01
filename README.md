@@ -33,7 +33,8 @@ src/
 │   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is
 │   ├── guess.ts          Fills in every part of a draft, and says which are guesses
 │   ├── playbooks.ts      Signs and first steps for bigger jobs and long-term goals
-│   ├── smallTasks.ts     Sizes and endings for everyday quick tasks
+│   ├── smallTasks.ts     Sizes for everyday quick tasks
+│   ├── taskHelp.ts       How to begin and end them, for whole phrases Nudge knows
 │   ├── steps.ts          Each next step of something bigger
 │   ├── cards.ts          "Is that all of it?"
 │   ├── begin.ts          Help to begin: the first movement, or something to say on a call
