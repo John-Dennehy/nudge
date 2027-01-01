@@ -48,7 +48,8 @@ function isResult(goal: Goal): boolean {
 }
 
 export function calibrate(state: NudgeState): Calibration {
-	const results = listGoals(state, isResult)
+	const bigger = new Set(Object.values(state.goals).map(({ parentId }) => parentId))
+	const results = listGoals(state, (goal) => isResult(goal) && !bigger.has(goal.id))
 		.sort((a, b) => Date.parse(b.finishedAt ?? '') - Date.parse(a.finishedAt ?? ''))
 		.slice(0, WINDOW)
 

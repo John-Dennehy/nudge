@@ -1,0 +1,137 @@
+import type { Calibration } from './calibration'
+import { endOfDay } from './dates'
+import { sizeFor } from './guess'
+import { hearMinutes } from './ideas'
+import { listGoals } from './journal'
+import { isGuess, kindOf } from './kinds'
+import { doneWhenFor, ideasFor, needsAName } from './playbooks'
+import { knownTask } from './smallTasks'
+import type { Goal, GoalKind, Guesses, NewGoal, NudgeState } from './types'
+
+/**
+ * Bigger jobs and long-term goals move along one small step at a time. Nudge picks each next step,
+ * and after a miss it tries another way.
+ */
+
+export interface StepContext {
+	now: Date
+	newId: () => string
+	calibration: Calibration
+}
+
+/** Something to do next, before it has an id or a date. */
+export interface NextStep {
+	title: string
+	minutes: number
+	doneWhen?: string
+}
+
+/** What a step belongs to, as it is now or as it's about to be saved. */
+export type Bigger = Pick<Goal, 'id' | 'title' | 'smart' | 'guesses'> & { kind: GoalKind }
+
+/** Enough room that a step for a long-term goal never feels like a deadline. */
+const DAYS_FOR_A_STEP: Record<GoalKind, number> = { task: 1, job: 1, goal: 3 }
+
+/** For a step in words Nudge doesn't know. */
+const ANY_STEP_DONE = 'There’s something to show for it'
+
+interface StepOptions {
+	/** True when the person wrote it, rather than Nudge or the AI. */
+	isTheirs?: boolean
+	/** How many steps in a row were missed just before this. Each one gives a little more room. */
+	missesBefore?: number
+}
+
+/** A step of something bigger, with all its parts filled in. */
+export function makeStep(
+	parent: Bigger,
+	{ title, minutes, doneWhen }: NextStep,
+	{ now, newId, calibration }: StepContext,
+	{ isTheirs = false, missesBefore = 0 }: StepOptions = {},
+): NewGoal {
+	const minutesInName = hearMinutes(title)
+	const seen = doneWhen ?? doneWhenFor(title) ?? knownTask(title)?.doneWhen
+	const days = DAYS_FOR_A_STEP[parent.kind] + Math.max(0, calibration.dueShiftDays) + missesBefore
+	const due = endOfDay(now, days).toISOString()
+	// Only a day the person gave can hurry a step along.
+	const theirDay = isGuess(parent, 'dueAt') ? null : parent.smart.dueAt
+	const isHeldToTheirDay = theirDay !== null && theirDay <= due && Date.parse(theirDay) > +now
+	const guesses: Guesses = {
+		...(isTheirs ? {} : { specific: 'fair' }),
+		measurable: seen ? 'fair' : 'unsure',
+		...(isTheirs && minutesInName ? {} : { minutes: isTheirs && !seen ? 'unsure' : 'fair' }),
+		...(isHeldToTheirDay ? {} : { dueAt: 'unsure' }),
+	}
+	return {
+		id: newId(),
+		title,
+		parentId: parent.id,
+		kind: 'task',
+		smart: {
+			specific: title,
+			measurable: seen ?? ANY_STEP_DONE,
+			minutes: minutesInName ?? sizeFor(minutes, calibration),
+			relevant: `Part of “${parent.title}”`,
+			dueAt: isHeldToTheirDay ? theirDay : due,
+		},
+		guesses,
+		card: null,
+	}
+}
+
+/** Two notes mustn't look the same. Steps shown under the name of what they're for never do. */
+const isTaken = ({ title }: NextStep, taken: ReadonlySet<string>) =>
+	taken.has(title) && !needsAName(title)
+
+/** The very first step of something new. */
+export function firstStep(title: string, kind: GoalKind, taken: ReadonlySet<string>): NextStep {
+	const { steps, again } = ideasFor(title, kind === 'goal' ? 'goal' : 'job')
+	const choices = [...steps, ...again]
+	return (choices.find((step) => !isTaken(step, taken)) ?? choices[0]) as NextStep
+}
+
+const isOpen = (goal: Goal) => ['shaping', 'ready', 'agreed'].includes(goal.status)
+
+/** Every step there has been, the latest last. */
+const stepsOf = (parentId: string, state: NudgeState) =>
+	listGoals(state, (goal) => goal.parentId === parentId)
+
+/** How many of the latest steps in a row were missed. */
+export function missesInARow(parentId: string, state: NudgeState): number {
+	const finished = stepsOf(parentId, state).filter(
+		({ status }) => status === 'succeeded' || status === 'failed',
+	)
+	const sinceLastDone = finished.reverse().findIndex(({ status }) => status === 'succeeded')
+	return sinceLastDone < 0 ? finished.length : sinceLastDone
+}
+
+/** What Nudge could offer next: the AI's own ideas first, then the built-in ones. */
+function choicesFor(goal: Goal): { steps: NextStep[]; again: NextStep[] } {
+	const ideas = ideasFor(goal.title, kindOf(goal) === 'goal' ? 'goal' : 'job')
+	return { steps: [...goal.ideas, ...ideas.steps], again: ideas.again }
+}
+
+/** Whether a step is one Nudge would offer for this. */
+export function suits(stepTitle: string, goal: Goal): boolean {
+	const { steps, again } = choicesFor(goal)
+	return [...steps, ...again].some(({ title }) => title === stepTitle)
+}
+
+/**
+ * What to offer next: one that hasn't been tried, and the smallest of those if the last one didn't
+ * work out. Then whichever keeps it going and was tried longest ago. Null when the last step may
+ * well have finished the job, which only the person can say.
+ */
+export function nextStep(goal: Goal, state: NudgeState, didItWork: boolean): NextStep | null {
+	const { steps, again } = choicesFor(goal)
+	const tried = stepsOf(goal.id, state).map(({ title }) => title)
+	const elsewhere = new Set(listGoals(state, isOpen).map(({ title }) => title))
+	const untried = steps.filter((step) => !tried.includes(step.title) && !isTaken(step, elsewhere))
+	if (!didItWork) untried.sort((a, b) => a.minutes - b.minutes)
+	if (untried[0]) return untried[0]
+
+	const keepsGoing = didItWork || again.length > 1 ? again : [...again, ...steps]
+	const lastTried = (step: NextStep) => tried.lastIndexOf(step.title)
+	const longestAgo = [...keepsGoing].sort((a, b) => lastTried(a) - lastTried(b))
+	return longestAgo.find((step) => !isTaken(step, elsewhere)) ?? longestAgo[0] ?? null
+}

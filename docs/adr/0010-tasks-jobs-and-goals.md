@@ -1,0 +1,50 @@
+# 10. Quick tasks, bigger jobs and long-term goals
+
+Status: accepted (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/issues/75))
+Builds on: [ADR 2](0002-smart-goals-and-calibration.md), [ADR 5](0005-event-journal.md) and [ADR 9](0009-guess-dont-ask.md)
+
+## Context
+
+Everything was kept as the same kind of goal. "Get fit" became a 15-minute task that failed at midnight, its end was "It's done", and no one could tell which parts Nudge had made up.
+
+## Decision
+
+**Three kinds.** Nudge guesses which, and the person can change it.
+
+|            | Quick task (`task`)        | Bigger job (`job`)               | Long-term goal (`goal`)                          |
+| ---------- | -------------------------- | -------------------------------- | ------------------------------------------------ |
+| What it is | One thing to do now        | Ends, but takes several steps    | Somewhere to get to                              |
+| Done when  | What you'd see             | What you'd see                   | A sign of getting there                          |
+| How much   | Minutes                    | Small steps                      | A pace, such as "10 minutes, three times a week" |
+| When       | Today or the next few days | Their date, or a look in 2 weeks | Their date, or "still want this?" in 4 weeks     |
+| On a note  | Yes                        | Only its step                    | Only its step                                    |
+- A step is a quick task with a `parentId`.
+- Where the rules can't tell, a bigger job starting with "Jot down what needs doing" is the modest guess, marked unsure.
+
+**What was guessed is recorded.** `guesses` lists each guessed part as `fair` or `unsure`. A part that isn't listed came from the person. A guessed date is never urgent, never counted as "more due today", and never hurries a step.
+
+**A next step comes by itself** after one is done, missed or removed. After a miss it's a different and smaller one, with a little more room. If the last step Nudge knows of could have finished a job, it checks: "Is that all of it?"
+
+**Only the person ends a bigger job or a long-term goal.** A missed step never fails it, and neither does its date: Nudge asks "Still want this?" instead.
+
+## How it's saved
+
+No database change. Everything new is an optional addition to the journal:
+- a goal's `kind`, `guesses`, `pace` and `ideas` (later steps from the AI)
+- `auto` on `asked` and `answered`: Nudge answered its own question to bring up a next step
+- `replaces` on `dumped`: something became another kind of thing, and keeps its place
+- one new event, `reshaped`: a change to a bigger job or goal, as the older version refuses `edited` for those
+
+**Every journal this version writes must also replay on the version before.** A tab still open on that version shows an empty list if one event doesn't fit. `src/core/__tests__/before75/` keeps a copy of its rules, and every journey in the tests is replayed on them too. That copy can go once no such tab can be open.
+
+An older tab doesn't see what it doesn't know: a changed kind, pace or name of something bigger shows there once it's reloaded.
+
+Goals already saved have no `kind` or `guesses`:
+- One with steps is a job, or a long-term goal if its name sounds like one. Anything else stays a task until the person changes it.
+- Its dates are taken as the person's own, as nobody knows which were guessed.
+
+## Consequences
+
+- If this release is undone, the saved list still opens. The version before ignores the additions, but can't take changes that are still waiting to be saved and use `reshaped`.
+- The most one save can hold went up from 1.5 MB to 2 MB, as each goal says more about itself.
+- What's sent to the AI hasn't changed. Its answers are checked against the person's words before anything counts as theirs.

@@ -1,0 +1,589 @@
+[
+	{
+		"id": "e12",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "dumped",
+		"text": "call mum today\nget fit\nlearn Spanish by summer\nsort out the garage\nfind a new job\nbook the car MOT\npost the parcel tomorrow\nwrite the report next week",
+		"goals": [
+			{
+				"id": "e1",
+				"title": "Call mum",
+				"parentId": null,
+				"smart": {
+					"specific": "Call mum",
+					"measurable": "The call is made",
+					"minutes": 5,
+					"relevant": "It'll take a weight off my mind",
+					"dueAt": "2025-11-05T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e2",
+				"title": "Get fit",
+				"parentId": null,
+				"smart": {
+					"specific": "Get fit",
+					"measurable": "It's done",
+					"minutes": 15,
+					"relevant": "It'll take a weight off my mind",
+					"dueAt": "2025-11-05T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e3",
+				"title": "Learn Spanish by summer",
+				"parentId": null,
+				"smart": {
+					"specific": null,
+					"measurable": null,
+					"minutes": 120,
+					"relevant": "It's something I care about",
+					"dueAt": null
+				},
+				"card": null
+			},
+			{
+				"id": "e4",
+				"title": "Open the lesson or book where I left off",
+				"parentId": "e3",
+				"smart": {
+					"specific": "Open the lesson or book where I left off",
+					"measurable": "That one step is done",
+					"minutes": 2,
+					"relevant": "Part of “Learn Spanish by summer”",
+					"dueAt": "2025-11-06T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e5",
+				"title": "Sort out the garage",
+				"parentId": null,
+				"smart": {
+					"specific": null,
+					"measurable": null,
+					"minutes": 120,
+					"relevant": "I want to feel calmer at home",
+					"dueAt": null
+				},
+				"card": null
+			},
+			{
+				"id": "e6",
+				"title": "Put on a song and clear one surface",
+				"parentId": "e5",
+				"smart": {
+					"specific": "Put on a song and clear one surface",
+					"measurable": "That one step is done",
+					"minutes": 5,
+					"relevant": "Part of “Sort out the garage”",
+					"dueAt": "2025-11-06T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e7",
+				"title": "Find a new job",
+				"parentId": null,
+				"smart": {
+					"specific": "Find a new job",
+					"measurable": "It's done",
+					"minutes": 15,
+					"relevant": "I need the money",
+					"dueAt": "2025-11-05T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e8",
+				"title": "Book the car MOT",
+				"parentId": null,
+				"smart": {
+					"specific": null,
+					"measurable": null,
+					"minutes": 120,
+					"relevant": "It'll take a weight off my mind",
+					"dueAt": null
+				},
+				"card": null
+			},
+			{
+				"id": "e9",
+				"title": "Give it just two minutes",
+				"parentId": "e8",
+				"smart": {
+					"specific": "Give it just two minutes",
+					"measurable": "That one step is done",
+					"minutes": 2,
+					"relevant": "Part of “Book the car MOT”",
+					"dueAt": "2025-11-06T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e10",
+				"title": "Post the parcel",
+				"parentId": null,
+				"smart": {
+					"specific": "Post the parcel",
+					"measurable": "It's posted",
+					"minutes": 5,
+					"relevant": "Someone's waiting for it",
+					"dueAt": "2025-11-06T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e11",
+				"title": "Write the report",
+				"parentId": null,
+				"smart": {
+					"specific": "Write the report",
+					"measurable": "It's done",
+					"minutes": 15,
+					"relevant": "Someone's waiting for it",
+					"dueAt": "2025-11-16T23:59:00.000Z"
+				},
+				"card": null
+			}
+		]
+	},
+	{
+		"id": "e13",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "agreed",
+		"goalId": "e1"
+	},
+	{
+		"id": "e14",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e1",
+		"outcome": "succeeded",
+		"auto": false,
+		"cause": null
+	},
+	{
+		"id": "e15",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "reflected",
+		"goalId": "e1",
+		"reflection": {
+			"took": "about-right"
+		},
+		"retry": null
+	},
+	{
+		"id": "e16",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "agreed",
+		"goalId": "e6"
+	},
+	{
+		"id": "e17",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e6",
+		"outcome": "succeeded",
+		"auto": false,
+		"cause": null
+	},
+	{
+		"id": "e18",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "asked",
+		"goalId": "e5",
+		"card": {
+			"id": "e22",
+			"about": "next",
+			"question": "What's the next small step for “Sort out the garage”?",
+			"options": [
+				{
+					"id": "e19",
+					"label": "Fill one bag with things to throw away",
+					"effect": {
+						"kind": "step",
+						"title": "Fill one bag with things to throw away",
+						"minutes": 10
+					},
+					"hint": "About 10 minutes"
+				},
+				{
+					"id": "e20",
+					"label": "Do one small corner and stop there",
+					"effect": {
+						"kind": "step",
+						"title": "Do one small corner and stop there",
+						"minutes": 15
+					},
+					"hint": "About 15 minutes"
+				},
+				{
+					"id": "e21",
+					"label": "That's all of it",
+					"effect": {
+						"kind": "complete"
+					},
+					"hint": "Mark the whole thing as done"
+				}
+			]
+		}
+	},
+	{
+		"id": "e24",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "answered",
+		"goalId": "e5",
+		"cardId": "e22",
+		"optionId": "e19",
+		"answer": "Fill one bag with things to throw away",
+		"effect": {
+			"kind": "step",
+			"step": {
+				"id": "e23",
+				"title": "Fill one bag with things to throw away",
+				"parentId": "e5",
+				"smart": {
+					"specific": "Fill one bag with things to throw away",
+					"measurable": "That one step is done",
+					"minutes": 10,
+					"relevant": "Part of “Sort out the garage”",
+					"dueAt": "2025-11-06T23:59:00.000Z"
+				},
+				"card": null
+			}
+		}
+	},
+	{
+		"id": "e25",
+		"at": "2025-11-05T10:00:00.000Z",
+		"type": "edited",
+		"goalId": "e2",
+		"patch": {
+			"minutes": 10
+		}
+	},
+	{
+		"id": "e26",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e2",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e27",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e4",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e28",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "asked",
+		"goalId": "e3",
+		"card": {
+			"id": "e33",
+			"about": "next",
+			"question": "What's the next small step for “Learn Spanish by summer”?",
+			"options": [
+				{
+					"id": "e29",
+					"label": "Open the lesson or book where I left off",
+					"effect": {
+						"kind": "step",
+						"title": "Open the lesson or book where I left off",
+						"minutes": 2
+					},
+					"hint": "About 2 minutes"
+				},
+				{
+					"id": "e30",
+					"label": "Do one short exercise or page",
+					"effect": {
+						"kind": "step",
+						"title": "Do one short exercise or page",
+						"minutes": 10
+					},
+					"hint": "About 10 minutes"
+				},
+				{
+					"id": "e31",
+					"label": "Write down one thing I want to understand",
+					"effect": {
+						"kind": "step",
+						"title": "Write down one thing I want to understand",
+						"minutes": 5
+					},
+					"hint": "About 5 minutes"
+				},
+				{
+					"id": "e32",
+					"label": "That's all of it",
+					"effect": {
+						"kind": "complete"
+					},
+					"hint": "Mark the whole thing as done"
+				}
+			]
+		}
+	},
+	{
+		"id": "e34",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e7",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e35",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e9",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e36",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "asked",
+		"goalId": "e8",
+		"card": {
+			"id": "e41",
+			"about": "next",
+			"question": "What's the next small step for “Book the car MOT”?",
+			"options": [
+				{
+					"id": "e37",
+					"label": "Give it just two minutes",
+					"effect": {
+						"kind": "step",
+						"title": "Give it just two minutes",
+						"minutes": 2
+					},
+					"hint": "About 2 minutes"
+				},
+				{
+					"id": "e38",
+					"label": "Write down the very first step",
+					"effect": {
+						"kind": "step",
+						"title": "Write down the very first step",
+						"minutes": 5
+					},
+					"hint": "About 5 minutes"
+				},
+				{
+					"id": "e39",
+					"label": "Do the first step and stop there",
+					"effect": {
+						"kind": "step",
+						"title": "Do the first step and stop there",
+						"minutes": 10
+					},
+					"hint": "About 10 minutes"
+				},
+				{
+					"id": "e40",
+					"label": "That's all of it",
+					"effect": {
+						"kind": "complete"
+					},
+					"hint": "Mark the whole thing as done"
+				}
+			]
+		}
+	},
+	{
+		"id": "e42",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e10",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e43",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "finished",
+		"goalId": "e23",
+		"outcome": "failed",
+		"auto": true,
+		"cause": "never-started"
+	},
+	{
+		"id": "e44",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "asked",
+		"goalId": "e5",
+		"card": {
+			"id": "e48",
+			"about": "next",
+			"question": "What's the next small step for “Sort out the garage”?",
+			"options": [
+				{
+					"id": "e45",
+					"label": "Fill one bag with things to throw away",
+					"effect": {
+						"kind": "step",
+						"title": "Fill one bag with things to throw away",
+						"minutes": 10
+					},
+					"hint": "About 10 minutes"
+				},
+				{
+					"id": "e46",
+					"label": "Do one small corner and stop there",
+					"effect": {
+						"kind": "step",
+						"title": "Do one small corner and stop there",
+						"minutes": 15
+					},
+					"hint": "About 15 minutes"
+				},
+				{
+					"id": "e47",
+					"label": "That's all of it",
+					"effect": {
+						"kind": "complete"
+					},
+					"hint": "Mark the whole thing as done"
+				}
+			]
+		}
+	},
+	{
+		"id": "e50",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "reflected",
+		"goalId": "e2",
+		"reflection": {
+			"overwhelmed": true
+		},
+		"retry": {
+			"id": "e49",
+			"title": "Just start: get fit",
+			"parentId": null,
+			"smart": {
+				"specific": "Just start: get fit",
+				"measurable": "I've made a start",
+				"minutes": 5,
+				"relevant": "It'll take a weight off my mind",
+				"dueAt": "2025-11-10T23:59:00.000Z"
+			},
+			"card": null
+		}
+	},
+	{
+		"id": "old",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "dumped",
+		"text": "call the dentist",
+		"goals": [
+			{
+				"id": "g1",
+				"title": "Call the dentist",
+				"parentId": null,
+				"smart": {
+					"specific": "Call the dentist",
+					"measurable": "I've called",
+					"minutes": 10,
+					"relevant": null,
+					"dueAt": "2025-11-06T10:00:00.000Z"
+				},
+				"card": {
+					"id": "c1",
+					"about": "relevant",
+					"question": "Why does this matter?",
+					"options": [
+						{
+							"id": "o1",
+							"label": "My health matters",
+							"effect": {
+								"kind": "set",
+								"patch": {
+									"relevant": "My health matters"
+								}
+							}
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"id": "e54",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "dumped",
+		"text": "buy stamps\nsort out my taxes",
+		"goals": [
+			{
+				"id": "e51",
+				"title": "Buy stamps",
+				"parentId": null,
+				"smart": {
+					"specific": "Buy stamps",
+					"measurable": "It's ordered",
+					"minutes": 5,
+					"relevant": "I need it soon",
+					"dueAt": "2025-11-07T23:59:00.000Z"
+				},
+				"card": null
+			},
+			{
+				"id": "e52",
+				"title": "Sort out my taxes",
+				"parentId": null,
+				"smart": {
+					"specific": null,
+					"measurable": null,
+					"minutes": 120,
+					"relevant": "There could be a fine or late fee",
+					"dueAt": null
+				},
+				"card": null
+			},
+			{
+				"id": "e53",
+				"title": "Find where the paperwork for my taxes is",
+				"parentId": "e52",
+				"smart": {
+					"specific": "Find where the paperwork for my taxes is",
+					"measurable": "That one step is done",
+					"minutes": 5,
+					"relevant": "Part of “Sort out my taxes”",
+					"dueAt": "2025-11-08T23:59:00.000Z"
+				},
+				"card": null
+			}
+		]
+	},
+	{
+		"id": "e55",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "removed",
+		"goalId": "e51"
+	},
+	{
+		"id": "e56",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "agreed",
+		"goalId": "e53"
+	},
+	{
+		"id": "e57",
+		"at": "2025-11-07T10:00:00.000Z",
+		"type": "putBack",
+		"goalId": "e53"
+	}
+]

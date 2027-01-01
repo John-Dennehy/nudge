@@ -1,6 +1,7 @@
 import { describeMinutes } from './dates'
+import { kindOf, parentOf } from './kinds'
+import { JUST_TWO_MINUTES, wayInto } from './olderSteps'
 import { shorten } from './shortName'
-import { JUST_TWO_MINUTES, wayInto } from './templates'
 import type { Goal, NudgeState } from './types'
 
 /** The most of a name that goes on a note. */
@@ -12,9 +13,6 @@ export interface Words {
 	/** How to begin, when the heading is the bigger goal. Null when the heading is the thing to do. */
 	wayIn: string | null
 }
-
-export const parentOf = (goal: Goal, state: NudgeState): Goal | undefined =>
-	goal.parentId ? state.goals[goal.parentId] : undefined
 
 /**
  * A step such as "Give it just two minutes" doesn't say what it's about, so the goal it's for is the
@@ -36,7 +34,8 @@ export function wordsForEach(goals: readonly Goal[], state: NudgeState): Words[]
 		const goal = goals[i] as Goal
 		const parent = parentOf(goal, state)
 		const isShared = alone.some((other, j) => i !== j && other.heading === words.heading)
-		const clearer = isShared && parent && !words.wayIn
+		// A long-term goal is never something to do now, so it's never the heading.
+		const clearer = isShared && parent && !words.wayIn && kindOf(parent) !== 'goal'
 		return clearer ? { heading: parent.title, wayIn: goal.title } : words
 	})
 	const short = whole.map(({ heading }) => shorten(heading, MOST_ON_A_NOTE))

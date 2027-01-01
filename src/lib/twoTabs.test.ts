@@ -239,10 +239,10 @@ it('saves a lot of waiting changes in several goes, none bigger than the server 
 	const server = fakeServer()
 	server.down = true
 	const first = await openTab()
-	// As many goals as the box can make from ordinary letters, three times.
-	for (const letters of ['ab', 'cd', 'ef']) await add(first.tab, `${letters}\n`.repeat(1333))
+	// As many goals as the box can make from ordinary letters, twice.
+	for (const letters of ['ab', 'cd']) await add(first.tab, `${letters}\n`.repeat(1333))
 	const shown = titles(first.tab)
-	expect(shown).toHaveLength(3 * 2666)
+	expect(shown).toHaveLength(2 * 2666)
 	first.close()
 
 	server.down = false

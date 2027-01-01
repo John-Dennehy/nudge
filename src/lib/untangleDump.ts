@@ -10,13 +10,12 @@ export async function untangleDump(
 ): Promise<Draft[]> {
 	const options = {
 		now: new Date(),
-		minutesFactor: calibration.minutesFactor,
 		comfortMinutes: calibration.comfortMinutes,
 	}
 	if (ai) {
 		try {
 			const { suggestions } = await suggestGoals({ data: { text } })
-			if (suggestions?.length) return suggestions.map((s) => draftFromSuggestion(s, options))
+			if (suggestions?.length) return suggestions.map((s) => draftFromSuggestion(s, text, options))
 		} catch {
 			// Fall through to the built-in rules.
 		}

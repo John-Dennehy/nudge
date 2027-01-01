@@ -19,5 +19,6 @@ Nudge needs to sync between devices, let the server check every change, count Qu
 ## Consequences
 
 - Quiet Progress, calibration and "what happened today" are all worked out from the journal, so they can't drift.
+- Every new kind of change has to leave older open tabs working. [ADR 10](0010-tasks-jobs-and-goals.md) says how that's checked.
 - Journals grow forever; a space is capped at 20,000 events, which is years of normal use.
 - The roadmap's original choice of SQLite was dropped, because serverless hosting doesn't keep local files.

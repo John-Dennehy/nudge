@@ -7,7 +7,7 @@ Nudge turns a messy brain dump into small SMART goals without ever showing a for
 ## How it works
 
 1. **Dump it.** Write anything, however messy. Nudge splits it into separate goals, strips the "I really need to", spots dates like "by Friday" and guesses sizes.
-2. **Answer one question at a time.** Each goal needs five parts before it can start: the first physical action, what done looks like, a size, a due date and why it matters. Nudge asks for whatever it couldn't guess, one card at a time. Big goals get small first steps instead, and Nudge asks for the next step when each one is done.
+2. **Nudge guesses the rest.** Quick tasks get a first action, what done looks like, a size, a due date and why it matters. Bigger jobs and long-term goals get one small step at a time, and the next comes by itself. Tap anything to change it.
 3. **Pick one thing.** Say how much energy you have, and Nudge offers two to four options (due soon, a quick win, something weighing on you, a step towards something bigger), each with a reason.
 4. **Learn from how it went.** Mark it done, or failed. Anything not done by its date fails by itself, recording whether it was never started or ran out of time. Reflecting is optional. Nudge aims for goals you usually manage but not always, and says in plain words whenever it adjusts.
 
@@ -21,9 +21,13 @@ src/
 │   ├── events.ts         The journal's event types, as zod schemas
 │   ├── journal.ts        apply() and replay(): the rules every change must follow
 │   ├── decide.ts         Commands → events: ids, next questions, write-ins, deadlines
-│   ├── cards.ts          Clarification Cards for each missing part, steps and next steps
-│   ├── untangle.ts       The offline engine: brain dump → drafts
-│   ├── templates.ts      Starter steps and answers for common kinds of task
+│   ├── ideas.ts          Hears each separate thing in a brain dump, with its day and reason
+│   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is
+│   ├── guess.ts          Fills in every part of a draft, and says which are guesses
+│   ├── playbooks.ts      Signs and first steps for bigger jobs and long-term goals
+│   ├── smallTasks.ts     Sizes and endings for everyday quick tasks
+│   ├── steps.ts          Each next step of something bigger
+│   ├── cards.ts          "Is that all of it?", and questions older goals still have
 │   ├── dates.ts          "by Friday", "in 3 days", "half an hour"
 │   ├── calibration.ts    Learning from the pattern of results
 │   ├── nudges.ts         Energy-led suggestions

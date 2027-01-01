@@ -4,7 +4,7 @@ import { eventSchema } from '../events'
 import { listGoals } from '../journal'
 import { MAX_GOALS, MAX_SAVE_BYTES, MAX_TEXT, sizeOf } from '../limits'
 import type { NudgeEvent } from '../types'
-import { draftFromSuggestion } from '../untangle'
+import { draftFromSuggestion, untangle } from '../untangle'
 import { context, NOW, session } from './helpers'
 
 /** What the add box takes. */
@@ -35,6 +35,15 @@ describe('limits', () => {
 		})
 	}
 
+	it('leave room for the biggest dump the box can make, with ids as long as real ones', () => {
+		const ctx = { ...context(), newId: () => crypto.randomUUID() }
+		const goals = untangle(fill('ß;'), { now: NOW }).flatMap((draft) => draftToGoals(draft, ctx))
+		expect(goals).toHaveLength(MAX_GOALS)
+		expectTaken([
+			{ id: ctx.newId(), at: NOW.toISOString(), type: 'dumped', text: fill('ß;'), goals },
+		])
+	})
+
 	it('take everything that can happen to a thought that fills the box', () => {
 		const s = session()
 		s.dump(`sort out tax-${'x'.repeat(BOX - 13)}`)
@@ -42,7 +51,6 @@ describe('limits', () => {
 		if (!big || !step) throw new Error('No goals')
 		expect(big.title).toHaveLength(BOX)
 		s.run({ type: 'finish', goalId: step.id, outcome: 'succeeded' })
-		s.choose(big.title, /^Open the website/)
 		let latest = listGoals(s.state()).at(-1)
 		// Trying again puts "Just start:" in front of the last try.
 		for (let i = 0; i < 20 && latest; i++) {
@@ -66,7 +74,7 @@ describe('limits', () => {
 			starters: [1, 2, 3].map((n) => ({ title: `${n}`.repeat(160), minutes: 60 })),
 		}
 		const drafts = Array.from({ length: 20 }, () =>
-			draftFromSuggestion(suggestion, { now: NOW, minutesFactor: 1.5 }),
+			draftFromSuggestion(suggestion, 'typed', { now: NOW }),
 		)
 		const ctx = context()
 		const goals = drafts.flatMap((draft) => draftToGoals(draft, ctx))

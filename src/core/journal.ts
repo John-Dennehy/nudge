@@ -1,4 +1,13 @@
-import type { Goal, GoalSource, NewGoal, NudgeEvent, NudgeState, Smart } from './types'
+import type {
+	Goal,
+	GoalSource,
+	GoalStatus,
+	Guesses,
+	NewGoal,
+	NudgeEvent,
+	NudgeState,
+	Smart,
+} from './types'
 
 export type ApplyResult = { ok: true; state: NudgeState } | { ok: false; reason: string }
 
@@ -28,6 +37,10 @@ function createGoal(
 		status: hasSteps ? 'split' : isComplete(goal.smart) && !goal.card ? 'ready' : 'shaping',
 		parentId: goal.parentId,
 		smart: goal.smart,
+		kind: goal.kind ?? null,
+		guesses: goal.guesses ?? null,
+		pace: goal.pace ?? null,
+		ideas: goal.ideas ?? [],
 		card: goal.card,
 		source,
 		createdAt: at,
@@ -41,6 +54,25 @@ function createGoal(
 		retryOf,
 		reflection: null,
 	}
+}
+
+/** What's still a guess once the person has given some parts themselves. */
+export function withoutGuesses(guesses: Guesses | null, given: readonly string[]): Guesses | null {
+	if (!guesses) return null
+	return Object.fromEntries(Object.entries(guesses).filter(([part]) => !given.includes(part)))
+}
+
+const OPEN: readonly GoalStatus[] = ['shaping', 'ready', 'agreed']
+
+/** Steps of a bigger job or goal that haven't finished yet. */
+export const openSteps = (goals: NudgeState['goals'], parentId: string): Goal[] =>
+	Object.values(goals).filter((g) => g.parentId === parentId && OPEN.includes(g.status))
+
+/** Every goal a change is about, counting one that it takes the place of. */
+export function goalsIn(event: NudgeEvent): string[] {
+	if (!('goals' in event)) return [event.goalId]
+	const replaced = event.type === 'dumped' && event.replaces ? [event.replaces] : []
+	return [...event.goals.map(({ id }) => id), ...replaced]
 }
 
 const fail = (reason: string): ApplyResult => ({ ok: false, reason })
@@ -79,6 +111,18 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'imported': {
 			const problem = addGoals(event.goals, event.type === 'dumped' ? 'dump' : 'import')
 			if (problem) return fail(problem)
+			const replaced = event.type === 'dumped' && event.replaces ? goals[event.replaces] : null
+			if (event.type === 'dumped' && event.replaces) {
+				if (!replaced || ![...OPEN, 'split'].includes(replaced.status))
+					return fail('The goal to replace is not open')
+				// It's the same thing by another name, so it keeps its place and its age.
+				const arrived = order.splice(-event.goals.length)
+				order.splice(order.indexOf(replaced.id), 0, ...arrived)
+				for (const { id, parentId } of event.goals) {
+					const goal = goals[id]
+					if (goal && !parentId) goals[id] = { ...goal, createdAt: replaced.createdAt }
+				}
+			}
 			break
 		}
 
@@ -89,10 +133,20 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const { effect } = event
 			if (effect.kind === 'set') {
 				const smart = { ...goal.smart, ...effect.patch }
-				update(goal.id, { smart, card: null, status: isComplete(smart) ? 'ready' : 'shaping' })
+				const guesses = withoutGuesses(goal.guesses, Object.keys(effect.patch))
+				update(goal.id, {
+					smart,
+					guesses,
+					card: null,
+					status: isComplete(smart) ? 'ready' : 'shaping',
+				})
 			} else if (effect.kind === 'step') {
 				if (effect.step.parentId !== goal.id) return fail('A step must belong to its goal')
-				update(goal.id, { card: null, status: 'split' })
+				update(goal.id, {
+					card: null,
+					status: 'split',
+					ideas: goal.ideas.filter(({ title }) => title !== effect.step.title),
+				})
 				const problem = addGoals([effect.step], 'step')
 				if (problem) return fail(problem)
 			} else {
@@ -108,6 +162,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (goal.status !== 'shaping' && goal.status !== 'split') return fail('Nothing to ask about')
 			if (!event.card && goal.status === 'shaping')
 				return fail('A goal being shaped needs a question')
+			// Two devices can each finish the same step. Only the first brings up a next one.
+			if (event.auto && openSteps(goals, goal.id).length) return fail('It already has a next step')
 			update(goal.id, { card: event.card })
 			break
 		}
@@ -187,11 +243,27 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				return fail('Only a goal that is still open can be changed')
 			if (!event.title && !Object.keys(event.patch).length) return fail('Nothing to change')
 			const smart = { ...goal.smart, ...event.patch }
+			const given = Object.keys(event.patch)
 			const nowReady = goal.status === 'shaping' && isComplete(smart)
 			update(goal.id, {
 				smart,
+				guesses: withoutGuesses(goal.guesses, given),
 				...(event.title ? { title: event.title } : {}),
 				...(nowReady ? { status: 'ready', card: null } : {}),
+			})
+			break
+		}
+
+		case 'reshaped': {
+			const goal = goals[event.goalId]
+			if (!goal) return fail('Unknown goal')
+			if (goal.status !== 'split') return fail('Only a bigger job or goal changes this way')
+			update(goal.id, {
+				smart: { ...goal.smart, ...event.patch },
+				guesses: event.guesses,
+				...(event.kind ? { kind: event.kind } : {}),
+				...(event.title ? { title: event.title } : {}),
+				...(event.pace ? { pace: event.pace } : {}),
 			})
 			break
 		}

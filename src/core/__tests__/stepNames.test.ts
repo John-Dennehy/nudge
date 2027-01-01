@@ -1,22 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { ideasFor } from '../playbooks'
 import { shorten, shortName } from '../shortName'
-import { kindOf, templateFor } from '../templates'
-import { untangle } from '../untangle'
-import { NOW } from './helpers'
 
-const stepsFor = (title: string) =>
-	templateFor(kindOf(title))
-		.starters(title)
-		.map((step) => step.title)
+const stepsFor = (title: string) => ideasFor(title, 'job').steps.map((step) => step.title)
 
 describe('step names', () => {
 	it.each([
 		['Sort out my taxes', 'Find where the paperwork for my taxes is'],
 		['Do the council tax', 'Find where the paperwork for the council tax is'],
-		[
-			'Organise our household budget',
-			'Open the website or app for our household budget and log in',
-		],
 		['Sort out PAYE tax', 'Find the paperwork'],
 		['Write my essay', 'Open a blank page and give my essay a title'],
 		['Finish the garden website', 'Open the garden website and read where I left off'],
@@ -52,21 +43,8 @@ describe('step names', () => {
 		'Sort out the tax and',
 		'Finish the report for',
 	])('use none of the words in “%s”, which would read badly', (title) => {
-		const wordless = templateFor(kindOf(title))
-			.starters('')
-			.map((step) => step.title)
-		expect(stepsFor(title)).toEqual(wordless)
-	})
-
-	it('hold for goals as they are typed', () => {
-		const typed =
-			'open the tax letter\nbook the car MOT tomorrow\nask the neighbours whether they would like the old garden furniture before it goes'
-		const steps = untangle(typed, { now: NOW }).map((draft) => draft.starters[0]?.title)
-		expect(steps).toEqual([
-			'Find the paperwork',
-			'Give it just two minutes',
-			'Give it just two minutes',
-		])
+		const withWords = /^Find where |^Open (?!it ).* read where |^Open a blank page and give /
+		expect(stepsFor(title).filter((step) => withWords.test(step))).toEqual([])
 	})
 })
 

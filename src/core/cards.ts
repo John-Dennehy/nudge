@@ -1,19 +1,13 @@
 import type { Calibration } from './calibration'
 import { describeMinutes, endOfDay } from './dates'
-import { kindOf, templateFor } from './templates'
-import type {
-	CardOption,
-	ClarificationCard,
-	Criterion,
-	NewGoal,
-	OptionEffect,
-	Smart,
-} from './types'
+import { ideasFor, WHATS_LEFT } from './playbooks'
+import { knownTask } from './smallTasks'
+import type { NextStep } from './steps'
+import type { CardOption, ClarificationCard, Criterion, OptionEffect, Smart } from './types'
 
 /**
  * Clarification Cards are retired (ADR 9): Nudge guesses every part instead. What's left answers
- * questions older goals are still waiting on, and offers the next step after a step of a bigger
- * goal finishes.
+ * questions older goals are still waiting on, and checks whether a bigger job is finished.
  */
 
 export interface CardContext {
@@ -51,26 +45,21 @@ const card = (
 const scaled = (minutes: number, ctx: CardContext) =>
 	Math.max(2, Math.round(minutes * ctx.calibration.minutesFactor))
 
-/** After a step of a bigger goal finishes: what's next, or is it done? */
-export function nextStepCard(
-	title: string,
-	stepsDone: string[],
-	ctx: CardContext,
-): ClarificationCard {
-	const starters = templateFor(kindOf(title))
-		.starters(title)
-		.filter((s) => !stepsDone.includes(s.title))
-		.slice(0, 3)
+const THATS_ALL = "That's all of it"
+const MORE_TO_DO = 'There’s more to do'
+
+/** Once the last step Nudge knows of is done, only the person can say whether that's all of it. */
+export function isThatAllCard(title: string, ctx: CardContext): ClarificationCard {
+	return card(ctx, 'next', `Is that all of “${title}”?`, [
+		option(ctx, THATS_ALL, { kind: 'complete' }, 'Mark the whole thing as done'),
+		option(ctx, MORE_TO_DO, { kind: 'step', title: WHATS_LEFT.title, minutes: WHATS_LEFT.minutes }),
+	])
+}
+
+/** A question Nudge answers itself, to bring up a next step without asking anything. */
+export function chosenStepCard(title: string, step: NextStep, ctx: CardContext): ClarificationCard {
 	return card(ctx, 'next', `What's the next small step for “${title}”?`, [
-		...starters.map((s) =>
-			option(
-				ctx,
-				s.title,
-				{ kind: 'step', title: s.title, minutes: scaled(s.minutes, ctx) },
-				`About ${describeMinutes(scaled(s.minutes, ctx))}`,
-			),
-		),
-		option(ctx, "That's all of it", { kind: 'complete' }, 'Mark the whole thing as done'),
+		option(ctx, step.title, { kind: 'step', title: step.title, minutes: step.minutes }),
 	])
 }
 
@@ -91,6 +80,14 @@ function dueOptions(ctx: CardContext): CardOption[] {
 	})
 }
 
+const DONE_OPTIONS = ['The first bit is done', 'It looks better than before']
+const WHY_OPTIONS = [
+	"Someone's counting on it",
+	"It'll take a weight off my mind",
+	'It moves something bigger forward',
+	"It's good for future me",
+]
+
 /** The question for one missing part. */
 export function partCard(
 	part: Criterion,
@@ -98,14 +95,14 @@ export function partCard(
 	smart: Smart,
 	ctx: CardContext,
 ): ClarificationCard {
-	const template = templateFor(kindOf(title))
+	const ideas = ideasFor(title, 'job')
 	switch (part) {
 		case 'specific':
 			return card(
 				ctx,
 				part,
 				"What's the very first thing you'd physically do?",
-				template.starters(title).map((s) =>
+				ideas.steps.map((s) =>
 					option(ctx, s.title, {
 						kind: 'set',
 						patch: {
@@ -120,9 +117,9 @@ export function partCard(
 				ctx,
 				part,
 				'How will you know it’s done?',
-				template
-					.doneOptions(title)
-					.map((text) => option(ctx, text, { kind: 'set', patch: { measurable: text } })),
+				[...new Set([knownTask(title)?.doneWhen ?? ideas.sign, ...DONE_OPTIONS])].map((text) =>
+					option(ctx, text, { kind: 'set', patch: { measurable: text } }),
+				),
 			)
 		case 'minutes': {
 			const sizes = [5, 15, 30, 60].map((m) => scaled(m, ctx))
@@ -142,9 +139,7 @@ export function partCard(
 				ctx,
 				part,
 				'Why does this matter to you?',
-				template.whyOptions
-					.slice(0, 4)
-					.map((why) => option(ctx, why, { kind: 'set', patch: { relevant: why } })),
+				WHY_OPTIONS.map((why) => option(ctx, why, { kind: 'set', patch: { relevant: why } })),
 			)
 	}
 }
@@ -155,39 +150,16 @@ export function nextCard(title: string, smart: Smart, ctx: CardContext): Clarifi
 	return part ? partCard(part, title, smart, ctx) : null
 }
 
-/** A step under a bigger goal. Steps are small by design, so all five parts are filled in. */
-export function makeStep(
-	parent: { id: string; title: string; smart: Smart },
-	title: string,
-	minutes: number,
-	ctx: CardContext,
-): NewGoal {
-	const tomorrow = endOfDay(ctx.now, 1)
-	const parentDue = parent.smart.dueAt ? new Date(parent.smart.dueAt) : null
-	const due = parentDue && parentDue < tomorrow && parentDue > ctx.now ? parentDue : tomorrow
-	return {
-		id: ctx.newId(),
-		title,
-		parentId: parent.id,
-		smart: {
-			specific: title,
-			measurable: templateFor(kindOf(title)).doneWhen(title) ?? 'That one step is done',
-			minutes,
-			relevant: `Part of “${parent.title}”`,
-			dueAt: due.toISOString(),
-		},
-		card: null,
-	}
-}
-
 /** Every fixed question, for the plain-English check. */
 export const CARD_QUESTIONS = [
-	"That's all of it",
+	THATS_ALL,
+	MORE_TO_DO,
+	...DONE_OPTIONS,
+	...WHY_OPTIONS,
 	'Mark the whole thing as done',
 	"What's the very first thing you'd physically do?",
 	'How will you know it’s done?',
 	'Roughly how long will it take?',
 	'When should this be done by?',
 	'Why does this matter to you?',
-	'That one step is done',
 ]

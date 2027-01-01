@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calibrate } from '@/core/calibration'
 import { type Command, type Decision, decide } from '@/core/decide'
-import { apply, emptyState, replay } from '@/core/journal'
+import { apply, emptyState, goalsIn, replay } from '@/core/journal'
 import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { appendEvents, loadJournal, wentQuiet } from './askServer'
@@ -109,7 +109,7 @@ function canSend({ confirmed, pending }: Copy, refused: ReadonlySet<string>): Nu
 	const stuck = new Set<string>()
 	let state = safeReplay(confirmed)
 	return pending.filter((event) => {
-		const goals = 'goals' in event ? event.goals.map((goal) => goal.id) : [event.goalId]
+		const goals = goalsIn(event)
 		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
 		const result = waits ? null : apply(state, event)
 		if (result?.ok) state = result.state
@@ -139,11 +139,7 @@ function dropOldPicks(
 ): NudgeEvent[] {
 	const newest = confirmed.filter((e) => e.type === 'agreed').at(-1)
 	if (!refused.size || !newest) return pending
-	const waiting = new Set(
-		pending.flatMap((e) =>
-			!refused.has(e.id) ? [] : 'goals' in e ? e.goals.map((goal) => goal.id) : [e.goalId],
-		),
-	)
+	const waiting = new Set(pending.flatMap((e) => (refused.has(e.id) ? goalsIn(e) : [])))
 	for (const e of pending) if (e.type === 'finished') waiting.delete(e.goalId)
 	return pending.filter(
 		(e) =>

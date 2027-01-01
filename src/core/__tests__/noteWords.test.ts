@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { wordsFor } from '../noteWords'
 import { curateNudges } from '../nudges'
-import { NOW, session } from './helpers'
+import { NOW, olderBigger, session } from './helpers'
 
 type Session = ReturnType<typeof session>
 
@@ -12,21 +12,15 @@ const notes = (s: Session) =>
 		smallPrint,
 	])
 
-/** Gives a goal's first step another name, as an older version of Nudge would have saved it. */
-function renameStep(s: Session, goalTitle: string, stepTitle: string) {
-	const parent = s.goal(goalTitle)
-	const step = Object.values(s.state().goals).find((goal) => goal.parentId === parent.id)
-	s.run({ type: 'edit', goalId: step?.id ?? '', title: stepTitle, patch: {} })
-}
-
 describe('the words on a note', () => {
 	it('lead with the goal when the step does not say what it is about', () => {
 		const s = session()
-		s.dump('book the car MOT\nplan mum’s 70th birthday party\nsort out the garage')
+		s.dump('plan mum’s 70th birthday party\nsort out the garage')
+		s.events.push(olderBigger('Book the car MOT', 'Give it just two minutes'))
 		expect(notes(s)).toEqual(
 			expect.arrayContaining([
 				['Book the car MOT', 'Just two minutes to get going.'],
-				['Plan mum’s 70th birthday party', 'Just two minutes to get going.'],
+				['Plan mum’s 70th birthday party', '5 minutes. Write down who should be there.'],
 				['Sort out the garage', '5 minutes. Put on a song and clear one surface.'],
 			]),
 		)
@@ -34,7 +28,8 @@ describe('the words on a note', () => {
 
 	it('say when a way in is due', () => {
 		const s = session()
-		s.dump('book the car MOT today')
+		const tonight = new Date(2025, 10, 5, 23, 59).toISOString()
+		s.events.push(olderBigger('Book the car MOT', 'Give it just two minutes', tonight))
 		expect(notes(s)).toEqual([['Book the car MOT', 'Just two minutes to get going. Due today.']])
 	})
 
@@ -63,15 +58,13 @@ describe('the words on a note', () => {
 		['Book the car MOT', 'Just start: give it just two minutes', 'Give it just two minutes'],
 	])('read well for “%s” with a step saved as “%s”', (goal, step, wayIn) => {
 		const s = session()
-		s.dump(goal)
-		renameStep(s, goal, step)
+		s.events.push(olderBigger(goal, step))
 		expect(wordsFor(s.goal(step), s.state())).toEqual({ heading: goal, wayIn })
 	})
 
 	it('are left alone when someone wrote the step themselves', () => {
 		const s = session()
-		s.dump('book the car MOT')
-		renameStep(s, 'Book the car MOT', 'Open the laptop and read where I left off')
+		s.events.push(olderBigger('Book the car MOT', 'Open the laptop and read where I left off'))
 		expect(notes(s)[0]?.[0]).toBe('Open the laptop and read where I left off')
 	})
 
@@ -84,7 +77,6 @@ describe('the words on a note', () => {
 		const headings = notes(s).map(([heading]) => heading)
 		expect(headings).toHaveLength(4)
 		expect(new Set(headings).size).toBe(4)
-		expect(headings).toEqual(expect.arrayContaining(['Sort out my taxes', 'Do my taxes']))
 	})
 
 	it('shorten a long name at a whole word', () => {

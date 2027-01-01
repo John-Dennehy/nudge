@@ -1,0 +1,130 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+
+/** Quick tasks, bigger jobs and long-term goals: seeing what Nudge made of them, and changing it. */
+
+async function add(page: Page, text: string) {
+	await page.goto('/')
+	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(page.getByRole('heading', { name: /^Everything/ })).toBeVisible()
+}
+
+const notes = (page: Page) => page.getByRole('list', { name: 'Suggestions' })
+const list = (page: Page) => page.getByRole('region', { name: /^Everything/ })
+const form = (page: Page) => page.getByRole('form', { name: 'Change this goal' })
+const pick = (within: Locator, kind: string) => within.getByText(kind, { exact: true }).click()
+const save = (page: Page) => form(page).getByRole('button', { name: 'Save' }).click()
+
+test('a long-term goal is kept in the list, and only its step is offered', async ({ page }) => {
+	await add(page, 'get fit')
+	await expect(notes(page)).toContainText('Go once round the block')
+	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
+	await expect(list(page)).toContainText('A long-term goal. Nudge will ask if you still want it')
+	await expect(page.getByText(/SMART/)).toHaveCount(0)
+})
+
+test('the guesses are marked, and one you change is yours', async ({ page }) => {
+	await add(page, 'get fit')
+	await list(page).getByRole('button', { name: 'Get fit', exact: true }).click()
+	const sign = form(page).getByLabel('You’ll know you’re there when')
+	await expect(sign).toHaveAccessibleDescription('Nudge’s guess')
+	await expect(form(page).getByLabel('Why it matters')).toHaveAccessibleDescription(
+		'Nudge isn’t sure',
+	)
+	await expect(form(page).getByLabel('Minutes')).toHaveCount(0)
+	await sign.fill('I can run for the bus')
+	await save(page)
+	await expect(form(page)).toHaveCount(0)
+
+	await page.reload()
+	await list(page).getByRole('button', { name: 'Get fit', exact: true }).click()
+	await expect(sign).toHaveValue('I can run for the bus')
+	await expect(sign).toHaveAccessibleDescription('')
+})
+
+test('Nudge can be told it got the kind wrong, either way', async ({ page }) => {
+	await add(page, 'sing in the choir')
+	await list(page)
+		.getByRole('button', { name: /^Sing in the choir/ })
+		.click()
+	await pick(form(page), 'A long-term goal')
+	await save(page)
+	await expect(list(page)).toContainText('A long-term goal. Nudge will ask')
+	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
+	await expect(notes(page)).not.toContainText('Sing in the choir')
+
+	await list(page).getByRole('button', { name: 'Sing in the choir', exact: true }).click()
+	await pick(form(page), 'A quick task')
+	await save(page)
+	await expect(notes(page)).toContainText('Sing in the choir')
+	await expect(list(page).getByRole('listitem')).toHaveCount(1)
+})
+
+test('a miss fails the step, never the goal, and another way in is ready', async ({ page }) => {
+	await add(page, 'get fit')
+	await notes(page).getByRole('button').first().click()
+	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
+	const feedback = page.getByTestId('feedback')
+	await expect(feedback).toContainText('There’s another way in')
+	await expect(feedback.getByRole('checkbox')).toHaveCount(0)
+	await feedback.getByRole('button', { name: 'Skip the questions' }).click()
+	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
+	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
+	await expect(notes(page)).not.toContainText('Go once round the block')
+
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await expect(page.getByText('Go once round the block, for “Get fit”')).toBeVisible()
+})
+
+test('only the person says a long-term goal is reached', async ({ page }) => {
+	await add(page, 'get fit')
+	await list(page)
+		.getByRole('button', { name: /^I’ve got there/ })
+		.click()
+	await expect(list(page)).toHaveCount(0)
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await expect(page.getByText('1 thing done')).toBeVisible()
+})
+
+test('after a few weeks it asks once if you still want it, with an easy yes', async ({ page }) => {
+	await page.clock.install()
+	await add(page, 'get fit')
+	await expect(list(page).getByText('Still want this?')).toHaveCount(0)
+	await page.clock.fastForward(30 * 24 * 60 * 60 * 1000)
+	await page.reload()
+	await expect(list(page).getByText('Still want this?')).toBeVisible()
+	await list(page).getByRole('button', { name: 'Yes, keep it' }).click()
+	await expect(list(page).getByText('Still want this?')).toHaveCount(0)
+	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
+})
+
+test('a day Nudge guessed says maybe, and is never one of "more due today"', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 780 })
+	await add(page, ['mum', 'dad', 'Jo', 'Sam', 'Priya'].map((who) => `call ${who}`).join('\n'))
+	await expect(
+		list(page).getByRole('button', { name: /^Call mum · 5 min · maybe (today|tomorrow)$/ }),
+	).toBeVisible()
+	await expect(page.getByText(/more due/)).toHaveCount(0)
+	await expect(notes(page)).not.toContainText(/due/i)
+})
+
+for (const width of [320, 390, 1366]) {
+	for (const colorScheme of ['light', 'dark'] as const) {
+		test(`changing each kind fits and is accessible at ${width} wide in ${colorScheme}`, async ({
+			page,
+		}) => {
+			await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+			await page.setViewportSize({ width, height: 780 })
+			await add(page, 'get fit\nsort the garage\ncall mum')
+			for (const name of ['Get fit', /^Sort the garage/, /^Call mum/])
+				await list(page).getByRole('button', { name, exact: true }).click()
+			await expect(form(page)).toHaveCount(3)
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				width,
+			)
+			const { violations } = await new AxeBuilder({ page }).analyze()
+			expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([])
+		})
+	}
+}

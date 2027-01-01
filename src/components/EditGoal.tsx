@@ -1,0 +1,186 @@
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { Choice } from '@/components/molecules/Choice'
+import { fromDateInput, toDateInput } from '@/core/dates'
+import type { Change } from '@/core/decide'
+import { KIND_NAMES, kindOf } from '@/core/kinds'
+import { MAX_TEXT } from '@/core/limits'
+import { shortName } from '@/core/shortName'
+import type { EditPatch, Goal, GoalKind, Part } from '@/core/types'
+
+interface Props {
+	goal: Goal
+	/** Saves a change and returns a problem to show, or null when it worked. */
+	onSave: (change: Change) => string | null
+	onCancel: () => void
+}
+
+const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
+
+/** The most letters a part of a goal usually has. */
+const USUAL_LONGEST = 200
+const MOST_MINUTES = 600
+
+/** A part longer than usual came from a long thought, and has to stay possible to change. */
+const room = (was: string) => (was.length > USUAL_LONGEST ? MAX_TEXT : USUAL_LONGEST)
+
+/** What each part is called, for each kind of thing. A part that isn't here doesn't apply to it. */
+const LABELS: Record<GoalKind, Partial<Record<Part | 'title', string>>> = {
+	task: {
+		title: 'What it is',
+		specific: 'First thing to do',
+		measurable: 'Done when',
+		minutes: 'Minutes',
+		dueAt: 'Done by',
+		relevant: 'Why it matters',
+	},
+	job: {
+		title: 'What it is',
+		measurable: 'Done when',
+		dueAt: 'Done by, or look at it again',
+		relevant: 'Why it matters',
+	},
+	goal: {
+		title: 'Where you want to get to',
+		measurable: 'You’ll know you’re there when',
+		pace: 'A pace that suits you',
+		dueAt: 'Get there by, or look at it again',
+		relevant: 'Why it matters',
+	},
+}
+
+/** How sure Nudge is of a part it filled in. */
+const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }
+
+const KIND_CHOICES = Object.entries(KIND_NAMES) as [GoalKind, string][]
+
+/** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
+export function EditGoal({ goal, onSave, onCancel }: Props) {
+	const id = useId()
+	const { smart } = goal
+	const was = {
+		title: goal.title,
+		specific: smart.specific ?? '',
+		measurable: smart.measurable ?? '',
+		minutes: smart.minutes ? String(smart.minutes) : '',
+		dueAt: smart.dueAt ? toDateInput(smart.dueAt) : '',
+		relevant: smart.relevant ?? '',
+		pace: goal.pace ?? '',
+	}
+	type Field = keyof typeof was
+	const [now, setNow] = useState(was)
+	const [kind, setKind] = useState(kindOf(goal))
+	const [problem, setProblem] = useState<string | null>(null)
+	const isAnotherKind = kind !== kindOf(goal)
+	const labels = LABELS[kind]
+
+	const save = (e: FormEvent) => {
+		e.preventDefault()
+		const changed = (field: Field) => {
+			const words = now[field].trim()
+			return words && words !== was[field] && (field === 'title' || !isAnotherKind) ? words : null
+		}
+		const patch: EditPatch = {}
+		for (const part of ['specific', 'measurable', 'relevant'] as const) {
+			const words = changed(part)
+			if (words) patch[part] = words
+		}
+		const minutes = changed('minutes')
+		if (minutes) {
+			const count = Math.round(Number(minutes))
+			if (!Number.isFinite(count) || count < 1) return setProblem('Minutes needs to be a number.')
+			patch.minutes = count
+		}
+		const day = changed('dueAt')
+		if (day) {
+			const dueAt = fromDateInput(day)
+			if (!dueAt) return setProblem('Pick a day from the calendar.')
+			patch.dueAt = dueAt.toISOString()
+		}
+		const title = changed('title') ?? undefined
+		const pace = changed('pace') ?? undefined
+		if (!title && !pace && !isAnotherKind && !Object.keys(patch).length) return onCancel()
+		setProblem(onSave({ title, pace, patch, ...(isAnotherKind ? { kind } : {}) }))
+	}
+
+	const field = (name: Field, more?: React.ComponentProps<'input'>): ReactNode => {
+		const label = labels[name]
+		const trust = name === 'title' ? undefined : goal.guesses?.[name]
+		if (!label) return null
+		return (
+			<div className="space-y-1">
+				<div className="flex flex-wrap justify-between gap-x-3">
+					<label htmlFor={`${id}-${name}`} className="eyebrow">
+						{label}
+					</label>
+					{trust && (
+						<span id={`${id}-${name}-guess`} className="text-sm text-muted">
+							{GUESS[trust]}
+						</span>
+					)}
+				</div>
+				<input
+					id={`${id}-${name}`}
+					className={FIELD}
+					value={now[name]}
+					maxLength={room(was[name])}
+					aria-describedby={trust ? `${id}-${name}-guess` : undefined}
+					onChange={(e) => setNow({ ...now, [name]: e.target.value })}
+					{...more}
+				/>
+			</div>
+		)
+	}
+
+	return (
+		<form
+			onSubmit={save}
+			className="mt-3 grid gap-3 sm:grid-cols-2"
+			aria-label={`Change this goal: “${shortName(goal.title)}”`}
+		>
+			{/* A step belongs to something bigger, so it's always a quick one. */}
+			{!goal.parentId && (
+				<div className="sm:col-span-2">
+					<Choice
+						label={`What kind of thing is it?${goal.guesses?.kind === 'unsure' ? ` ${GUESS.unsure}.` : ''}`}
+						value={kind}
+						options={KIND_CHOICES}
+						onChange={setKind}
+					/>
+				</div>
+			)}
+			{field('title')}
+			{isAnotherKind ? (
+				<p className="self-end text-muted">
+					Nudge will guess the rest again. Anything you told it yourself stays.
+				</p>
+			) : (
+				<>
+					{field('specific')}
+					{field('measurable')}
+					{field('pace')}
+					{field('minutes', {
+						type: 'number',
+						inputMode: 'numeric',
+						min: 1,
+						max: Math.max(MOST_MINUTES, smart.minutes ?? 0),
+					})}
+					{field('dueAt', { type: 'date' })}
+					{field('relevant')}
+				</>
+			)}
+			{problem && (
+				<p role="alert" className="text-sm font-bold text-ink sm:col-span-2">
+					{problem}
+				</p>
+			)}
+			<div className="flex gap-2 sm:col-span-2">
+				<button type="submit" className="btn-primary">
+					Save
+				</button>
+				<button type="button" className="btn-ghost" onClick={onCancel}>
+					Cancel
+				</button>
+			</div>
+		</form>
+	)
+}

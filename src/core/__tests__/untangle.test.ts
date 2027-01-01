@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cleanIdea, sizeUp, splitIdeas, untangle } from '../untangle'
+import { cleanIdea, hearWhen, hearWhy, splitIdeas } from '../ideas'
+import { draftFromSuggestion, type Suggestion, untangle } from '../untangle'
 import { NOW } from './helpers'
 
 describe('splitIdeas', () => {
@@ -11,36 +12,77 @@ describe('splitIdeas', () => {
 
 	it('keeps "and" inside a single thing', () => {
 		expect(splitIdeas('buy salt and pepper')).toEqual(['Buy salt and pepper'])
+		expect(splitIdeas('wash the car and hoover it')).toEqual(['Wash the car and hoover it'])
+		expect(splitIdeas('ring the council about the bin and ask for a new one')).toHaveLength(1)
 	})
 
 	it('drops filler words', () => {
 		expect(cleanIdea('ugh I really need to text Jo!!')).toBe('Text Jo')
 		expect(cleanIdea("don't forget to water the plants")).toBe('Water the plants')
+		expect(cleanIdea('I still haven’t done my tax return')).toBe('Do my tax return')
+	})
+
+	it.each([
+		[
+			"so I've been thinking I really need to call the bank about the loan and the kids need new shoes and I still haven't done my tax return",
+			['Call the bank about the loan', 'The kids need new shoes', 'Do my tax return'],
+		],
+		[
+			'um right so I keep meaning to ring the doctor about my knee but I never get round to it and oh I need to buy a card for Dave',
+			['Ring the doctor about my knee', 'Buy a card for Dave'],
+		],
+		[
+			"I don't know where to start there's the washing and the dishes and I haven't replied to Priya and work is a nightmare",
+			['The washing', 'The dishes', 'Reply to Priya', 'Work is a nightmare'],
+		],
+		["dentist, gas bill, mum's birthday", ['Dentist', 'Gas bill', "Mum's birthday"]],
+	])('hears each thing in a ramble or a list: %s', (said, heard) => {
+		expect(splitIdeas(said)).toEqual(heard)
+	})
+
+	it('keeps a reason with what it’s for', () => {
+		const said = 'tidy the living room so the kids can play'
+		expect(splitIdeas(said)).toHaveLength(1)
+		expect(hearWhy(said)).toBe('So the kids can play')
+	})
+
+	it('keeps words with nothing to do in them if there’s nothing else', () => {
+		expect(splitIdeas("I don't know where to start")).toHaveLength(1)
 	})
 })
 
-describe('sizeUp', () => {
-	it('spots big goals and quick actions', () => {
-		expect(sizeUp('Sort out my taxes').big).toBe(true)
-		expect(sizeUp('Call the dentist')).toEqual({ minutes: 5, big: false })
-		expect(sizeUp('Tidy the desk').big).toBe(false)
+describe('hearWhen', () => {
+	it.each([
+		['Reply to Sam about the weekend'],
+		['Email Karen about the meeting on Thursday'],
+		['Ask Dan if he can do Tuesday'],
+		['Plan the weekend'],
+		['Buy sun cream'],
+	])('leaves “%s” whole, as the day is part of what it’s about', (idea) => {
+		expect(hearWhen(idea, NOW)).toEqual({ title: idea, dueAt: null })
+	})
+
+	it.each([
+		['Call mum tomorrow morning', 'Call mum in the morning', 6],
+		['Dentist appointment Friday at 3pm', 'Dentist appointment at 3pm', 7],
+		['Water the plants every Sunday', 'Water the plants every Sunday', 9],
+		['Buy sun cream for Friday', 'Buy sun cream', 7],
+		["Mum's birthday is on the 14th", "Mum's birthday", 14],
+		["Finish the slides for tomorrow's talk", "Finish the slides for tomorrow's talk", 6],
+	])('hears the day in “%s”', (idea, title, date) => {
+		const heard = hearWhen(idea, NOW)
+		expect(heard.title).toBe(title)
+		expect(heard.dueAt?.getDate()).toBe(date)
 	})
 })
 
 describe('untangle', () => {
-	it('guesses what it can and leaves the rest for questions', () => {
+	it('keeps what was said apart from what will be guessed', () => {
 		const [call, taxes] = untangle('call the dentist by Friday\nsort out my taxes', { now: NOW })
-		expect(call).toMatchObject({
-			title: 'Call the dentist',
-			big: false,
-			specific: 'Call the dentist',
-			measurable: 'The call is made',
-			minutes: 5,
-			relevant: null,
-		})
-		expect(new Date(call?.dueAt ?? '').getDate()).toBe(7)
-		expect(taxes).toMatchObject({ title: 'Sort out my taxes', big: true, kind: 'money' })
-		expect(taxes?.starters).toHaveLength(3)
+		expect(call).toMatchObject({ title: 'Call the dentist', kind: 'task' })
+		expect(Object.keys(call?.said ?? {})).toEqual(['dueAt'])
+		expect(new Date(call?.said.dueAt ?? '').getDate()).toBe(7)
+		expect(taxes).toMatchObject({ title: 'Sort out my taxes', kind: 'job', said: {} })
 	})
 
 	it('takes the whole date phrase out of the title', () => {
@@ -49,12 +91,65 @@ describe('untangle', () => {
 			{ now: NOW },
 		)
 		expect(taxes?.title).toBe('Sort out my taxes')
-		expect(new Date(taxes?.dueAt ?? '').getDate()).toBe(30)
+		expect(new Date(taxes?.said.dueAt ?? '').getDate()).toBe(30)
 		expect(weekend?.title).toBe('Tidy up')
 	})
+})
 
-	it('scales guesses by what has been learned', () => {
-		const [draft] = untangle('call the bank', { now: NOW, minutesFactor: 2 })
-		expect(draft?.minutes).toBe(10)
+describe('what the AI suggests', () => {
+	const suggestion: Suggestion = {
+		title: 'Call the dentist',
+		big: false,
+		minutes: 5,
+		specific: null,
+		measurable: null,
+		relevant: null,
+		when: null,
+		starters: [],
+	}
+	const draft = (said: string, changes: Partial<Suggestion>) =>
+		draftFromSuggestion({ ...suggestion, ...changes }, said, { now: NOW })
+
+	it('uses a day only if they said it, and marks one it made up as a guess', () => {
+		expect(draft('dentist by friday', { when: 'by Friday' }).said.dueAt).toBeTruthy()
+		const madeUp = draft('dentist', { when: 'tomorrow' })
+		expect(madeUp.said).toEqual({})
+		expect(madeUp.hunches.dueAt).toBeTruthy()
+	})
+
+	it('checks a reason against what they wrote', () => {
+		const relevant = 'My tooth is hurting'
+		expect(draft('dentist, my tooth is hurting', { relevant }).said).toEqual({ relevant })
+		expect(draft('dentist', { relevant: 'Healthy teeth are important' }).said).toEqual({})
+	})
+
+	it('keeps time words it took out of the name', () => {
+		const spanish = { title: 'Learn Spanish', big: true, minutes: 120 }
+		expect(draft('learn spanish by summer', { ...spanish, when: 'by summer' }).title).toBe(
+			'Learn Spanish by summer',
+		)
+		const nursery = { title: 'Paint the nursery', big: true, minutes: 120 }
+		expect(
+			draft('paint the nursery before the baby comes', {
+				...nursery,
+				when: 'before the baby comes',
+			}).title,
+		).toBe('Paint the nursery before the baby comes')
+	})
+
+	it('throws away parts that say nothing', () => {
+		const empty = draft('dentist', { measurable: "It's done", specific: 'Start' })
+		expect(empty.hunches).toEqual({ minutes: 5 })
+	})
+
+	it('never lets a vague wish through as a quick task', () => {
+		expect(draft('get fit', { title: 'Get fit', minutes: 15 }).kind).toBe('goal')
+	})
+
+	it('trusts it about size for anything else', () => {
+		const starters = [1, 2, 3].map((n) => ({ title: `Step ${n}`, minutes: 5 }))
+		const big = draft('the thing', { title: 'The thing', big: true, minutes: 90, starters })
+		expect(big).toMatchObject({ kind: 'job', steps: starters })
+		expect(draft('the thing', { title: 'The thing' }).kind).toBe('task')
 	})
 })

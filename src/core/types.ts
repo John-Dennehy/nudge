@@ -1,13 +1,16 @@
-import type { ClarificationCard, Reflection, Smart } from './events'
+import type { ClarificationCard, GoalKind, Guesses, Reflection, Smart } from './events'
 
 export type {
 	CardOption,
 	ClarificationCard,
 	Criterion,
 	EditPatch,
+	GoalKind,
+	Guesses,
 	NewGoal,
 	NudgeEvent,
 	OptionEffect,
+	Part,
 	Reflection,
 	Smart,
 	SmartPatch,
@@ -42,6 +45,14 @@ export interface Goal {
 	/** The bigger goal this is a step of. */
 	parentId: string | null
 	smart: Smart
+	/** Null for goals saved before ADR 10: ask kindOf() instead. */
+	kind: GoalKind | null
+	/** What Nudge guessed. Null for goals saved before ADR 10, as nobody knows. */
+	guesses: Guesses | null
+	/** How often and how much suits them, for a long-term goal. */
+	pace: string | null
+	/** Steps the AI suggested that haven't come up yet. */
+	ideas: { title: string; minutes: number }[]
 	/** The question Nudge is waiting on, if any. */
 	card: ClarificationCard | null
 	source: GoalSource

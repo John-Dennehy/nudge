@@ -13,8 +13,9 @@ import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
 import type { Command } from '@/core/decide'
-import { listGoals } from '@/core/journal'
+import { listGoals, openSteps } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
+import type { Goal, NudgeState } from '@/core/types'
 import { untangleDump } from '@/lib/untangleDump'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useNotesToPick } from '@/lib/useNotesToPick'
@@ -37,6 +38,11 @@ function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
 	if (status === 'loading') return 'opening'
 	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
 	return status === 'offline' ? null : status
+}
+
+/** The step that has taken the place of one that was missed, if it was for something bigger. */
+function anotherWayIn({ parentId }: Goal, { goals }: NudgeState) {
+	return (parentId && openSteps(goals, parentId)[0]?.title) || null
 }
 
 function useNow(everyMs = 60_000) {
@@ -143,6 +149,7 @@ function Goals() {
 					key={unreflected[0].id}
 					goal={unreflected[0]}
 					waiting={unreflected.length - 1}
+					anotherWayIn={anotherWayIn(unreflected[0], state)}
 					onSave={(reflection, retry) =>
 						changeScreen({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
 					}
@@ -192,9 +199,18 @@ function Goals() {
 				now={now}
 				onPick={start}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
-				onEdit={(goalId, title, patch) => {
-					const result = dispatch({ type: 'edit', goalId, title, patch })
+				onEdit={(goalId, change) => {
+					const result = dispatch({ type: 'edit', goalId, ...change })
 					return result.ok ? null : result.message
+				}}
+				onComplete={(goalId) => {
+					dispatch({ type: 'complete', goalId })
+					setAnnouncement(`Done: ${state.goals[goalId]?.title}`)
+					document.getElementById(FULL_LIST_ID)?.focus()
+				}}
+				onKeepWanting={(goalId) => {
+					dispatch({ type: 'keepWanting', goalId })
+					setAnnouncement('Kept. Nudge will ask again another time.')
 				}}
 			/>
 		</div>

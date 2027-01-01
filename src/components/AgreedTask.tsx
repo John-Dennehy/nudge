@@ -1,5 +1,7 @@
-import { describeDue, describeMinutes } from '@/core/dates'
-import { parentOf, wordsFor } from '@/core/noteWords'
+import { describeMinutes } from '@/core/dates'
+import { describeWhen } from '@/core/guess'
+import { isGuess, parentOf } from '@/core/kinds'
+import { wordsFor } from '@/core/noteWords'
 import type { Goal, NudgeState } from '@/core/types'
 import { useJustAppeared } from '@/lib/useJustAppeared'
 
@@ -44,8 +46,11 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 				{smart.minutes && (
 					<Detail term="Should take">About {describeMinutes(smart.minutes)}</Detail>
 				)}
-				{smart.dueAt && <Detail term="By">{describeDue(smart.dueAt, now)}</Detail>}
-				{smart.relevant && !parent && <Detail term="Why">{smart.relevant}</Detail>}
+				{smart.dueAt && <Detail term="By">{describeWhen(goal, now)}</Detail>}
+				{/* Nudge never tells anyone why something matters to them. */}
+				{smart.relevant && !parent && !isGuess(goal, 'relevant') && (
+					<Detail term="Why">{smart.relevant}</Detail>
+				)}
 			</dl>
 			{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
 			<div className={`flex flex-wrap gap-3 ${justAppeared ? 'pointer-events-none' : ''}`}>
