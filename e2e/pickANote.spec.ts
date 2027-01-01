@@ -159,7 +159,7 @@ for (const { name, width, height, notes: howMany } of SCREENS) {
 				await expect(page.getByTestId('agreed')).toBeVisible()
 				expect(await pageWidth(page)).toBeLessThanOrEqual(width)
 				await page.getByRole('button', { name: 'Done', exact: true }).click()
-				await expect(page.getByTestId('feedback')).toBeVisible()
+				await expect(page.getByTestId('done')).toBeVisible()
 				expect(await pageWidth(page)).toBeLessThanOrEqual(width)
 				await page.goto('/progress')
 				await expect(page.getByRole('heading', { name: 'Recently' })).toBeVisible()
@@ -265,11 +265,11 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 			await page.mouse.click(note.x + note.width * 0.2, y)
 			await page.waitForTimeout(700)
 			await expect(page.getByTestId('agreed')).toBeVisible()
-			await expect(page.getByTestId('feedback')).toHaveCount(0)
+			await expect(page.getByTestId('done')).toHaveCount(0)
 		}
 		// On purpose, a moment later, it works.
 		await page.getByRole('button', { name: 'Done', exact: true }).click()
-		await expect(page.getByTestId('feedback')).toBeVisible()
+		await expect(page.getByTestId('done')).toBeVisible()
 	})
 }
 
@@ -329,11 +329,13 @@ test('the first two goals say what they are, not just "two minutes"', async ({ p
 	await expect(doing).toContainText('Write down who should be there')
 })
 
-test('what was just started is on screen, even with older questions waiting', async ({ page }) => {
+test('what was just started is all there is on screen, whatever else is waiting', async ({
+	page,
+}) => {
 	await page.setViewportSize({ width: 390, height: 780 })
 	await openWith(page, SEVEN_GOALS)
 	await notes(page).first().click()
-	await page.getByRole('button', { name: 'Done', exact: true }).click()
+	await page.getByRole('button', { name: 'It failed' }).click()
 	await expect(page.getByTestId('feedback')).toBeVisible()
 	const [title = ''] = await names(page)
 	await notes(page).first().click()
@@ -341,10 +343,10 @@ test('what was just started is on screen, even with older questions waiting', as
 	await expect(heading).toBeFocused()
 	await expect(heading).toBeInViewport({ ratio: 1 })
 	await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeInViewport({ ratio: 1 })
-	// The older questions are still there, below it.
-	const doing = await page.getByTestId('agreed').boundingBox()
-	const questions = await page.getByTestId('feedback').boundingBox()
-	expect(questions?.y).toBeGreaterThan((doing?.y ?? 0) + (doing?.height ?? 0))
+	await expect(page.getByTestId('feedback')).toHaveCount(0)
+	// The older questions are still there, for later.
+	await page.goBack()
+	await expect(page.getByTestId('feedback')).toBeVisible()
 })
 
 test('goals turned down are not brought up again as due', async ({ page }) => {
@@ -459,7 +461,7 @@ test('the notes are dealt in, one gives a single nudge, then all is still', asyn
 	await expect(notes(page).first()).toBeVisible()
 	expect(await movements(page)).not.toContain('note-nudge')
 	await notes(page).first().click()
-	await page.getByRole('button', { name: 'Put it back for now' }).click()
+	await page.getByRole('button', { name: 'Not this time' }).click()
 	expect(await movements(page)).not.toContain('note-nudge')
 })
 
@@ -520,7 +522,7 @@ test('pressing shows, even with reduced motion, and everything is big enough to 
 test('putting a goal back carries on from the notes', async ({ page }) => {
 	await openWith(page, SEVEN_GOALS)
 	await notes(page).first().click()
-	await page.getByRole('button', { name: 'Put it back for now' }).click()
+	await page.getByRole('button', { name: 'Not this time' }).click()
 	await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeFocused()
 	await expect(notes(page).first()).toBeVisible()
 })

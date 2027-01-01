@@ -165,3 +165,14 @@ export function nextStep(goal: Goal, state: NudgeState, didItWork: boolean): Nex
 	const longestAgo = [...keepsGoing].sort((a, b) => lastTried(a) - lastTried(b))
 	return longestAgo.find((step) => !isTaken(step, elsewhere)) ?? longestAgo[0] ?? null
 }
+
+/**
+ * Whether what's been done may be all of it, which only the person can say. Nudge has nothing left to
+ * suggest then, or the last step was one they'd done before.
+ */
+export function mayBeFinished(goal: Goal): boolean {
+	if (goal.status !== 'split') return false
+	if (goal.card) return true
+	const last = goal.stepsDone.at(-1)
+	return kindOf(goal) === 'job' && goal.stepsDone.indexOf(last ?? '') !== goal.stepsDone.length - 1
+}

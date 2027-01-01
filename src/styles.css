@@ -100,7 +100,7 @@
 	/* The first thing to do, as big as in the sketch, and how big "Done." is. */
 	--text-first-step: clamp(1.75rem, 1rem + 3.3vw, 2.5rem);
 	--text-first-step--line-height: 1.1;
-	--text-stamp: clamp(4.75rem, 24vw, 9.375rem);
+	--text-stamp: min(clamp(4.75rem, 24vw, 9.375rem), 30vw);
 	--text-stamp--line-height: 0.9;
 
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
@@ -178,7 +178,7 @@
 		--text-card: 1.0625rem;
 		--text-card-title: 1.375rem;
 		--text-first-step: 1.375rem;
-		--text-stamp: 4rem;
+		--text-stamp: min(4rem, 30vw);
 	}
 }
 

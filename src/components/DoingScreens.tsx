@@ -19,7 +19,7 @@ interface Props {
 	doneToday: number
 	news: string
 	canUndo: boolean
-	/** Trouble with saving, which goes underneath so that it never moves anything. */
+	/** Trouble with saving. */
 	saveProblem: ReactNode
 }
 
@@ -34,6 +34,7 @@ export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProbl
 	const anotherWords = isAnyLittle ? 'Another little one?' : ready.length ? 'Something else?' : null
 	return (
 		<>
+			{saveProblem}
 			{screen === 'doing' && doing.doing && (
 				<Doing
 					key={doing.doing.id}
@@ -66,7 +67,6 @@ export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProbl
 					onNotSure={doing.another}
 				/>
 			)}
-			{saveProblem}
 		</>
 	)
 }

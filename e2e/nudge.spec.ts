@@ -27,6 +27,13 @@ test('the full loop: dump, pick, finish and reflect', async ({ page }) => {
 	await expect(agreed).toBeVisible()
 	await expect(agreed.getByText('Done when')).toBeVisible()
 	await agreed.getByRole('button', { name: 'Done', exact: true }).click()
+	await expect(page.getByTestId('done')).toContainText('Done.')
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'Another little one?' }).click()
+
+	// Saying more about it is there for anyone who wants to, and never in the way.
+	await expect(page.getByTestId('feedback')).toHaveCount(0)
+	await page.getByRole('button', { name: /^How did “.+” go\?$/ }).click()
 
 	const feedback = page.getByTestId('feedback')
 	await expect(feedback.getByText('Done', { exact: true })).toBeVisible()

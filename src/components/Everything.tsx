@@ -68,6 +68,8 @@ export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Pr
 	)
 	if (!shown.length) return null
 	const open = shown.filter(isOpen)
+	// That was the last thing on it, so there's no list, only a way to take that back.
+	if (slip && shown.every(wasHere)) return <UndoSlip words={slipWords(slip)} onUndo={onUndo} />
 	const children = (id: string) => shown.filter((g) => g.parentId === id)
 	const leftAlone = open.filter((g) => isNotForAList(g, state))
 	const top = shown.filter((g) => !shown.some(({ id }) => id === g.parentId))

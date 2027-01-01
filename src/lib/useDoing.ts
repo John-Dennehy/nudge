@@ -5,6 +5,7 @@ import { callIt, isNotForAList } from '@/core/distress'
 import { doneLine } from '@/core/doneLine'
 import { whatHappened } from '@/core/elsewhere'
 import { isToDo } from '@/core/journal'
+import { mayBeFinished } from '@/core/steps'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { type DoingScreen, keep, keptNow } from './keptHere'
 import { isDoingAt, type Step, useBackSteps } from './useBackSteps'
@@ -40,7 +41,7 @@ function doingIn(state: NudgeState) {
 
 const mayBeAll = (goalId: string | null, { goals }: NudgeState) => {
 	const goal = goalId ? goals[goalId] : undefined
-	return goal?.status === 'split' && goal.card ? goal : undefined
+	return goal && mayBeFinished(goal) ? goal : undefined
 }
 
 /** Whether there's anything to show there. */
@@ -131,9 +132,8 @@ export function useDoing(options: Options) {
 		keep(() => ({ screen: null }))
 		tell((about && whatHappened(about, state)) ?? '')
 		steps.leave()
-		// What had the keyboard has gone with it.
-		const timer = setTimeout(goToTop)
-		return () => clearTimeout(timer)
+		// What had the keyboard has gone with it. This comes after the notes are there.
+		setTimeout(goToTop)
 	}, [isGone])
 
 	const finish = (outcome: 'succeeded' | 'failed') => {
@@ -201,13 +201,12 @@ export function useDoing(options: Options) {
 			complete(goalId, () => journal.dispatch({ type: 'complete', goalId })),
 		askIfAll: (goalId: string) => swapScreen(() => show('isThatAll', goalId)),
 		answerIfAll: (isAll: boolean) => {
-			const wanted = isAll ? 'complete' : 'step'
-			const option = asked?.card?.options.find(({ effect }) => effect.kind === wanted)
-			if (!asked || !option) return
-			const answer = () =>
-				journal.dispatch({ type: 'answer', goalId: asked.id, optionId: option.id })
-			if (isAll) return complete(asked.id, answer)
-			goHome(answer)
+			if (!asked) return
+			const { id: goalId, card } = asked
+			if (isAll) return complete(goalId, () => journal.dispatch({ type: 'complete', goalId }))
+			const more = card?.options.find(({ effect }) => effect.kind === 'step')
+			// Without the question, there's a next step already.
+			goHome(() => more && journal.dispatch({ type: 'answer', goalId, optionId: more.id }))
 			announce(`There’s a next step for ${callIt(asked, state)} on your list.`)
 		},
 

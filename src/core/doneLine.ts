@@ -22,7 +22,9 @@ export function doneLine(goal: Goal, state: NudgeState, doneToday: number): stri
 			: `That’s ${steps} steps of ${name} now.`
 	}
 	if (kindOf(goal) === 'goal') return `You got there: ${callIt(goal, state)}.`
-	if (kindOf(goal) === 'job') return `All of ${callIt(goal, state)}. The whole thing.`
+	// Older jobs don't say that's what they are, but they have steps.
+	const hadSteps = Object.values(state.goals).some(({ parentId }) => parentId === goal.id)
+	if (kindOf(goal) === 'job' || hadSteps) return `All of ${callIt(goal, state)}. The whole thing.`
 	if (doneToday < 1) return ALWAYS_TRUE
 	const lines = LINES[doneToday === 1 ? 'one' : doneToday === 2 ? 'two' : 'more']
 	const turn = [...goal.id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)

@@ -24,7 +24,7 @@ export default defineConfig({
 					{
 						name: 'webkit',
 						use: { ...devices['iPhone 14'] },
-						testMatch: ['pickANote.spec.ts', 'tipOut.spec.ts'],
+						testMatch: ['pickANote.spec.ts', 'tipOut.spec.ts', 'doing.spec.ts'],
 					},
 				]
 			: []),

@@ -118,8 +118,8 @@ function Goals() {
 	const isHome = !isTippingOut && !isChecking && !isDoing
 	// Words that change under the finger count too, as from another device.
 	const toPress = [
-		[isTippingOut, kept.screen],
-		isDoing && [doing.screen, kept.about],
+		isTippingOut,
+		isDoing && [doing.screen, kept.about, status === 'offline', notSaved?.isNews],
 		isHome && [doing.doing?.id, lookingBack.goal?.id],
 		isChecking && [checking.cards, fixing.goal?.id],
 		undoing.slip?.goalId,
