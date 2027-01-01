@@ -208,6 +208,20 @@ describe('adding words again', () => {
 		expect(addAgain(leftOut[0] as LeftOut, replay(both), NOW)).toBeNull()
 		expect(wordsIn(leftOut[0] as LeftOut)).toBe(specific)
 	})
+
+	it('has the first step they typed as the first step of something bigger', () => {
+		const left: LeftOut = {
+			goalId: null,
+			title: 'Learn some spanish',
+			change: { kind: 'goal', patch: { specific: 'Find my old phrasebook', minutes: 10 } },
+			instead: { patch: {} },
+			nowhere: 'removed',
+		}
+		const state = add([], left)
+		const [goal] = open(state)
+		const [step] = openSteps(state.goals, goal?.id ?? '')
+		expect([step?.title, step?.smart.minutes]).toEqual(['Find my old phrasebook', 10])
+	})
 })
 
 describe('a result recorded on one device', () => {

@@ -32,6 +32,18 @@ describe('a yes', () => {
 		expect(isUnchecked(s.goal('Call mum'))).toBe(false)
 	})
 
+	it('never covers a guessed day, even if asked to', () => {
+		const s = session()
+		s.dump('call mum')
+		const { id, smart } = s.goal('Call mum')
+		s.run({
+			type: 'confirm',
+			each: [{ goalId: id, seen: { title: 'Call mum', kind: 'task', dueAt: smart.dueAt } }],
+		})
+		expect(s.goal('Call mum').guesses?.kind).toBeUndefined()
+		expect(s.goal('Call mum').guesses?.dueAt).toBeDefined()
+	})
+
 	it('covers the rest too when that was in view', () => {
 		const s = session()
 		s.dump('call mum')

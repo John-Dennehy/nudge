@@ -50,7 +50,7 @@
 
 /* Room for a row of buttons that stays at the foot, and for what it's about. */
 @custom-variant tall-enough {
-	@media (min-height: 22em) {
+	@media (min-height: 26em) {
 		@slot;
 	}
 }
