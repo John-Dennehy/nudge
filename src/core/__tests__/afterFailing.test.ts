@@ -121,7 +121,7 @@ describe('which go it was', () => {
 			guess: null,
 			otherWay: null,
 			canBeSmaller: false,
-			canBeNow: false,
+			canBeNow: true,
 		})
 		const second = goOn(s, goal, 'again')
 		expect(kindWords(second.goal, { next: 'again' }, s.state())).toBe('It’s back with the rest.')

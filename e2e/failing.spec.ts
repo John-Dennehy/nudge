@@ -109,7 +109,7 @@ test.describe('the screen after “It failed”', () => {
 			'-2deg',
 		)
 		await expect(failed(page)).not.toContainText(/guess|Good|Next time/)
-		await expect(button(page, 'Try again now')).toHaveCount(0)
+		await expect(failed(page).getByRole('button').first()).toHaveText('Try again now')
 		await press(page, 'Same again, another day')
 		await shown(page, 'It’s back with the rest.')
 

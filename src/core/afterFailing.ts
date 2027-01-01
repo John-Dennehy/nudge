@@ -154,7 +154,11 @@ export interface AfterFailing {
 	otherWay: string | null
 	/** Only for what Nudge knows can be done in part. */
 	canBeSmaller: boolean
-	/** "Try again now", for whatever may not wait: anything urgent, and any call Nudge doesn't know. */
+	/**
+	 * "Try again now", for whatever may not wait: anything urgent, and anything Nudge doesn't know, as
+	 * it could be a medicine. One big button is enough, so a better idea takes its place, but not for
+	 * a call.
+	 */
 	canBeNow: boolean
 	/** A number they typed themselves, to ring right now. Only when it's nothing everyday. */
 	contacts: Contact[]
@@ -187,14 +191,18 @@ export function afterFailing(goal: Goal, state: NudgeState): AfterFailing {
 		}
 	const goes = goesAt(goal, state)
 	const [, ...earlier] = goes
+	const otherWay = otherWayFor(goal, state)?.words ?? null
+	const canBeSmaller = isInParts(goal, state) === true && isStillBig(goal)
+	const hasIdea = otherWay !== null || canBeSmaller
+	const isCall = REACHES_SOMEONE.test(firstCalled(goal, state))
 	return {
 		...named,
 		heading: 'That one failed.',
 		line: goLine(goal, goes.length, tone),
 		guess: guessWhy(goal, earlier, tone, state),
-		otherWay: otherWayFor(goal, state)?.words ?? null,
-		canBeSmaller: isInParts(goal, state) === true && isStillBig(goal),
-		canBeNow: tone === 'unsure' && REACHES_SOMEONE.test(firstCalled(goal, state)),
+		otherWay,
+		canBeSmaller,
+		canBeNow: tone === 'unsure' && (isCall || !hasIdea),
 		contacts,
 	}
 }
