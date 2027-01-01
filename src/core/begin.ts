@@ -1,6 +1,7 @@
 import { type Contact, contactsIn } from './contacts'
 import { isGuess, parentOf } from './kinds'
 import { wordsFor } from './noteWords'
+import { withoutStart } from './otherWays'
 import { doneWhenFor } from './playbooks'
 import { isHard, type Opener, openerFor } from './reaching'
 import { ANY_TASK } from './smallTasks'
@@ -67,7 +68,7 @@ export function beginningFor(goal: Goal, state: NudgeState): Beginning {
 	const { heading, wayIn } = wordsFor(goal, state)
 	const { title, smart } = goal
 	const contacts = contactsIn(title, smart.specific, smart.relevant, parent?.title ?? null)
-	const help = helpFor(title)
+	const help = helpFor(withoutStart(title))
 	const isWrong =
 		isGuess(goal, 'specific') &&
 		(isHard(title) || !isStillRight(smart.specific ?? '', [help?.startWith]))

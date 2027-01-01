@@ -67,13 +67,21 @@ The few goals on the main screen (5 on a computer, 3 on a phone, 2 on a very sma
 _Avoid_: Kanban columns, backlog ranking, an energy check before showing anything
 
 **Failed**:
-A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when their date passes, unless they're being done right then, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
-If several were missed, only the latest is brought up, and one calm line offers the others back.
+A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when a date the user gave passes, unless they're being done right then, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+One calm line above the notes brings up whatever failed while they were away, however many there are (ADR 14).
 _Avoid_: Shelved, dropped, abandoned, softened labels that hide it
 
 **Reflection**:
-Optional answers after a goal finishes. After a success they wait behind a link, and are never pushed. After a failure: was it reasonable, was I overwhelmed? After a success: did it stretch me, how long did it really take? Nudge learns from the pattern whether or not the user reflects.
+Optional answers after a goal finishes. After a success they wait behind a link, and are never pushed. After a failure: what got in the way, in one tap (too big, too tired, got distracted, don't want to) or their own words. After a success: did it stretch me, how long did it really take? Nudge learns from the pattern whether or not the user reflects.
 _Avoid_: Retrospective, review form
+
+**Guessed Day**:
+A date that was only Nudge's guess. It never fails anything: when it goes by, Nudge guesses another, and after a few asks "Still want this?" once (ADR 14).
+_Avoid_: Soft deadline, snooze, rollover
+
+**Another Way**:
+One different way to do something that failed, such as a message in place of a call. Only offered when it suits the whole name and hasn't failed before (ADR 14).
+_Avoid_: Workaround, alternative strategy
 
 **Calibration**:
 How Nudge adjusts the size and timing of future goals from the pattern of successes and failures. The aim is goals the user usually manages, but not always: achievable without being too achievable. Every adjustment is explained in plain words.

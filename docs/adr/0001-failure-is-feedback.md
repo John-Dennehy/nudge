@@ -1,6 +1,6 @@
 # 1. Failure is feedback, and goals fail by themselves
 
-Status: accepted
+Status: accepted. What's asked after a failure, and guessed days, changed in [ADR 14](0014-after-something-fails.md)
 
 ## Context
 
