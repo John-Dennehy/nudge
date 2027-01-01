@@ -29,7 +29,6 @@ import { quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import { isNearlyDue, isResting } from '@/core/steps'
 import type { Goal, NudgeState } from '@/core/types'
-import { keep } from '@/lib/keptHere'
 import { useAside } from '@/lib/useAside'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
@@ -103,8 +102,8 @@ function Goals() {
 	const lookingBack = useLookingBack({ journal, aside, changeScreen })
 	const { isSetAside } = aside
 	const checking = useChecking({ journal, changing, isSetAside, swapScreen, announce, now })
-	const { start: startChecking, fixing } = checking
-	const tippingOut = useTippingOut({ journal, aside, startChecking, announce })
+	const { start: startChecking, leaveBox, fixing } = checking
+	const tippingOut = useTippingOut({ journal, aside, startChecking, leaveBox, announce })
 
 	const doingNow = state.agreedId ? state.goals[state.agreedId] : undefined
 	const agreed = doingNow && !isNotForAList(doingNow, state) ? doingNow : undefined
@@ -135,7 +134,6 @@ function Goals() {
 	]
 
 	const start = (goalId: string) => changeScreen({ type: 'agree', goalId })
-	const addSomething = () => swapScreen(() => keep(() => ({ screen: 'typing' })))
 	/** Puts back everything that went by, or lets it go. Either way, it isn't brought up again. */
 	const lookBackOnAll = (retry: boolean) => {
 		for (const { id } of lookingBack.wentBy)
@@ -202,7 +200,7 @@ function Goals() {
 						isReading={tippingOut.isReading}
 						news={tippingOut.news}
 						privacy={privacy(ai)}
-						onBack={isEmpty ? undefined : () => swapScreen(() => keep(() => ({ screen: null })))}
+						onBack={isEmpty ? undefined : checking.closeBox}
 					/>
 				</div>
 			)}
@@ -230,6 +228,7 @@ function Goals() {
 								onSave={checking.fixed}
 								leaveWords={fixing.isGone ? 'Leave it out' : 'Back'}
 								onLeave={checking.leaveForm}
+								startsWith={checking.problem}
 								onForget={fixing.isGone ? undefined : checking.forget}
 							/>
 						) : (
@@ -238,7 +237,6 @@ function Goals() {
 								place={checking.place}
 								isLast={checking.isLast}
 								isMoreAfter={checking.isMoreAfter}
-								isStarted={checking.isStarted}
 								news={checking.news}
 								notice={forgotten}
 								onYes={checking.yes}
@@ -344,11 +342,11 @@ function Goals() {
 							onNudged={nudged}
 							fullListHref={`#${FULL_LIST_ID}`}
 							addWords={addWords(kept.thought)}
-							onAdd={addSomething}
+							onAdd={checking.openBox}
 						/>
 					) : (
 						<p>
-							<Button look="quiet" onClick={addSomething}>
+							<Button look="quiet" onClick={checking.openBox}>
 								{addWords(kept.thought)}
 							</Button>
 						</p>

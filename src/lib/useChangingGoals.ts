@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
+import { asMeant, wordsIn as wordsInChange } from '@/core/asTyped'
 import { addAgain, type LeftOut, notOnList, withWhatTheyGave, wordsIn } from '@/core/crossed'
 import { type Change, PASSED_DAY } from '@/core/decide'
-import { distressIn } from '@/core/distress'
 import type { NudgeEvent } from '@/core/types'
 import { GONE_MS, giveBack, keep } from './keptHere'
 import type { useAside } from './useAside'
@@ -21,14 +21,6 @@ export type Changed = { ok: true; goalId: string } | { ok: false; problem: strin
 /** Another kind of thing, or something added again, is a new goal. */
 const newGoalIn = (events: NudgeEvent[]) =>
 	events.flatMap((event) => (event.type === 'dumped' ? event.goals : []))[0]
-
-const wordsOf = ({ title, pace, patch }: Change) => [
-	title,
-	pace,
-	patch.specific,
-	patch.measurable,
-	patch.relevant,
-]
 
 /** Changes to what's on the list, wherever they're typed, and words that lost their place there. */
 export function useChangingGoals({ journal, aside, announce }: Options) {
@@ -50,10 +42,8 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 
 	/** Saves a change. An empty problem means it wasn't saved, and that's explained elsewhere. */
 	const change = (goalId: string, asked: Change): Changed => {
-		if (aside.isSetAside(wordsOf(asked))) return { ok: false, problem: '' }
-		const { title } = asked
-		// Anything that gets this far is what the person says is nothing worrying (ADR 11).
-		const named = title && distressIn(title) ? { ...asked, isOrdinary: true as const } : asked
+		if (aside.isSetAside(wordsInChange(asked))) return { ok: false, problem: '' }
+		const named = asMeant(asked)
 		const goal = journal.stateNow().goals[goalId]
 		if (goal && ['succeeded', 'failed', 'removed'].includes(goal.status)) {
 			const again = withWhatTheyGave(goal, named)

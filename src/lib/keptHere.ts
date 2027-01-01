@@ -30,6 +30,8 @@ export interface Checking {
 	fixing: string | null
 	/** Shown though they've been checked: they went back to these, or their guesses are new. */
 	again: string[]
+	/** What they've answered here. Anything else that gets checked was on another device or tab. */
+	answered: string[]
 }
 
 /** Half-finished answers on how something went. */

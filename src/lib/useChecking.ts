@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { asItIsNow, isUnchecked, planChecks, toCheck, uncheckedGoals } from '@/core/checking'
+import { asItIsNow, firstIds, isUnchecked, planChecks, uncheckedGoals } from '@/core/checking'
 import { CHANGED_MEANWHILE } from '@/core/decide'
 import { isOpen } from '@/core/journal'
 import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
 import { type Checking, keep, keptNow } from './keptHere'
-import { type CheckingAt, useBackSteps } from './useBackSteps'
+import { type Step, useBackSteps } from './useBackSteps'
 import type { useChangingGoals } from './useChangingGoals'
 import { useFixing } from './useFixing'
 import type { useJournal } from './useJournal'
@@ -33,6 +33,13 @@ function screenIn(checking: Checking | null, state: NudgeState) {
 	return null
 }
 
+/** Something they took off, with what they'd typed about it. */
+interface Forgotten {
+	goal: Goal
+	checking: Checking
+	typed: ReturnType<ReturnType<typeof useFixing>['typedAbout']>
+}
+
 /** Going through what Nudge understood. It can stop at any point, as it's all on the list already. */
 export function useChecking(options: Options) {
 	const { journal, changing, isSetAside, swapScreen, announce, now } = options
@@ -40,7 +47,9 @@ export function useChecking(options: Options) {
 	const { checking, screen: shownScreen } = useKept()
 	const [news, setNews] = useState('')
 	/** The one they last took off, until they do something else. */
-	const [forgotten, setForgotten] = useState<{ goal: Goal; checking: Checking } | null>(null)
+	const [forgotten, setForgotten] = useState<Forgotten | null>(null)
+	/** Why "Yes" to what they typed led back to the form. */
+	const [problem, setProblem] = useState<string | null>(null)
 	const isChecking = shownScreen === 'checking'
 	const goalId = (isChecking && checking?.fixing) || null
 	const fixing = useFixing({ journal, changing, isSetAside, now, goalId })
@@ -59,13 +68,15 @@ export function useChecking(options: Options) {
 	}
 
 	/** Back and Forward in the browser. What's typed and what's on the list stay as they are. */
-	const steps = useBackSteps((at: CheckingAt | null) => {
+	const steps = useBackSteps((at: Step) => {
 		const { checking, screen } = keptNow()
 		const state = stateNow()
 		setNews('')
-		if (!at) {
-			// What was being checked stays too, so that Forward can come back to it.
-			if (screen === 'checking') swapScreen(() => keep(() => ({ screen: null })))
+		setProblem(null)
+		if (!at || at === 'typing') {
+			const next = at ?? null
+			// What was being checked stays too, and what's in the box, so that Forward can come back to it.
+			if (screen !== next) swapScreen(() => keep(() => ({ screen: next })))
 			return
 		}
 		if (!checking) return
@@ -83,6 +94,18 @@ export function useChecking(options: Options) {
 			steps.leave()
 	})
 
+	// They've come here from another page by a link, so Back has no steps to follow yet.
+	const isOpening = journal.status === 'loading'
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only once, as the list opens
+	useEffect(() => {
+		if (isOpening || steps.isOnOne()) return
+		if (shownScreen === 'typing' && state.order.length) steps.push('typing')
+		if (!isChecking || !checking) return
+		const place = screenIn(checking, state)?.place ?? 0
+		steps.replace({ place, fixing: null })
+		if (checking.fixing) steps.push({ place, fixing: checking.fixing })
+	}, [isOpening])
+
 	// An empty list may only be catching up, and shows the box for new thoughts meanwhile.
 	const isOver = isChecking && !screen && !fixing.goal && state.order.length > 0
 	// Everything left was checked, finished or taken off on another device or tab.
@@ -94,13 +117,19 @@ export function useChecking(options: Options) {
 	}, [isOver, journal.status])
 
 	// One that goes while they're looking at it mustn't just be swapped for the next.
-	const answered = useRef(new Set<string>())
+	const changeChecking = (change: (before: Checking) => Partial<Checking>) =>
+		keep(({ checking }) => (checking ? { checking: { ...checking, ...change(checking) } } : {}))
+	const addAnswered = (...ids: string[]) =>
+		changeChecking(({ answered }) => ({ answered: [...new Set([...answered, ...ids])] }))
 	const shownGoal = screen?.goals.length === 1 && !fixing.goal ? screen.goals[0] : undefined
 	const before = useRef<Goal | undefined>(undefined)
 	useEffect(() => {
 		const was = before.current
 		before.current = shownGoal
-		if (!was || was.id === shownGoal?.id || answered.current.has(was.id)) return
+		if (!was || was.id === shownGoal?.id) return
+		// Under any id it has had, as another kind of thing has a new one.
+		const firstId = firstIds(state)
+		if (checking?.answered.some((id) => firstId(id) === firstId(was.id))) return
 		const is = asItIsNow(was.id, state)
 		if (!isChecking || !is || isUnchecked(is) || checking?.again.includes(is.id)) return
 		const name = `“${shortName(was.title)}”`
@@ -110,8 +139,9 @@ export function useChecking(options: Options) {
 
 	/** Shows what's next, or the notes if that was the last. */
 	const moveOn = (done: readonly string[]) => {
-		for (const id of done) answered.current.add(id)
+		addAnswered(...done)
 		setNews('')
+		setProblem(null)
 		const { checking } = keptNow()
 		const wasFixing = checking?.fixing != null
 		const from = steps.at()?.place
@@ -120,19 +150,35 @@ export function useChecking(options: Options) {
 		const at = { place: next.place, fixing: null }
 		if (!wasFixing) steps.push(at)
 		// The screen they opened it from is the step before this one.
-		else if (next.place === from) steps.back()
+		else if (next.place === from) steps.closeForm(at)
 		else steps.replace(at)
 	}
 
 	const start = (screens: string[][]) => {
-		answered.current.clear()
 		setNews('')
 		setForgotten(null)
-		const next = show({ screens, fixing: null, again: [] })
-		if (next) steps.push({ place: next.place, fixing: null })
+		const next = show({ screens, fixing: null, again: [], answered: [] })
+		if (next) steps.start({ place: next.place, fixing: null })
 	}
 
-	const cards = screen?.goals.map((goal) => toCheck(goal, state, now)) ?? []
+	const openForm = (goalId: string, problem: string | null = null) => {
+		const { checking } = keptNow()
+		if (!checking || !screen) return
+		setNews('')
+		setProblem(problem)
+		swapScreen(() => keep(() => ({ checking: { ...checking, fixing: goalId } })))
+		steps.push({ place: screen.place, fixing: goalId })
+	}
+
+	/** Shows this one again, as it has guesses on it that they haven't seen. */
+	const showAgain = (was: string, goalId: string) => {
+		addAnswered(was)
+		const { checking } = keptNow()
+		const next = show(checking && { ...checking, fixing: null, again: [goalId] })
+		if (next && steps.at()?.fixing) steps.closeForm({ place: next.place, fixing: null })
+	}
+
+	const cards = screen?.goals.map(fixing.cardOf) ?? []
 	const isMoreAfter =
 		checking !== null &&
 		screen !== null &&
@@ -145,9 +191,8 @@ export function useChecking(options: Options) {
 		isLast: !isMoreAfter && (checking?.screens.length ?? 0) > 1,
 		isMoreAfter: Boolean(isMoreAfter),
 		cards,
-		/** They went back from the form with something typed in it. */
-		isStarted: screen?.goals.length === 1 && screen.goals.some(fixing.isStarted),
 		fixing,
+		problem,
 		forgotten: forgotten && shortName(forgotten.goal.title),
 
 		start,
@@ -158,7 +203,22 @@ export function useChecking(options: Options) {
 			if (!screen) return
 			const isAlone = screen.goals.length === 1
 			const view = isAlone ? (isMoreOpen ? 'all' : 'card') : 'row'
-			const each = cards.flatMap((card) => card.seen(view))
+			const isTyped = screen.goals.map(fixing.isStarted)
+			// What they typed is saved first, as any of it may need another look.
+			// This screen stays until it's all in.
+			const again = checking?.again ?? []
+			if (isTyped.includes(true))
+				changeChecking(({ screens }) => ({ again: screens[screen.place] ?? [] }))
+			for (const [i, goal] of screen.goals.entries()) {
+				const card = cards[i]
+				if (!card || !isTyped[i]) continue
+				const saved = fixing.saveCard(goal, card, view)
+				if ('isAgreed' in saved && saved.isAgreed) continue
+				if ('isAgreed' in saved) return showAgain(goal.id, saved.goalId)
+				changeChecking(() => ({ again }))
+				return 'isStale' in saved ? setNews(CHANGED_MEANWHILE) : openForm(goal.id, saved.problem)
+			}
+			const each = cards.flatMap((card, i) => (isTyped[i] ? [] : card.seen(view)))
 			const result = dispatch({ type: 'confirm', each })
 			if (!result.ok) return setNews(result.message)
 			const latest = stateNow()
@@ -167,19 +227,11 @@ export function useChecking(options: Options) {
 				return goal && isUnchecked(goal)
 			})
 			if (isLeft) return setNews(CHANGED_MEANWHILE)
-			// They chose what's on the card over what they had started to type.
-			if (isAlone) screen.goals.forEach(fixing.close)
 			setForgotten(null)
 			moveOn(screen.goals.map(({ id }) => id))
 		},
 
-		fix: (goalId: string) => {
-			const { checking } = keptNow()
-			if (!checking || !screen) return
-			setNews('')
-			swapScreen(() => keep(() => ({ checking: { ...checking, fixing: goalId } })))
-			steps.push({ place: screen.place, fixing: goalId })
-		},
+		fix: (goalId: string) => openForm(goalId),
 
 		/** Saves what they put right, and returns a problem to show, or null. */
 		fixed: (isAllShown: boolean): string | null => {
@@ -192,11 +244,7 @@ export function useChecking(options: Options) {
 				moveOn([goal.id, fixed.goalId])
 				return null
 			}
-			// It has new guesses now, so it comes up again.
-			answered.current.add(goal.id)
-			const { checking } = keptNow()
-			show(checking && { ...checking, fixing: null, again: [fixed.goalId] })
-			steps.back()
+			showAgain(goal.id, fixed.goalId)
 			return null
 		},
 
@@ -207,33 +255,49 @@ export function useChecking(options: Options) {
 				fixing.close(goal)
 				return moveOn([goal.id])
 			}
-			if (steps.at()?.fixing) return steps.back()
 			const { checking } = keptNow()
-			show(checking && { ...checking, fixing: null })
+			if (!checking) return
+			setProblem(null)
+			const next = show({ ...checking, fixing: null })
+			if (next) steps.closeForm({ place: next.place, fixing: null })
+			else steps.leave()
 		},
 
 		forget: () => {
 			const { goal } = fixing
 			const { checking } = keptNow()
 			if (!goal || !checking) return
+			const typed = fixing.typedAbout(goal)
 			dispatch({ type: 'remove', goalId: goal.id })
 			fixing.close(goal)
 			announce(`“${shortName(goal.title)}” is off your list.`)
-			setForgotten({ goal, checking })
+			setForgotten({ goal, checking, typed })
 			moveOn([goal.id])
 		},
 		undoForget: () => {
 			if (!forgotten) return
-			const { goal, checking } = forgotten
+			const { goal, checking, typed } = forgotten
 			const result = dispatch({ type: 'restore', goalId: goal.id })
 			if (!result.ok) return setNews(result.message)
 			announce(`“${shortName(goal.title)}” is back on your list.`)
+			fixing.putBack(goal.id, typed)
 			setForgotten(null)
 			const next = show({ ...checking, fixing: null, again: [goal.id] })
 			if (next) steps.push({ place: next.place, fixing: null })
 		},
 		/** They've moved on to something else. */
 		letGo: () => setForgotten(null),
+
+		/** The box for new thoughts, with Back leading home from it. */
+		openBox: () => {
+			swapScreen(() => keep(() => ({ screen: 'typing' })))
+			steps.push('typing')
+		},
+		leaveBox: steps.leave,
+		closeBox: () => {
+			swapScreen(() => keep(() => ({ screen: null })))
+			steps.leave()
+		},
 
 		later: () => {
 			announce('That’s fine. It’s all on your list.')

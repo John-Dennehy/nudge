@@ -7,18 +7,21 @@ export interface CheckingAt {
 	fixing: string | null
 }
 
+/** Where a step in the browser's history leads: the box for new thoughts, a screen of checking, or home. */
+export type Step = 'typing' | CheckingAt | null
+
 declare module '@tanstack/react-router' {
 	interface HistoryState {
 		/** `depth` is how many steps back home is. */
-		checking?: CheckingAt & { depth: number }
+		nudge?: { step: 'typing' | CheckingAt; depth: number }
 	}
 }
 
 /**
- * Gives each screen of checking a step of its own in the browser's history, so that the phone's Back
- * button goes to the one before rather than out of Nudge. `onArrive` gets null for home.
+ * Gives the box for new thoughts and each screen of checking a step of their own in the browser's
+ * history, so that the phone's Back button goes to the one before rather than out of Nudge.
  */
-export function useBackSteps(onArrive: (at: CheckingAt | null) => void) {
+export function useBackSteps(onArrive: (at: Step) => void) {
 	const { history } = useRouter()
 	const arrive = useRef(onArrive)
 	useEffect(() => {
@@ -29,22 +32,41 @@ export function useBackSteps(onArrive: (at: CheckingAt | null) => void) {
 			history.subscribe(({ location, action }) => {
 				const isBackOrForward = action.type !== 'PUSH' && action.type !== 'REPLACE'
 				if (isBackOrForward && location.pathname === '/')
-					arrive.current(location.state.checking ?? null)
+					arrive.current(location.state.nudge?.step ?? null)
 			}),
 		[history],
 	)
-	const at = () => history.location.state.checking
+	const here = () => history.location.state.nudge
+	const depth = () => here()?.depth ?? 0
+	const at = (): CheckingAt | null => {
+		const step = here()?.step
+		return step && step !== 'typing' ? step : null
+	}
+	const replace = (step: CheckingAt) => history.replace('/', { nudge: { step, depth: depth() } })
+	const push = (step: 'typing' | CheckingAt) => {
+		// Otherwise it's rolled into whatever came just before, as one step.
+		history.flush()
+		history.push('/', { nudge: { step, depth: depth() + 1 } })
+	}
 	return {
+		/** Whether this is one of these steps at all. */
+		isOnOne: () => here() !== undefined,
 		at,
-		push: (next: CheckingAt) =>
-			history.push('/', { checking: { ...next, depth: (at()?.depth ?? 0) + 1 } }),
-		replace: (next: CheckingAt) =>
-			history.replace('/', { checking: { ...next, depth: at()?.depth ?? 0 } }),
-		back: () => history.back(),
-		/** Drops the steps of checking, so that Back from home is out of Nudge, as ever. */
+		push,
+		replace,
+		/** The first screen of checking takes the place of the box, so that Back from it is home. */
+		start: (step: CheckingAt) => (here()?.step === 'typing' ? replace(step) : push(step)),
+		/**
+		 * From a form to the card it was opened from. If the form came first, as after a look at
+		 * another page, going back would be out of Nudge, so the card takes its place.
+		 */
+		closeForm: (card: CheckingAt) => {
+			if (at()?.fixing && depth() > 0) history.back()
+			else replace(card)
+		},
+		/** Drops all of these steps, so that Back from home is out of Nudge, as ever. */
 		leave: () => {
-			const depth = at()?.depth
-			if (depth) history.go(-depth)
+			if (depth() > 0) history.go(-depth())
 		},
 	}
 }

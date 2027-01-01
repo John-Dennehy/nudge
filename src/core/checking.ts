@@ -52,6 +52,8 @@ export function planChecks(goals: readonly Goal[], now: Date): string[][] {
 export interface Line {
 	label: string
 	words: string
+	/** It reads clearly without its label, which is then only for screen readers. */
+	isClear?: true
 }
 
 /** How much of something was on the screen: a row in a list, its card, or all of it. */
@@ -68,6 +70,8 @@ export interface ToCheck {
 	more: Line[]
 	/** How long it takes, or how long its first step does. */
 	minutes: string
+	/** The day, if they gave one, so that one Nudge misread can be spotted in a list. */
+	day: string | null
 	/** What they're saying yes to. Never the day, unless they gave it: a guessed one stays a guess. */
 	seen: (view: View) => { goalId: string; seen: Seen }[]
 }
@@ -83,6 +87,9 @@ const inLine = (words: string) =>
 
 /** What the person wrote stays as they wrote it. */
 const asWritten = (words: string, isNudges: boolean) => (isNudges ? inLine(words) : words)
+
+/** On a line of its own. */
+const asLine = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
 const asGuess = (words: string) => `maybe ${inLine(words)}?`
 
@@ -102,22 +109,29 @@ export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 	const isKindUnsure = isUnsure(goal, 'kind')
 	const isSizeUnsure = kind === 'task' && isUnsure(goal, 'minutes')
 	const isSignUnsure = isUnsure(goal, 'measurable')
+	const isTheirDay = dueAt !== null && !isGuess(goal, 'dueAt')
 	const isStart = start !== null && start !== goal.title
 	const size = minutes ? `${describeMinutes(minutes)}${step ? ' to begin' : ''}` : ''
 	const sign = measurable ? [line(SIGN[kind], measurable, 'measurable', isSignUnsure)] : []
 
+	// What they gave is never put to them as a question.
+	const isStartUnsure =
+		isStart && isGuess(first, 'specific') && (isKindUnsure || isUnsure(first, 'specific'))
+
 	const lines: Line[] = []
 	// What kind of thing it is shows in how it starts, so that's the line for a doubt about it.
 	if (isStart) {
-		const isDoubt = isKindUnsure || isUnsure(first, 'specific')
-		lines.push({ label: 'Start', words: isDoubt ? asGuess(start) : inLine(start) })
+		lines.push({ label: 'Start', words: isStartUnsure ? asGuess(start) : inLine(start) })
 	}
-	if (size) lines.push(line('Takes', size, 'minutes', isSizeUnsure || (isKindUnsure && !isStart)))
+	if (size) {
+		const isDoubt = isSizeUnsure || (isKindUnsure && !isStartUnsure && isGuess(first, 'minutes'))
+		lines.push({ label: 'Takes', words: asLine(isDoubt ? asGuess(size) : size), isClear: true })
+	}
 	if (dueAt) {
 		const day = describeDue(dueAt, now)
-		const isTheirs = !isGuess(goal, 'dueAt')
-		if (isTheirs) lines.push({ label: 'By', words: day })
-		else if (kind !== 'task') lines.push({ label: 'Look again', words: day })
+		if (isTheirDay) lines.push({ label: 'By', words: day })
+		else if (kind !== 'task')
+			lines.push({ label: 'Look again', words: `Maybe ${day}`, isClear: true })
 		else
 			lines.push({ label: 'By', words: isDayUnclear(goal, now) ? `maybe ${day}?` : `maybe ${day}` })
 	}
@@ -137,6 +151,7 @@ export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 		lines,
 		more,
 		minutes: size,
+		day: dueAt && isTheirDay ? describeDue(dueAt, now) : null,
 		seen: (view) => {
 			const begin = view === 'row' ? (['minutes'] as const) : (['specific', 'minutes'] as const)
 			const own = seenIn(goal, [

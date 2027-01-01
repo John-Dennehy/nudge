@@ -196,6 +196,8 @@ function bringUpNext(
 	parent: Goal,
 	didItWork: boolean,
 	ctx: DecideContext,
+	/** How long the person said the step takes. */
+	theirMinutes?: number,
 ): NudgeEvent[] {
 	if (isNotForAList(parent, state)) return []
 	const about = { goalId: parent.id, at: ctx.now.toISOString() }
@@ -214,7 +216,13 @@ function bringUpNext(
 			cardId: card.id,
 			optionId: card.options[0]?.id ?? null,
 			answer: next.title,
-			effect: { kind: 'step', step: makeStep(asBigger(parent), next, ctx, { missesBefore }) },
+			effect: {
+				kind: 'step',
+				step: makeStep(asBigger(parent), next, ctx, {
+					missesBefore,
+					...(theirMinutes ? { theirMinutes } : {}),
+				}),
+			},
 			auto: true,
 			...about,
 		},
@@ -250,6 +258,62 @@ function betterStep(
 		ifOpen: true,
 	}
 	return [removed, ...followUp(result.state, step, 'removed', ctx)]
+}
+
+/**
+ * With a new name, a step that Nudge chose for the old one may make no sense: "Put on a song and
+ * clear one surface" for "Book the plumber". So it chooses again, and keeps any minutes they gave.
+ */
+function stepForNewName(
+	state: NudgeState,
+	reshaped: NudgeEvent,
+	goalId: string,
+	ctx: DecideContext,
+): NudgeEvent[] {
+	const result = apply(state, reshaped)
+	const goal = result.ok && result.state.goals[goalId]
+	const [step, ...others] = openSteps(state.goals, goalId)
+	if (!goal || !step || others.length) return []
+	const isNudges =
+		step.status === 'ready' &&
+		!step.startedAt &&
+		(['specific', 'measurable'] as const).every((part) => isGuess(step, part)) &&
+		(step.smart.relevant ?? PART_OF).startsWith(PART_OF)
+	if (!isNudges) return []
+	// As if there had never been one.
+	const { [step.id]: _, ...goals } = result.state.goals
+	const without = {
+		...result.state,
+		goals,
+		order: result.state.order.filter((id) => id !== step.id),
+	}
+	const isGoingWell = missesInARow(goalId, without) === 0
+	if (nextStep(goal, without, isGoingWell)?.title === step.title) return []
+	const theirMinutes = isGuess(step, 'minutes') ? undefined : (step.smart.minutes ?? undefined)
+	const next = bringUpNext(without, goal, isGoingWell, ctx, theirMinutes)
+	// Without another step to offer, this one is better than none.
+	if (next.length < 2) return []
+	const at = ctx.now.toISOString()
+	return [{ id: ctx.newId(), at, type: 'removed', goalId: step.id, ifOpen: true }, ...next]
+}
+
+/** How to start, guessed again from a new name, unless the person said how. */
+function startForNewName(goal: Goal, { title }: Change, asked: Change, ctx: DecideContext) {
+	const isNudges = isGuess(goal, 'specific') || goal.smart.specific === goal.title
+	if (!title || !goal.guesses || !isNudges || asked.patch.specific) return null
+	// A step's name is how it starts, and nothing changes under someone who's doing it.
+	if (goal.parentId || goal.startedAt) return null
+	const draft: Draft = {
+		title,
+		kind: 'task',
+		kindIs: 'fair',
+		said: {},
+		hunches: {},
+		steps: [],
+		distress: null,
+	}
+	const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
+	return { specific: smart.specific ?? title, trust: guesses.specific }
 }
 
 export function decide(state: NudgeState, command: Command, ctx: DecideContext): Decision {
@@ -506,9 +570,19 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			}
 			if (isSplit) {
 				const reshaped = event(reshape(goal, change, ctx))
-				return check(state, [reshaped, ...(kind ? betterStep(state, reshaped, goal.id, ctx) : [])])
+				const another = title ? stepForNewName : kind ? betterStep : () => []
+				return check(state, [reshaped, ...another(state, reshaped, goal.id, ctx)])
 			}
-			return check(state, [event({ type: 'edited', goalId: goal.id, ...newName(change), patch })])
+			const start = startForNewName(goal, change, command, ctx)
+			return check(state, [
+				event({
+					type: 'edited',
+					goalId: goal.id,
+					...newName(change),
+					patch: start ? { ...patch, specific: start.specific } : patch,
+					...(start?.trust ? { guessedAgain: { specific: start.trust } } : {}),
+				}),
+			])
 		}
 	}
 }

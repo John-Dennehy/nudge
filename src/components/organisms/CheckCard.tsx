@@ -6,6 +6,8 @@ import { PaperCard } from '@/components/atoms/PaperCard'
 interface Line {
 	label: string
 	words: string
+	/** It reads clearly without its label, which is then only for screen readers. */
+	isClear?: boolean
 }
 
 export interface ThingToCheck {
@@ -16,8 +18,9 @@ export interface ThingToCheck {
 	lines: Line[]
 	/** One tap away. */
 	more: Line[]
-	/** How long it takes, for when it's one of many. */
+	/** How long it takes, and the day if they gave one, for when it's one of many. */
 	minutes: string
+	day: string | null
 }
 
 interface Props {
@@ -28,8 +31,6 @@ interface Props {
 	isLast: boolean
 	/** There are more after this. */
 	isMoreAfter: boolean
-	/** They went back from changing it, and what they typed is still there. */
-	isStarted: boolean
 	/** What changed while they were looking, if anything did. */
 	news: string
 	/** Something else to say above it. */
@@ -48,9 +49,9 @@ const LONG_NAME = 60
 
 const Lines = ({ lines, ...rest }: { lines: Line[] } & ComponentProps<'dl'>) => (
 	<dl className="wrap-anywhere" {...rest}>
-		{lines.map(({ label, words }) => (
+		{lines.map(({ label, words, isClear }) => (
 			<div key={label}>
-				<dt className="inline">{label}: </dt>
+				<dt className={isClear ? 'sr-only' : 'inline'}>{label}: </dt>
 				<dd className="inline">{words}</dd>
 			</div>
 		))}
@@ -63,7 +64,6 @@ export function CheckCard({
 	place,
 	isLast,
 	isMoreAfter,
-	isStarted,
 	news,
 	notice,
 	onYes,
@@ -122,7 +122,7 @@ export function CheckCard({
 					{isUnsure ? 'Yes, that’s it' : 'Yes'}
 				</Button>
 				<Button look="quiet" className="text-card" onClick={onFix}>
-					{isStarted ? 'Carry on changing it' : 'Not quite'}
+					Not quite
 				</Button>
 				<Button look="link" className="text-card very-small:col-span-2" onClick={onLater}>
 					{isMoreAfter ? 'Leave the rest for later' : 'Leave it for later'}

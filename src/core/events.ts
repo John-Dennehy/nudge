@@ -186,6 +186,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		patch: editPatchSchema,
 		/** Only when Nudge filled in what an older goal was missing: what it guessed. */
 		guesses: guessesSchema.optional(),
+		/** What Nudge guessed again from a new name. It never replaces anything the person gave. */
+		guessedAgain: z.object({ specific: z.enum(['fair', 'unsure']) }).optional(),
 	}),
 	/**
 	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before

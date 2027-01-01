@@ -13,10 +13,12 @@ The box for new thoughts sat between the notes and the list, and nobody was told
 - **Everything is on the list before checking starts.** Checking turns guesses into the person's own, so stopping at any point loses nothing, and what's left works as it is. Nothing brings it up again. A quiet link in the full list goes back to it.
 - **A yes covers what was in view, apart from the day.** What kind of thing it is, what done looks like and why it matters are one tap away, and stay guesses unless they were open. If something changed on another device while they looked, the yes waits until they've seen that.
 - **Long lists stay short.** Up to three things get a screen each. With more, only the ones Nudge is least sure of do (five at most), and the rest share one last screen with one yes.
-- **A guessed day stays a guess after any yes.** It becomes theirs only if they pick it, even if they pick the same one. Otherwise checking would be what makes things due today, and would leave someone worse off than if they hadn't bothered.
+- **A guessed day stays a guess after any yes.** It becomes theirs only if they pick it, or tap "Yes, that day" beside it. Otherwise checking would be what makes things due today, and would leave someone worse off than if they hadn't bothered.
 - **It says "not sure" once,** in the heading, with a dashed card. A doubtful part is worded as a guess ("maybe Friday?"). Nothing counts how many are left.
-- **The browser's Back goes one step back:** from putting something right to its card, from a card to the one before, and from the first one home. Nothing typed is lost. After the last card those steps are gone, so Back leaves as usual.
-- **"Forget this one" can be undone** until they do something else or reload. What comes back is a copy, as a removed goal has to stay removed for a tab still open on an older version (ADR 10).
+- **The browser's Back goes one step back:** from putting something right to its card, from a card to the one before, and from the first one home. From "Add something" it's home too. Nothing typed is lost.
+- **What's typed about something is on its card before it's saved,** so a yes agrees to what they see, and saves it. If it can't be saved, the form opens again and says why. Words that aren't for a list never go on a card.
+- **A new name has its first step guessed again,** as the old one was about something else. A step they gave, or have started, is never touched. After the last card those steps are gone, so Back leaves as usual.
+- **"Forget this one" can be undone** until they do something else or reload, along with what they'd typed about it. What comes back is a copy, as a removed goal has to stay removed for a tab still open on an older version (ADR 10).
 - **Progress only counts what the person put in,** so not Nudge's own steps, nor a thing that changed kind or came back.
 - **Questions from before ADR 9 are gone.** Nudge fills in what those goals were still being asked. "Is that all of it?" stays, as only the person knows.
 

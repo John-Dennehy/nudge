@@ -34,7 +34,7 @@ export function CheckTogether({ things, isTheRest, news, notice, onYes, onFix, o
 			</p>
 			{notice}
 			<ul className="motion-safe:animate-rise" style={{ '--place': 1 } as CSSProperties}>
-				{things.map(({ goalId, name, minutes }) => (
+				{things.map(({ goalId, name, minutes, day }) => (
 					<li key={goalId} data-part className="border-b-2 border-edge last:border-0">
 						{/* Scrolls clear of the buttons at the foot when the keyboard gets here. */}
 						<button
@@ -44,7 +44,10 @@ export function CheckTogether({ things, isTheRest, news, notice, onYes, onFix, o
 						>
 							<span className="sr-only">Change </span>
 							<span className="min-w-0 text-xl font-bold">{name}</span>
-							<span>{minutes}</span>
+							<span>
+								{minutes}
+								{day && `, by ${day}`}
+							</span>
 						</button>
 					</li>
 				))}

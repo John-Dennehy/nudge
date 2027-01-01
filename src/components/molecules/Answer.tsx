@@ -16,6 +16,8 @@ interface Props {
 	range?: Pick<ComponentProps<'input'>, 'min' | 'max'>
 	/** For answers that are quicker to tap than to type. */
 	quickAnswers?: [value: string, label: string][]
+	/** Which of those is theirs, if it isn't just the one that matches. */
+	picked?: string | null
 	startsHere?: boolean
 }
 
@@ -32,6 +34,7 @@ export function Answer({
 	maxLength,
 	range,
 	quickAnswers = [],
+	picked = value,
 	startsHere = false,
 }: Props) {
 	const id = useId()
@@ -72,7 +75,7 @@ export function Answer({
 						<button
 							key={quick}
 							type="button"
-							aria-pressed={quick === value}
+							aria-pressed={quick === picked}
 							className="btn-quiet px-3 aria-pressed:bg-ink aria-pressed:text-paper"
 							onClick={() => onAnswer(quick)}
 						>

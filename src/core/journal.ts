@@ -263,12 +263,20 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (!event.title && !Object.keys(event.patch).length) return fail('Nothing to change')
 			// The person may have filled it in on another device meanwhile.
 			if (event.guesses && goal.status !== 'shaping') return fail('Nothing is missing any more')
-			const smart = { ...goal.smart, ...event.patch }
+			const again = event.guessedAgain
+			// They may have said how to start on another device meanwhile.
+			const isTheirs = again && !goal.guesses?.specific && goal.smart.specific !== goal.title
+			const smart = {
+				...goal.smart,
+				...event.patch,
+				...(isTheirs ? { specific: goal.smart.specific } : {}),
+			}
 			const given = [...Object.keys(event.patch), ...(event.kind ? ['kind'] : [])]
+			const guesses = event.guesses ?? withoutGuesses(goal.guesses, given)
 			const nowReady = goal.status === 'shaping' && isComplete(smart)
 			update(goal.id, {
 				smart,
-				guesses: event.guesses ?? withoutGuesses(goal.guesses, given),
+				guesses: again && !isTheirs ? { ...guesses, ...again } : guesses,
 				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
 				...(event.isOrdinary ? { isOrdinary: true } : {}),
@@ -293,6 +301,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				...(event.title ? { title: event.title } : {}),
 				...(event.isOrdinary ? { isOrdinary: true } : {}),
 				...(event.pace ? { pace: event.pace } : {}),
+				// The AI's ideas for later steps were about the old name.
+				...(event.title ? { ideas: [] } : {}),
 			})
 			break
 		}

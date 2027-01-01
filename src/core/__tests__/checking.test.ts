@@ -212,6 +212,16 @@ describe('what’s said about a thing', () => {
 		expect(lines.filter((line) => line.endsWith('?'))).toHaveLength(1)
 	})
 
+	it('never questions a step they gave', () => {
+		const s = session()
+		s.dump('bathroom')
+		const [step] = openSteps(s.state().goals, s.goal('Bathroom').id)
+		s.run({ type: 'edit', goalId: step?.id ?? '', title: 'Find the brushes', patch: {} })
+		const { isUnsure, lines } = toCheck(s.goal('Bathroom'), s.state(), NOW)
+		expect(isUnsure).toBe(true)
+		expect(lines[0]?.words).toBe('find the brushes')
+	})
+
 	it('has “done when” with the rest, unless that’s what’s in doubt', () => {
 		expect(said('call mum').more.join()).toContain('Done when: the call is made')
 		const s = session()
@@ -230,8 +240,20 @@ describe('what’s said about a thing', () => {
 		expect(now.more.map(({ label }) => label)).not.toContain('Done when')
 	})
 
+	it('leaves out the labels of lines that read clearly without them', () => {
+		const s = session()
+		s.dump('bathroom')
+		const { lines } = toCheck(s.goal('Bathroom'), s.state(), NOW)
+		expect(lines.map(({ isClear }) => isClear ?? false)).toEqual([false, true, true])
+	})
+
+	it('has the day in a list only if they gave it', () => {
+		expect(said('call mum').day).toBeNull()
+		expect(said('call mum by friday').day).toBe('Friday')
+	})
+
 	it('never says by when for something bigger, unless they did', () => {
-		expect(said('learn some spanish').lines.join()).toContain('Look again: ')
+		expect(said('learn some spanish').lines.join()).toContain('Look again: Maybe ')
 		expect(said('sort the garage by 20 december').lines.join()).toContain(
 			'By: Saturday 20 December',
 		)
@@ -376,5 +398,83 @@ describe('older goals that came with questions', () => {
 		const s = session(NOW, [olderBigger('Sort the loft', 'Open the hatch')])
 		s.run({ type: 'expire' })
 		expect(uncheckedGoals(s.state())).toEqual([])
+	})
+})
+
+describe('a new name', () => {
+	const rename = (s: ReturnType<typeof session>, from: string, title: string, patch = {}) =>
+		s.run({ type: 'edit', goalId: s.goal(from).id, title, patch })
+	const stepFor = (s: ReturnType<typeof session>, title: string) => {
+		const [step] = openSteps(s.state().goals, s.goal(title).id)
+		if (!step) throw new Error('No step')
+		return step
+	}
+	const fresh = (text: string) => {
+		const s = session()
+		s.dump(text)
+		return s
+	}
+
+	it('has the first step guessed again, as if it had been typed like that', () => {
+		const s = fresh('bathroom')
+		const before = stepFor(s, 'Bathroom').title
+		rename(s, 'Bathroom', 'Redecorate the spare room')
+		const { title, guesses } = stepFor(s, 'Redecorate the spare room')
+		expect(title).not.toBe(before)
+		expect(title).toBe(
+			stepFor(fresh('redecorate the spare room'), 'Redecorate the spare room').title,
+		)
+		expect(guesses?.specific).toBeDefined()
+	})
+
+	it('does the same for a quick task, and it’s still a guess', () => {
+		const s = fresh('post the letter')
+		rename(s, 'Post the letter', 'Book the car’s MOT')
+		const { smart, guesses } = s.goal('Book the car’s MOT')
+		const asNew = fresh('book the car’s MOT').goal('Book the car’s MOT')
+		expect(smart.specific).toBe(asNew.smart.specific)
+		expect(guesses?.specific).toBe(asNew.guesses?.specific)
+	})
+
+	it('keeps the minutes they gave for a step that’s guessed again', () => {
+		const s = fresh('bathroom')
+		s.run({ type: 'edit', goalId: stepFor(s, 'Bathroom').id, patch: { minutes: 7 } })
+		rename(s, 'Bathroom', 'Redecorate the spare room')
+		expect(stepFor(s, 'Redecorate the spare room').smart.minutes).toBe(7)
+	})
+
+	it('never touches a step they gave, or one they’ve started', () => {
+		const s = fresh('bathroom\npost the letter\nkitchen')
+		s.run({ type: 'edit', goalId: stepFor(s, 'Bathroom').id, title: 'Find the mop', patch: {} })
+		rename(s, 'Bathroom', 'Redecorate the spare room')
+		expect(stepFor(s, 'Redecorate the spare room').title).toBe('Find the mop')
+
+		const specific = 'Find a stamp'
+		s.run({ type: 'edit', goalId: s.goal('Post the letter').id, patch: { specific } })
+		rename(s, 'Post the letter', 'Book the car’s MOT')
+		expect(s.goal('Book the car’s MOT').smart.specific).toBe(specific)
+
+		const started = stepFor(s, 'Kitchen')
+		s.run({ type: 'agree', goalId: started.id })
+		rename(s, 'Kitchen', 'Plan the party')
+		expect(stepFor(s, 'Plan the party').id).toBe(started.id)
+	})
+
+	it('doesn’t write over a start they gave on another device meanwhile', () => {
+		const s = fresh('post the letter')
+		const before = s.state()
+		const goalId = s.goal('Post the letter').id
+		const on = (command: Command, name: string) => {
+			let n = 0
+			const ctx = { now: NOW, newId: () => `${name}${++n}`, calibration: calibrate(before) }
+			const result = decide(before, command, ctx)
+			if (!result.ok) throw new Error(result.message)
+			return result.events
+		}
+		const phone = on({ type: 'edit', goalId, patch: { specific: 'Find a stamp' } }, 'phone')
+		const here = on({ type: 'edit', goalId, title: 'Book the car’s MOT', patch: {} }, 'here')
+		const end = replay([...s.events, ...phone, ...here]).goals[goalId]
+		expect(end).toMatchObject({ title: 'Book the car’s MOT', smart: { specific: 'Find a stamp' } })
+		expect(end?.guesses?.specific).toBeUndefined()
 	})
 })

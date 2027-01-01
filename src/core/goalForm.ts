@@ -149,6 +149,8 @@ export interface Box {
 	type?: 'number' | 'date'
 	maxLength: number
 	range?: { min: number; max: number }
+	/** It's a day that Nudge guessed, for one tap to agree to. */
+	isGuessedDay?: boolean
 }
 
 export interface FormView {
@@ -210,6 +212,9 @@ export function viewForm(
 			news: saidSince(of, its, name, now),
 			...(name === 'minutes' ? { type: 'number', range: { min: 1, max: most } } : {}),
 			...(name === 'dueAt' ? { type: 'date' } : {}),
+			...(isOwnPick(of, name) && [undefined, was[name]].includes(its.typed[name])
+				? { isGuessedDay: true }
+				: {}),
 			maxLength: room(was[name]),
 		}
 	}

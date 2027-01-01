@@ -16,6 +16,8 @@ interface Box {
 	type?: 'number' | 'date'
 	maxLength: number
 	range?: { min: number; max: number }
+	/** It's a day that Nudge guessed, for one tap to agree to. */
+	isGuessedDay?: boolean
 }
 
 interface Props<Kind extends string> {
@@ -38,6 +40,8 @@ interface Props<Kind extends string> {
 	leaveWords: string
 	onLeave: () => void
 	onForget?: () => void
+	/** What was wrong when they tried to save it from somewhere else. */
+	startsWith?: string | null
 	/** Puts the keyboard straight in the name. */
 	startsInName?: boolean
 }
@@ -68,14 +72,16 @@ export function GoalForm<Kind extends string>({
 	leaveWords,
 	onLeave,
 	onForget,
+	startsWith = null,
 	startsInName = false,
 }: Props<Kind>) {
 	const form = useRef<HTMLFormElement>(null)
-	const [problem, setProblem] = useState<string | null>(null)
+	const [problem, setProblem] = useState(startsWith)
 	/** With something typed in there already, it has to be seen before it's saved. */
 	const [isMoreOpen, setIsMoreOpen] = useState(
 		heading === undefined ||
 			status !== '' ||
+			Boolean(startsWith) ||
 			aboutKind !== '' ||
 			rest.some(({ isTyped }) => isTyped),
 	)
@@ -87,13 +93,18 @@ export function GoalForm<Kind extends string>({
 		event.preventDefault()
 		setProblem(onSave(isMoreOpen))
 	}
+	const quickAnswers = (box: Box): [string, string][] | undefined => {
+		if (box.type === 'number') return sizes(box.value)
+		return box.isGuessedDay ? [[box.value, 'Yes, that day']] : undefined
+	}
 	const answer = (box: Box, label = box.label) => (
 		<Answer
 			key={`${box.isStep} ${box.name}`}
 			{...box}
 			label={label}
 			onAnswer={(words) => onAnswer(box, words)}
-			quickAnswers={box.type === 'number' ? sizes(box.value) : undefined}
+			quickAnswers={quickAnswers(box)}
+			picked={box.isGuessedDay && !box.isTyped ? null : box.value}
 			startsHere={box === title}
 		/>
 	)

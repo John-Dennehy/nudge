@@ -15,6 +15,8 @@ interface Options {
 	aside: ReturnType<typeof useAside>
 	/** Shows the first of these to check, with the movement that goes with it. */
 	startChecking: (screens: string[][]) => void
+	/** Drops the step that Back would have gone to from the box. */
+	leaveBox: () => void
 	announce: (words: string) => void
 }
 
@@ -27,7 +29,7 @@ const TOO_LONG =
 const both = (one: string, other: string) => [one, other].filter((words) => words.trim()).join('\n')
 
 /** The box for new thoughts. Nothing happens to them until the person says they're done. */
-export function useTippingOut({ journal, aside, startChecking, announce }: Options) {
+export function useTippingOut({ journal, aside, startChecking, leaveBox, announce }: Options) {
 	const { dispatch, calibration, ai } = journal
 	const { isReading } = useKept()
 	const [news, setNews] = useState('')
@@ -76,7 +78,10 @@ export function useTippingOut({ journal, aside, startChecking, announce }: Optio
 		announce(ids.size === 1 ? 'Got it: one thing.' : `Untangled into ${ids.size} separate things.`)
 		if (isStuck) return
 		// With the panel open, this is no time for questions. What's on the list works as it is.
-		if (isAside) return keep(() => ({ screen: null, checking: null }))
+		if (isAside) {
+			keep(() => ({ screen: null, checking: null }))
+			return leaveBox()
+		}
 		const goals = listGoals(journal.stateNow(), ({ id }) => ids.has(id))
 		startChecking(planChecks(goals, new Date()))
 	}
