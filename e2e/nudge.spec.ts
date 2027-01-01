@@ -195,17 +195,16 @@ test('only opening the pages keeps nothing on the server', async ({ page }) => {
 	await expect(page.getByRole('button', { name: /^Water the plants/ })).toBeVisible()
 })
 
-test('a miss is shown plainly as feedback and leads to a fresh try', async ({ page }) => {
+test('something that failed is shown plainly and leads to a fresh try', async ({ page }) => {
 	await dump(page, 'text Jo today')
 	await page.getByRole('button', { name: /^Start: Text Jo/ }).click()
-	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
+	await page.getByTestId('agreed').getByRole('button', { name: 'It failed' }).click()
 
-	const feedback = page.getByTestId('feedback')
-	await expect(feedback.getByText('Failed', { exact: true })).toBeVisible()
-	await expect(feedback).toContainText('That’s feedback, not a verdict')
-	await expect(feedback).toContainText('ran out of time')
-	await feedback.getByRole('group', { name: 'Did you feel overwhelmed?' }).getByText('Yes').click()
-	await feedback.getByRole('button', { name: 'Save' }).click()
+	const failed = page.getByTestId('failed')
+	await expect(failed.getByRole('heading', { name: 'That one failed.' })).toBeFocused()
+	await expect(failed).toContainText('First go. Good. You tried.')
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'Make it smaller' }).click()
 
 	await expect(page.getByText('Text Jo').first()).toBeVisible()
 	await expect(page.getByText(/1 lesson learned/)).toBeVisible()

@@ -336,17 +336,22 @@ test('what was just started is all there is on screen, whatever else is waiting'
 	await openWith(page, SEVEN_GOALS)
 	await notes(page).first().click()
 	await page.getByRole('button', { name: 'It failed' }).click()
-	await expect(page.getByTestId('feedback')).toBeVisible()
+	await page.goBack()
+	await expect(page.getByTestId('failed-line')).toBeVisible()
+	await page.waitForTimeout(600)
 	const [title = ''] = await names(page)
 	await notes(page).first().click()
 	const heading = page.getByTestId('agreed').getByRole('heading', { name: title })
 	await expect(heading).toBeFocused()
 	await expect(heading).toBeInViewport({ ratio: 1 })
 	await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeInViewport({ ratio: 1 })
-	await expect(page.getByTestId('feedback')).toHaveCount(0)
-	// The older questions are still there, for later.
-	await page.goBack()
-	await expect(page.getByTestId('feedback')).toBeVisible()
+	await expect(page.getByTestId('failed-line')).toHaveCount(0)
+	// What failed is asked about later, once nothing's under way.
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'Not this time' }).click()
+	await expect(page.getByTestId('failed-line')).toHaveCount(0)
+	await page.reload()
+	await expect(page.getByTestId('failed-line')).toBeVisible()
 })
 
 test('goals turned down are not brought up again as due', async ({ page }) => {

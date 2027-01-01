@@ -114,7 +114,7 @@ test.describe('doing', () => {
 		await expect(page.locator('p:not([role=status])', { hasText })).toBeVisible()
 		// Said once to screen readers, however it's shown.
 		await expect(page.locator('[role=status]', { hasText })).toHaveCount(1)
-		await expect(page.getByTestId('feedback')).toHaveCount(0)
+		await expect(page.getByTestId('failed-line')).toHaveCount(0)
 		await expect(page.getByRole('main')).not.toContainText(/fail|lesson|miss/i)
 	})
 
@@ -123,10 +123,12 @@ test.describe('doing', () => {
 		await open(page, 'call mum\ntidy the desk\nwater the plants\ntext Jo\nbuy milk')
 		// Something done to the list from down there moves where the browser was, too.
 		await button(page, 'Remove “Text Jo”').click()
-		for (const way of ['Not this time', 'It failed']) {
+		for (const way of [['Not this time'], ['It failed', 'Let it go']]) {
 			await row(page, 'Buy milk').getByRole('button', { name: 'Do this' }).click()
-			await aMoment(page)
-			await button(page, way).click()
+			for (const press of way) {
+				await aMoment(page)
+				await button(page, press).click()
+			}
 			await aMoment(page)
 			expect(await page.evaluate(() => window.scrollY)).toBe(0)
 		}
@@ -205,7 +207,7 @@ test.describe('doing', () => {
 		await button(later, 'Not this time').click()
 		// It gets a new day, so it doesn't fail the moment it's put down.
 		await expect(row(later, 'Call mum')).toBeVisible()
-		await expect(later.getByTestId('feedback')).not.toContainText('Call mum')
+		await expect(later.getByTestId('failed-line')).toHaveCount(0)
 	})
 
 	test('something half typed comes first when Nudge opens', async ({ page }) => {
@@ -379,7 +381,12 @@ test.describe('undo', () => {
 		await open(page, 'call mum\ntidy the desk')
 		await start(page, 'Call mum')
 		await button(page, 'It failed').click()
-		await page.getByLabel('Anything to remember for next time?').fill('The line was busy')
+		await aMoment(page)
+		await button(page, 'It was something else').click()
+		await aMoment(page)
+		await button(page, 'Say it in my own words').click()
+		await page.getByLabel('In your own words').fill('The line was busy')
+		await page.goBack()
 		await aMoment(page)
 		await undo(page).click()
 		await expect(doing(page).getByRole('heading', { name: 'Call mum' })).toBeFocused()
@@ -387,9 +394,9 @@ test.describe('undo', () => {
 		// What they'd written is there again if it does fail.
 		await aMoment(page)
 		await button(page, 'It failed').click()
-		await expect(page.getByLabel('Anything to remember for next time?')).toHaveValue(
-			'The line was busy',
-		)
+		await aMoment(page)
+		await button(page, 'It was something else').click()
+		await expect(page.getByLabel('In your own words')).toHaveValue('The line was busy')
 	})
 
 	test('puts back what was taken off, where it was, with what was half typed', async ({ page }) => {

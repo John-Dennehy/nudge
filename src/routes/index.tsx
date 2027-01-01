@@ -128,7 +128,8 @@ function Goals() {
 		notSaved: status !== 'offline' && notSaved !== null,
 		leftOut: changing.stillOut.length > 0,
 		news: words !== '',
-		undo: undoing.slip?.what === 'failed',
+		// Until they've said what next, that's the thing to ask about.
+		undo: undoing.slip?.what === 'failed' && Boolean(state.goals[undoing.slip.goalId]?.reflection),
 		middleOf: doing.doing !== undefined,
 		offline: status === 'offline',
 		failed: failed.names.length > 0,

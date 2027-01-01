@@ -282,6 +282,7 @@ export function kindWords(goal: Goal, reflection: Reflection, state: NudgeState)
 	}
 	if (why === 'too-tired') return 'Fair. It’ll wait.'
 	if (why === 'distracted') return 'Happens. It’ll keep.'
+	if (reflection.note && (next === 'again' || next === 'next-step')) return 'Got it. It’ll keep.'
 	if (next === 'again') return 'It’s back with the rest. No rush.'
 	if (next === 'smaller') return 'It’s smaller now. It’s there if you fancy it.'
 	return 'Swapped. It’s there if you fancy it.'
