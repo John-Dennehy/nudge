@@ -6,7 +6,7 @@ import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { parentOf } from '@/core/kinds'
 import { wordsFor } from '@/core/noteWords'
-import { quietProgress } from '@/core/progress'
+import { howItWent, quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
 import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
@@ -131,11 +131,7 @@ function ProgressPage() {
 							>
 								<span className="min-w-0 font-bold wrap-anywhere">{fullName(goal, state)}</span>
 								<span className={goal.status === 'succeeded' ? 'text-accent' : 'text-ink'}>
-									{goal.status === 'succeeded'
-										? 'Done'
-										: goal.cause === 'never-started'
-											? 'Failed: never started'
-											: 'Failed: ran out of time'}
+									{howItWent(goal)}
 									{goal.finishedAt && `, ${describeDue(goal.finishedAt, now)}`}
 								</span>
 							</li>

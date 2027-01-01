@@ -130,6 +130,38 @@ test.describe('what got in the way', () => {
 	})
 })
 
+test('it’s still there after a reload, and goes once it’s answered in another tab', async ({
+	page,
+	context,
+}) => {
+	await open(page, 'ring the garage\ntidy the desk')
+	await fail(page, 'Ring the garage')
+	await page.reload()
+	await expect(page.getByRole('heading', { name: 'That one failed.' })).toBeVisible()
+	await press(page, 'It was something else', 'Say it in my own words')
+	await page.getByLabel('In your own words').fill('They were shut')
+
+	const other = await context.newPage()
+	await other.goto('/')
+	await aMoment(other)
+	if (await failed(other).isVisible()) await press(other, 'Let it go')
+	else if (await other.getByTestId('why').isVisible()) await press(other, 'Don’t want to')
+	else {
+		await press(other, 'What next?', 'Let it go')
+	}
+	await expect(list(other)).not.toContainText('Ring the garage')
+
+	// What's half written here can still be saved, and it isn't put back on the list by that.
+	await expect(page.getByLabel('In your own words')).toHaveValue('They were shut')
+	await press(page, 'That’s what it was')
+	await expect(notes(page).first()).toBeVisible()
+	await expect(list(page).getByRole('button', { name: /^Ring the garage/ })).toHaveCount(0)
+	await page.goto('/progress')
+	await expect(page.getByRole('main')).toContainText('Failed: you gave it a go')
+	await expect(page.getByText('1 reflection saved')).toBeVisible()
+	expect(await page.evaluate(() => JSON.stringify(localStorage))).toContain('They were shut')
+})
+
 test.describe('the one thing above the notes', () => {
 	test('is one short line, however much has failed', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 780 })
