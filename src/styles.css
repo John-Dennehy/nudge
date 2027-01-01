@@ -105,6 +105,8 @@
 
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
 	--spacing-note-wide: 11.5rem;
+	/* Any wider, and its tilt would put a corner over the words below. */
+	--container-torn-note: 28rem;
 	--spacing-torn: clamp(4.5rem, 17dvh, 11.875rem);
 
 	/* The same as ever with ordinary text. With very large text, words get the room instead. */

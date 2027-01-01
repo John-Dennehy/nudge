@@ -208,6 +208,13 @@ for (const [width, height] of [
 			for (const name of ['Try it that way', 'It was something else', 'Let it go', 'Undo'])
 				await expect(button(page, name)).toBeInViewport({ ratio: 1 })
 			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+			const halves = page.getByTestId('failed-note').locator('> div')
+			const words = await failed(page).getByText('My guess:').boundingBox()
+			for (const half of await halves.all()) {
+				const note = await half.boundingBox()
+				expect(note?.width).toBeGreaterThan(200)
+				expect((note?.y ?? 0) + (note?.height ?? 0)).toBeLessThan((words?.y ?? 0) + 4)
+			}
 			await press(page, 'It was something else')
 			for (const name of ['Too big', 'Don’t want to', 'Say it in my own words'])
 				await expect(button(page, name)).toBeInViewport({ ratio: 1 })

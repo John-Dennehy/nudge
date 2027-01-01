@@ -37,7 +37,10 @@ export function TornNote({ name, colour, isTorn }: Props) {
 		<span className={`min-w-0 font-bold tracking-tight wrap-anywhere ${size}`}>{name}</span>
 	)
 	return (
-		<div data-testid="failed-note" className={`grid ${isTorn ? 'px-2 pb-2.5' : ''}`}>
+		<div
+			data-testid="failed-note"
+			className={`grid ${isTorn ? 'max-w-torn-note px-2 pb-5 very-small:pb-3' : ''}`}
+		>
 			<div className={noteLook({ colour, half: isTorn ? 'left' : 'none' })}>{words}</div>
 			{isTorn && (
 				<div aria-hidden className={noteLook({ colour, half: 'right' })}>

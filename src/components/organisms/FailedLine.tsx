@@ -36,14 +36,14 @@ export function FailedLine({ names, isGentle, onLook, onPutBack, onLetGo, onNotN
 				) : (
 					<>
 						<Button look="link" onClick={onPutBack}>
-							Put them back
+							Keep them
 						</Button>
 						<Button look="link" onClick={onLetGo}>
 							Let them go
 						</Button>
 					</>
 				)}
-				<Button look="ghost" onClick={onNotNow}>
+				<Button look="ghost" className="px-0" onClick={onNotNow}>
 					Not now
 				</Button>
 			</div>
