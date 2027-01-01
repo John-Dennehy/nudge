@@ -4,7 +4,7 @@ import { addAgain, type LeftOut, notOnList, withWhatTheyGave, wordsIn } from '@/
 import { type Change, PASSED_DAY } from '@/core/decide'
 import { distressIn } from '@/core/distress'
 import type { NudgeEvent } from '@/core/types'
-import { giveBack, keep } from './keptHere'
+import { GONE_MS, giveBack, keep } from './keptHere'
 import type { useAside } from './useAside'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
@@ -78,8 +78,9 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 	useEffect(() => {
 		if (status !== 'saved') return
 		const here = Object.entries(forms).filter(([id, form]) => form && state.goals[id])
-		if (here.length < Object.values(forms).filter(Boolean).length)
-			keep(() => ({ forms: Object.fromEntries(here) }))
+		if (here.length === Object.values(forms).filter(Boolean).length) return
+		const timer = setTimeout(() => keep(() => ({ forms: Object.fromEntries(here) })), GONE_MS)
+		return () => clearTimeout(timer)
 	}, [forms, state, status])
 
 	return {

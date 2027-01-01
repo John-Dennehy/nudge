@@ -70,7 +70,8 @@ export function useChecking(options: Options) {
 		toFix && (Object.values(state.goals).find(isTypedStep) ?? openSteps(state.goals, toFix.id)[0])
 
 	const screen = isChecking ? screenIn(checking, state) : null
-	const isOver = isChecking && !screen && !toFix
+	// An empty list may only be catching up, and shows the box for new thoughts meanwhile.
+	const isOver = isChecking && !screen && !toFix && state.order.length > 0
 
 	// Everything left was checked, finished or taken off on another device or tab.
 	useEffect(() => {

@@ -5,7 +5,7 @@ import { saysPlainly, setAside } from '@/core/distress'
 import { listGoals } from '@/core/journal'
 import { missesToShow } from '@/core/misses'
 import type { Goal } from '@/core/types'
-import { keep, keptNow, type LookingBack } from './keptHere'
+import { GONE_MS, keep, keptNow, type LookingBack } from './keptHere'
 import type { useAside } from './useAside'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
@@ -42,17 +42,25 @@ export function useLookingBack({ journal, aside, changeScreen }: Options) {
 	const forget = (goalId: string) =>
 		keep((before) => ({ lookingBack: { ...before.lookingBack, [goalId]: undefined } }))
 
+	// Answers about things on a list this browser has since left.
+	useEffect(() => {
+		if (status !== 'saved') return
+		const here = Object.entries(lookingBack).filter(([id, looking]) => looking && state.goals[id])
+		if (here.length === Object.values(lookingBack).filter(Boolean).length) return
+		const timer = setTimeout(() => keep(() => ({ lookingBack: Object.fromEntries(here) })), GONE_MS)
+		return () => clearTimeout(timer)
+	}, [lookingBack, state, status])
+
 	// What it was about has come off the list, so there's nowhere to save the note.
 	useEffect(() => {
 		if (status === 'loading') return
 		for (const [goalId, looking] of Object.entries(lookingBack)) {
 			const about = state.goals[goalId]
 			const note = looking?.reflection.note?.trim()
-			// The list may not have been able to load.
-			if (!about && status !== 'saved') continue
-			if (!looking || (about && isResult(about) && !about.isClosed)) continue
+			// The list may not have loaded, or may still be catching up.
+			if (!looking || !about || (isResult(about) && !about.isClosed)) continue
 			const isForAList = note && !setAside(note, new Set(keptNow().notMeant)).found.length
-			if (about && isForAList && !saysPlainly(about.title)) {
+			if (isForAList && !saysPlainly(about.title)) {
 				const nothing = { patch: {} }
 				const { title } = about
 				tell([{ goalId: null, title, change: nothing, note, instead: nothing, nowhere: 'noRoom' }])

@@ -52,6 +52,9 @@ export const NOTHING_KEPT: Kept = {
 	notMeant: [],
 }
 
+/** A list can be missing something for a moment while it catches up. Typed words wait for longer. */
+export const GONE_MS = 60_000
+
 const PREFIX = 'nudge_half_typed_v1:'
 const TAB_KEY = 'nudge_tab_v1'
 const LOCK_PREFIX = 'nudge_tab:'
