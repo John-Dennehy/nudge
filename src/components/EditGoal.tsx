@@ -134,7 +134,7 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 	return (
 		<form
 			onSubmit={save}
-			className="mt-3 grid gap-3 sm:grid-cols-2"
+			className="mt-3 grid items-end gap-3 sm:grid-cols-2"
 			aria-label={`Change this goal: “${shortName(goal.title)}”`}
 		>
 			{/* A step belongs to something bigger, so it's always a quick one. */}

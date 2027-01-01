@@ -52,7 +52,8 @@ test('Nudge can be told it got the kind wrong, either way', async ({ page }) => 
 	await save(page)
 	await expect(list(page)).toContainText('A long-term goal. Nudge will ask')
 	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
-	await expect(notes(page)).not.toContainText('Sing in the choir')
+	// The goal is only named as what the step is for.
+	await expect(notes(page).getByTestId('note-heading')).not.toHaveText('Sing in the choir')
 
 	await list(page).getByRole('button', { name: 'Sing in the choir', exact: true }).click()
 	await pick(form(page), 'A quick task')
@@ -88,10 +89,11 @@ test('only the person says a long-term goal is reached', async ({ page }) => {
 })
 
 test('after a few weeks it asks once if you still want it, with an easy yes', async ({ page }) => {
-	await page.clock.install()
+	const now = Date.now()
+	await page.clock.setSystemTime(now - 30 * 24 * 60 * 60 * 1000)
 	await add(page, 'get fit')
 	await expect(list(page).getByText('Still want this?')).toHaveCount(0)
-	await page.clock.fastForward(30 * 24 * 60 * 60 * 1000)
+	await page.clock.setSystemTime(now)
 	await page.reload()
 	await expect(list(page).getByText('Still want this?')).toBeVisible()
 	await list(page).getByRole('button', { name: 'Yes, keep it' }).click()
