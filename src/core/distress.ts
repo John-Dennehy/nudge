@@ -91,6 +91,9 @@ function withAndWithoutWhen(words: string): string[] {
 	]
 }
 
+/** "15/01", from "…on Friday, 15/01" */
+const isOnlyWhen = (words: string) => withAndWithoutWhen(words).includes('')
+
 /** Every way of reading some words: as typed, and as the names they'd get on the list. */
 const readings = (words: string): string[] => {
 	const all = [words, ...splitIdeas(words)].flatMap(withAndWithoutWhen)
@@ -183,7 +186,8 @@ export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside
 		else
 			for (const piece of pieces) {
 				const isToDo = startsWithVerb(cleanIdea(piece)) && !isHowTheyAre(piece)
-				const place = distress(piece) ? 'aside' : isToDo ? 'rest' : 'others'
+				const isPartOfIt = distress(piece) || isOnlyWhen(piece)
+				const place = isPartOfIt ? 'aside' : isToDo ? 'rest' : 'others'
 				inOrder.push({ words: piece, place, from: words })
 			}
 		return true

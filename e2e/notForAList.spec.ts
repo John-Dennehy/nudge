@@ -257,6 +257,7 @@ test('two days together don’t hide anything, and the rest is counted right', a
 	await page.getByRole('button', { name: 'Untangle it' }).click()
 	await expect(page.getByRole('button', { name: 'Close this' })).toBeVisible()
 	await expect(page.getByText('Untangled into 2 separate things.')).toBeAttached()
+	await expect(page.getByText('a few other things')).toHaveCount(0)
 	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
 	const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }))
 	expect(kept).toContain('Buy milk')

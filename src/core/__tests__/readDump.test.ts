@@ -120,6 +120,12 @@ describe('everyday entries', () => {
 	})
 })
 
+it('counts a second day as part of the same thought', () => {
+	const { words, others } = readDump('I’m going to end it on Friday, 15/01', { now: NOW })
+	expect(words).toEqual(['I’m going to end it on Friday', '15/01'])
+	expect(others).toEqual([])
+})
+
 it('gives back the whole of what was typed, not only the part that showed the panel', () => {
 	const words = 'I want it to be over by Friday, the decorating'
 	expect(readDump(words, { now: NOW }).typed).toBe(words)
