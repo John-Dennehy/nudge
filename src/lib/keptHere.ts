@@ -55,6 +55,12 @@ export interface JustDid {
 	others?: { goalId: string; did: string[] }[]
 }
 
+/** What it was, and what an undo brought it back as. */
+export interface Undid {
+	was: string
+	now: string
+}
+
 /** What's on the screen in place of the notes. */
 export type Screen = 'typing' | 'checking' | DoingScreen | null
 
@@ -70,7 +76,7 @@ export interface Kept {
 	colour: NoteColour
 	justDid: JustDid | null
 	/** An undo that isn't saved yet: what it was, and what it came back as. */
-	undid: { was: string; now: string } | null
+	undid: Undid[] | null
 	checking: Checking | null
 	/** Open forms, by the first id of what they're for. */
 	forms: Record<string, Form | undefined>
@@ -224,8 +230,9 @@ function readStored(id: string): { all: Kept; leftAt: number } | null {
 	return attempt(() => {
 		const stored = JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null')
 		if (!stored) return null
-		const { leftAt = 0, ...all } = stored
-		return { all: { ...NOTHING_KEPT, ...all }, leftAt }
+		const { leftAt = 0, undid = null, ...all } = stored
+		// Before an undo could be of several, this was just the one.
+		return { all: { ...NOTHING_KEPT, ...all, undid: undid && [undid].flat() }, leftAt }
 	}, null)
 }
 

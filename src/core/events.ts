@@ -104,6 +104,7 @@ export const cameNextSchema = z.enum([
 	'message',
 	'online',
 	'few-minutes',
+	'other-way',
 	'next-step',
 	'again',
 	'smaller',
@@ -265,6 +266,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 			.optional(),
 		/** They were asked if they still want it, and they do. */
 		stillWanted: z.literal(true).optional(),
+		/** Nudge moved a day it had guessed. Not if the person has picked one since. */
+		ifGuess: z.literal(true).optional(),
 	}),
 	/**
 	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before

@@ -425,6 +425,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 					ifUnanswered: true,
 				}),
 				...(insteadOf ? [event({ type: 'removed', goalId: insteadOf, ifOpen: true })] : []),
+				...(goOn === 'now' && retry
+					? [event({ type: 'agreed', goalId: retry.id }), ...freshDay(state.agreedId, state, ctx)]
+					: []),
 			])
 		}
 
@@ -592,14 +595,16 @@ function freshDay(goalId: string | null, state: NudgeState, ctx: DecideContext):
 
 /** A new guess in place of a day that has gone by. None without a day. */
 function anotherDay(
-	{ id: goalId }: Goal,
+	goal: Goal,
 	dueAt: string | null,
 	ctx: DecideContext,
 	why: { stillWanted?: true } = {},
 ): NudgeEvent[] {
 	if (!dueAt) return []
-	const base = { id: ctx.newId(), at: ctx.now.toISOString(), goalId }
-	return [{ ...base, type: 'edited', patch: { dueAt }, guessedAgain: { dueAt: 'unsure' }, ...why }]
+	const base = { id: ctx.newId(), at: ctx.now.toISOString(), goalId: goal.id }
+	const ifGuess = isGuess(goal, 'dueAt') ? { ifGuess: true as const } : {}
+	const guessedAgain = { dueAt: 'unsure' } as const
+	return [{ ...base, type: 'edited', patch: { dueAt }, guessedAgain, ...ifGuess, ...why }]
 }
 
 /** Fills in what an older goal was still being asked about. What it has already stays. */

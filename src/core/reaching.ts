@@ -56,6 +56,26 @@ export const isTheirPerson = (name: string) =>
 /** Anyone, if it's clear that's who it is. */
 export const isPerson = (name: string) =>
 	isTheirPerson(name) || SERVICE.test(name) || (A_NAME.test(name) && name !== 'God')
+
+/** First names people often have. Any other word with a capital could be a helpline. */
+const FIRST_NAME =
+	/^(?:my friend )?(?:Adam|Aisha|Alan|Alex|Ali|Alice|Alison|Amanda|Amy|Andrew|Andy|Angela|Anna|Anne|Ben|Beth|Bob|Brian|Callum|Carol|Charlie|Charlotte|Chloe|Chris|Claire|Clare|Colin|Craig|Dan|Daniel|Dave|David|Debbie|Diane|Ed|Elaine|Ellie|Emily|Emma|Fatima|Fiona|Fran|Gary|Gemma|George|Graham|Hannah|Harry|Heather|Helen|Ian|Imran|Jack|Jackie|Jake|James|Jan|Jane|Jen|Jenny|Jess|Jim|Jo|Joe|John|Jon|Josh|Julie|Karen|Kate|Kath|Katie|Keith|Kelly|Ken|Kev|Kevin|Kim|Laura|Lauren|Leah|Lee|Lewis|Linda|Lisa|Liz|Louise|Lucy|Luke|Maria|Martin|Mary|Matt|Megan|Michael|Michelle|Mike|Mohammed|Naomi|Neil|Nick|Nicola|Oliver|Olivia|Omar|Paul|Pete|Peter|Phil|Priya|Rachel|Raj|Rebecca|Richard|Rob|Robert|Robin|Ruth|Ryan|Sally|Sam|Sandra|Sara|Sarah|Scott|Sean|Sharon|Simon|Sophie|Steph|Steve|Stuart|Sue|Susan|Tim|Tina|Tom|Tony|Tracey|Vicky|Yusuf|Zoe)$/
+/** Everyday people and places that are glad of a message. */
+const GLAD_OF_A_MESSAGE =
+	/^(?:(?:the|my|our) )?(?:(?:best )?(?:friend|mate)|neighbours?|boss|manager|colleague|cousin|niece|nephew|aunt|flatmate|housemate|teacher|tutor|childminder|babysitter|dog walker|cleaner|gardener|window cleaner|hairdressers?|barbers?|garage|mechanic|school|nursery|library|gym|restaurant|hotel|café|cafe|builder|decorator|landlord|letting agents?|estate agents?|travel agents?|accountant|photographer|office)$/i
+/** Whether a message would do just as well as a call, by who it's to. Only a short list of them. */
+export const canBeMessaged = (name: string) =>
+	CLOSE.test(name) || GLAD_OF_A_MESSAGE.test(name) || FIRST_NAME.test(name)
+/** People who get rung when something has gone wrong. */
+const FOR_TROUBLE =
+	/\b(?:doctor|gp|surgery|vets?|plumber|electrician|locksmith|energy|gas|water|electric)/i
+/** Whether it's an everyday call. Anyone Nudge doesn't know could be a helpline. */
+export const isEverydayCall = (name: string) =>
+	canBeMessaged(name) ||
+	isSomeones(name) ||
+	A_PERSON.test(name) ||
+	(SERVICE.test(name) && !FOR_TROUBLE.test(name))
+
 const MOST_WORDS_IN_A_NAME = 4
 
 /** What's in a message, straight after who it's to: "text mum happy birthday". */
@@ -77,6 +97,7 @@ interface Reaching {
 	how: 'call' | 'write'
 	/** What they're to someone Nudge can be sure about. */
 	who: 'close' | 'service' | 'someone'
+	name: string
 	/** What comes after who it is: "about my tooth". */
 	rest: string
 }
@@ -108,7 +129,7 @@ export function reaching(title: string): Reaching | null {
 		// "Phone contract" and "text books" end here too, so a name has to look like one, or be spoken to.
 		const looksRight = rest ? isSpokenTo(name, how) : A_NAME.test(name)
 		if (!isKnown && !looksRight && !isSomeones(name)) continue
-		return { how, who, rest }
+		return { how, who, name, rest }
 	}
 	return null
 }

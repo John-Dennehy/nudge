@@ -30,12 +30,15 @@ export default function FailedScreens({ failed, isAskingWhy, news, onUndo }: Pro
 		<Failed
 			key={goal.id}
 			{...words}
-			name={shortName(goal.title)}
+			name={shortName(words.name)}
+			wayIn={words.wayIn && shortName(words.wayIn)}
+			towards={words.towards && shortName(words.towards)}
 			colour={colour}
 			news={news}
 			onOtherWay={() => failed.goOn('other-way')}
 			onSmaller={() => failed.goOn('smaller')}
 			onAgain={() => failed.goOn('again')}
+			onNow={failed.tryNow}
 			onAskWhy={failed.askWhy}
 			onLetGo={() => failed.goOn('let-go')}
 			onUndo={onUndo}

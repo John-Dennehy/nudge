@@ -160,6 +160,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		const takeOff = (id: string, replacedBy: string | null) => {
 			const olderHaveIt = goals[id]?.status !== 'removed'
 			update(id, { status: 'removed', card: null, isUndone: true, olderHaveIt, replacedBy })
+			if (agreedId === id) agreedId = null
 		}
 		for (const { was, now } of back) {
 			const old = goals[was] as Goal
@@ -352,6 +353,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			// The person may have filled it in on another device meanwhile.
 			if (event.guesses && goal.status !== 'shaping') return fail('Nothing is missing any more')
 			const again = event.guessedAgain
+			// Nudge only ever moves a day of its own, and by now this one may be theirs.
+			if (event.ifGuess && !goal.guesses?.dueAt) return fail('They have picked a day')
 			// They may have said how to start on another device meanwhile.
 			// Or given it a new day.
 			if (again?.dueAt && Date.parse(goal.smart.dueAt ?? '') > Date.parse(event.at))

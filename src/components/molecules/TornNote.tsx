@@ -23,6 +23,8 @@ const noteLook = cva(
 
 interface Props {
 	name: string
+	/** The step it was, or what it was a step of. */
+	under: string | null
 	colour: NoteColour
 	/** False leaves it in one piece, for when tearing it up would jar. */
 	isTorn: boolean
@@ -31,10 +33,13 @@ interface Props {
 const LONG_NAME = 32
 
 /** The note they picked, torn in two. It's torn from the start, and only the tearing is animated. */
-export function TornNote({ name, colour, isTorn }: Props) {
+export function TornNote({ name, under, colour, isTorn }: Props) {
 	const size = name.length > LONG_NAME ? 'text-note-title-long' : 'text-note-title'
 	const words = (
-		<span className={`min-w-0 font-bold tracking-tight wrap-anywhere ${size}`}>{name}</span>
+		<span className="min-w-0 wrap-anywhere">
+			<span className={`block font-bold tracking-tight ${size}`}>{name}</span>
+			{under && <span className="mt-1 block">{under}</span>}
+		</span>
 	)
 	return (
 		<div

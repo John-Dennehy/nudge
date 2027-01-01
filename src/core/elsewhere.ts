@@ -43,6 +43,8 @@ export function whatHappened(goalId: string, state: NudgeState): string | null {
 			return other
 				? `${callIt(other, state)} was started ${ELSEWHERE}, so ${name === 'That' ? 'that' : name} is back with the rest.`
 				: `${name} was put back ${ELSEWHERE}.`
+		case 'agreed':
+			return `${name} was started ${ELSEWHERE}.`
 		default:
 			return `${name} was changed ${ELSEWHERE}.`
 	}

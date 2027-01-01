@@ -58,6 +58,23 @@ describe('a day that was only Nudge’s guess', () => {
 		expect(s.goal('Move the blue folder').guessedDaysGone).toBe(0)
 	})
 
+	it('never moves a day they picked on another device, even one that has gone by since', () => {
+		const s = session()
+		s.dump('move the blue folder')
+		const both = [...s.events]
+		const { id } = s.goal('Move the blue folder')
+		const dueAt = at(2).toISOString()
+		const phone = s.run({ type: 'edit', goalId: id, patch: { dueAt } })
+		// The laptop has been offline since before that, and only knows its own guess.
+		const [moved] = session(at(4), both).run({ type: 'expire' })
+		const state = replay([...both, ...phone])
+		expect(apply(state, { ...moved, id: 'laptop' } as NudgeEvent).ok).toBe(false)
+		// The other way round, theirs still wins.
+		const other = replay([...both, { ...moved, id: 'laptop' } as NudgeEvent, ...phone])
+		expect(other.goals[id]?.smart.dueAt).toBe(dueAt)
+		expect(other.goals[id]?.guesses?.dueAt).toBeUndefined()
+	})
+
 	it('moves once, however many devices notice', () => {
 		const s = session()
 		s.dump('move the blue folder')

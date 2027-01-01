@@ -185,6 +185,15 @@ export function useDoing(options: Options) {
 				show(isHalfSaid ? 'why' : 'failed', goalId)
 			})
 		},
+		/** Another go at it, there and then. */
+		tryNow: (change: () => void) => {
+			tell('')
+			swapScreen(() => {
+				change()
+				const now = doingIn(stateNow())
+				if (now) show('doing', now.id)
+			})
+		},
 		/** A step of its own, so that Back is the guess they came from. */
 		askWhy: (goalId: string) =>
 			swapScreen(() => {
@@ -229,8 +238,9 @@ export function useDoing(options: Options) {
 			else result = flushSync(takeBack)
 			if (!result) return
 			if (!result.ok) return tell(result.message)
-			tell('')
-			announce(`${result.name} is back, just as it was.`)
+			if (result.isNews) tell({ kindly: result.words })
+			else tell('')
+			announce(result.words)
 			if (result.isDoing) return
 			if (wasDone) steps.leave()
 			const back = stateNow().goals[result.goalId]

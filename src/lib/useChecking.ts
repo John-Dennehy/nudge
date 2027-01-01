@@ -279,7 +279,7 @@ export function useChecking(options: Options) {
 			if (!slipped) return
 			const result = undoing.undo()
 			if (!result.ok) return setNews(result.message)
-			announce(`${result.name} is back, just as it was.`)
+			announce(result.words)
 			const next = show({ ...slipped.checking, fixing: null, again: [result.goalId] })
 			setSlipped(null)
 			if (next) steps.push({ place: next.place, fixing: null })

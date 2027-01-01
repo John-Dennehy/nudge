@@ -38,6 +38,8 @@ interface Props {
 	above: Above | null
 	/** Something whose guessed days have run out. */
 	stillWanted: Goal | undefined
+	/** Whatever they said, that's the only one today. */
+	onStillWantedAnswered: () => void
 	checking: ReturnType<typeof useChecking>
 	changing: ReturnType<typeof useChangingGoals>
 	lookingBack: ReturnType<typeof useLookingBack>
@@ -86,6 +88,10 @@ export function Home(props: Props) {
 	const undoSlip = slip && !isInTheList && (
 		<UndoSlip words={slipWords(slip, state)} onUndo={isFromChecking ? checking.undo : doing.undo} />
 	)
+	const stepOf = ({ parentId }: Goal) => {
+		const parent = parentId ? state.goals[parentId] : undefined
+		return parent ? callIt(parent, state) : null
+	}
 	const letGoOf = (goalId: string) =>
 		undoing.undoably(goalId, () => dispatch({ type: 'remove', goalId }))
 	const keepWanting = (goalId: string) => {
@@ -113,8 +119,8 @@ export function Home(props: Props) {
 			{above === 'middleOf' && middleOf}
 			{above === 'failed' && (
 				<FailedLine
-					names={failed.names}
-					isGentle={failed.isGentle}
+					words={failed.line}
+					about={failed.about}
 					onLook={failed.look}
 					onPutBack={failed.putAllBack}
 					onLetGo={failed.letAllGo}
@@ -127,13 +133,19 @@ export function Home(props: Props) {
 			{above === 'stillWanted' && props.stillWanted && (
 				<StillWanted
 					name={callIt(props.stillWanted, state)}
-					isStep={props.stillWanted.parentId !== null}
+					stepOf={stepOf(props.stillWanted)}
 					onKeep={() => {
+						props.onStillWantedAnswered()
 						keepWanting((props.stillWanted as Goal).id)
 						props.goToTop()
 					}}
 					onLetGo={() => {
+						props.onStillWantedAnswered()
 						flushSync(() => letGoOf((props.stillWanted as Goal).id))
+						props.goToTop()
+					}}
+					onNotNow={() => {
+						flushSync(props.onStillWantedAnswered)
 						props.goToTop()
 					}}
 				/>

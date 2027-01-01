@@ -21,6 +21,7 @@ import { toAskIfWanted } from '@/core/guessedDays'
 import { quietProgress } from '@/core/progress'
 import { useAnnouncements } from '@/lib/useAnnouncements'
 import { useAside } from '@/lib/useAside'
+import { useAskedToday } from '@/lib/useAskedToday'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
 import { useDoing } from '@/lib/useDoing'
@@ -127,23 +128,29 @@ function Goals() {
 	const isDoing = !isTippingOut && !isChecking && doing.screen !== null
 	const isHome = !isTippingOut && !isChecking && !isDoing
 	const words = newsNow(news, state)
-	const stillWanted = toAskIfWanted(state, now)
+	const { hasAsked, answered } = useAskedToday(startOfToday)
+	const stillWanted = hasAsked ? undefined : toAskIfWanted(state, now)
+	const isNotSavedShown = status !== 'offline' && notSaved !== null
+	const isLeftOutShown = changing.stillOut.length > 0
+	// Once they've understood that something won't save, it's one quiet line, and never hides words
+	// that are nowhere else.
+	const isOldTrouble = isNotSavedShown && !notSaved.isNews && isLeftOutShown
 	const above = mostImportant({
-		notSaved: status !== 'offline' && notSaved !== null,
-		leftOut: changing.stillOut.length > 0,
+		notSaved: isNotSavedShown && !isOldTrouble,
+		leftOut: isLeftOutShown,
 		news: words !== '',
 		// Until they've said what next, that's the thing to ask about.
 		undo: undoing.slip?.what === 'failed' && Boolean(state.goals[undoing.slip.goalId]?.reflection),
 		middleOf: doing.doing !== undefined,
 		offline: status === 'offline',
-		failed: failed.names.length > 0,
+		failed: failed.line !== '',
 		stillWanted: stillWanted !== undefined,
 	})
 	// Words that change under the finger count too, as from another device.
 	const toPress = [
 		isTippingOut,
 		isDoing && [doing.screen, kept.about, status === 'offline', notSaved?.isNews],
-		isHome && [above, doing.doing?.id, lookingBack.goal?.id, failed.names, stillWanted?.id],
+		isHome && [above, doing.doing?.id, lookingBack.goal?.id, failed.line, stillWanted?.id],
 		isChecking && [checking.cards, fixing.goal?.id],
 		undoing.slip?.goalId,
 		changing.stillOut[0],
@@ -244,6 +251,7 @@ function Goals() {
 						failed,
 						above,
 						stillWanted,
+						onStillWantedAnswered: answered,
 						checking,
 						changing,
 						lookingBack,

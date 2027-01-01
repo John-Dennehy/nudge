@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { afterFailing, failedToLookAt, type GoOn, kindWords } from '../afterFailing'
 import { calibrate } from '../calibration'
 import { eventSchema } from '../events'
+import { failedLine, halfSaidLine } from '../failedLine'
 import { replay } from '../journal'
-import { otherWays } from '../otherWays'
+import { canBeInPart, otherWays } from '../otherWays'
 import { quietProgress } from '../progress'
 import { nextStep } from '../steps'
 import type { Goal, NudgeEvent, Reflection } from '../types'
 import { howItFailed } from '../undo'
+import { EVERYDAY, NO_OTHER_WAY } from './everydayTasks'
 import { OTHER_WAY } from './failPhrases'
 import { NOW, session } from './helpers'
 
@@ -42,13 +44,45 @@ describe('another way to do it', () => {
 		expect(otherWays(typed)[0]?.words ?? null).toBe(other)
 	})
 
-	it('is never one that failed before', () => {
-		const { s, goal } = failed('tidy the kitchen')
-		expect(afterFailing(goal, s.state()).otherWay).toMatch(/few minutes/)
-		const { retry } = goOn(s, goal, 'other-way')
-		const second = fail(s, retry as Goal)
-		expect(afterFailing(second, s.state()).otherWay).toBeNull()
+	/** As it would go for someone: typed in, started, and failed. */
+	const offered = (typed: string) => {
+		const { s, goal } = failed(typed)
+		return afterFailing(goal, s.state()).otherWay
+	}
+
+	it('is there for nearly everything ordinary', () => {
+		const without = EVERYDAY.filter((typed) => !offered(typed))
+		expect(EVERYDAY.length).toBeGreaterThanOrEqual(100)
+		expect(1 - without.length / EVERYDAY.length, without.join('\n')).toBeGreaterThan(0.9)
 	})
+
+	it('is a real change, and never the same thing over again', () => {
+		const same = EVERYDAY.flatMap((typed) =>
+			otherWays(typed).filter(({ title }) => title.toLowerCase() === typed.toLowerCase()),
+		)
+		expect(same).toEqual([])
+	})
+
+	it.each(NO_OTHER_WAY)('“%s”: none', (typed) => {
+		expect(NO_OTHER_WAY.length).toBeGreaterThanOrEqual(60)
+		expect(otherWays(typed)).toEqual([])
+	})
+
+	it.each(['tidy the kitchen', 'call Mum', 'pay the gas bill', 'have a shower'])(
+		'is never one that failed before: %s',
+		(typed) => {
+			let { s, goal } = failed(typed)
+			const tried = [goal.title.toLowerCase()]
+			for (let i = 0; i < 6; i++) {
+				if (!afterFailing(goal, s.state()).otherWay) break
+				goal = fail(s, goOn(s, goal, 'other-way').retry as Goal)
+				expect(tried).not.toContain(goal.title.toLowerCase())
+				tried.push(goal.title.toLowerCase())
+			}
+			expect(tried.length).toBeGreaterThan(1)
+			expect(afterFailing(goal, s.state()).otherWay).toBeNull()
+		},
+	)
 
 	it('has a name that says what it is, and still says how to begin', () => {
 		const { s, goal } = failed('book the MOT')
@@ -66,6 +100,18 @@ describe('which go it was', () => {
 		expect(afterFailing(second, s.state()).line).toBe('Second go. You keep trying.')
 		const third = fail(s, goOn(s, second, 'again').retry as Goal)
 		expect(afterFailing(third, s.state()).line).toBe('Third go. You keep trying.')
+	})
+
+	it('leaves out a go that was undone', () => {
+		const { s, goal } = failed('move the blue folder')
+		const second = goOn(s, goal, 'again').retry as Goal
+		s.run({ type: 'agree', goalId: second.id })
+		const did = s.run({ type: 'finish', goalId: second.id, outcome: 'failed' })
+		s.undo(did)
+		const [{ id }] = open(s) as [Goal]
+		s.run({ type: 'finish', goalId: id, outcome: 'failed' })
+		const again = s.state().goals[id] as Goal
+		expect(afterFailing(again, s.state()).line).toBe('Second go. You keep trying.')
 	})
 
 	it('doesn’t say they tried something they never started', () => {
@@ -96,12 +142,23 @@ describe('a guess at why', () => {
 		const { s, goal } = failed('sort the post, 1 hour')
 		expect(afterFailing(goal, s.state()).guess).toMatch(/is a lot in one go\.$/)
 	})
+	it('goes by how often they’ve put it off', () => {
+		const s = session()
+		s.dump('move the blue folder')
+		const { id } = open(s)[0] as Goal
+		for (let i = 0; i < 2; i++) {
+			s.run({ type: 'agree', goalId: id })
+			s.run({ type: 'putBack', goalId: id })
+		}
+		const goal = fail(s, s.state().goals[id] as Goal)
+		expect(afterFailing(goal, s.state()).guess).toBe('It’s never quite the right time for it.')
+	})
 	it.each(['ring the funeral director', 'write the eulogy', 'visit Nan in hospital'])(
 		'is never made about “%s”, and nothing jokey is said',
 		(text) => {
 			const { s, goal } = failed(text)
 			expect(afterFailing(goal, s.state())).toMatchObject({
-				isGentle: true,
+				tone: 'gentle',
 				guess: null,
 				otherWay: null,
 				line: 'That’s all right. Some things are hard.',
@@ -171,6 +228,26 @@ describe('a step of something bigger', () => {
 		expect(otherWay?.toLowerCase()).toBe(s.stepOf('Sort the garage').title.toLowerCase())
 	})
 
+	it('never offers the very step that just failed as the other way', () => {
+		const { s, goal } = aStep()
+		const next = s.stepOf('Sort the garage')
+		const state = s.state()
+		const same = { ...state, goals: { ...state.goals, [next.id]: { ...next, title: goal.title } } }
+		expect(afterFailing(goal, same).otherWay).toBeNull()
+	})
+
+	it('says what it was for, and goes by that', () => {
+		const s = session()
+		s.dump('bury the hamster')
+		const goal = fail(s, s.stepOf('Bury the hamster'))
+		const after = afterFailing(goal, s.state())
+		expect(after).toMatchObject({ tone: 'gentle', otherWay: null, guess: null })
+		expect([after.name, after.towards]).toContain('Bury the hamster')
+		expect(failedLine([goal], s.state())).toBe(
+			'A step of “Bury the hamster” didn’t happen. That’s all right.',
+		)
+	})
+
 	it('doesn’t bring back one they don’t want while there’s any other', () => {
 		const { s, goal } = aStep()
 		goOn(s, goal, 'let-go', { why: 'not-wanted' })
@@ -180,6 +257,77 @@ describe('a step of something bigger', () => {
 			fail(s, step)
 		}
 		expect(nextStep(s.goal('Sort the garage'), s.state(), false)?.title).not.toBe(goal.title)
+	})
+})
+
+describe('making it smaller', () => {
+	it.each(['hoover the stairs', 'do the dishes', 'tidy my room', 'write my CV'])('“%s”: yes', (t) =>
+		expect(canBeInPart(t)).toBe(true),
+	)
+	it.each([
+		'drop the kids at school',
+		'take my tablets',
+		'call Mum',
+		'make the bed',
+		'post the parcel',
+		'pay the gas bill',
+		'take Mum to the airport',
+	])('“%s”: no, and “Too big” gets a sensible answer', (typed) => {
+		const { s, goal } = failed(typed)
+		expect(afterFailing(goal, s.state()).canBeSmaller).toBe(false)
+		const { retry, goal: after } = goOn(s, goal, 'smaller', { why: 'too-big' })
+		expect(retry?.title).not.toMatch(/^Just start/)
+		const words = kindWords(after, after.reflection as Reflection, s.state())
+		expect(words).not.toMatch(/smaller now|as small as/)
+	})
+	it('isn’t offered when Nudge can’t tell, though “Too big” still does it', () => {
+		const { s, goal } = failed('move the blue folder')
+		expect(afterFailing(goal, s.state()).canBeSmaller).toBe(false)
+		expect(goOn(s, goal, 'smaller').retry?.title).toBe('Just start: move the blue folder')
+	})
+})
+
+describe('something urgent', () => {
+	it('is said plainly, with the number they typed and another go right now', () => {
+		const { s, goal } = failed('ring the gas company about the leak on 0800 111 999')
+		expect(afterFailing(goal, s.state())).toMatchObject({
+			tone: 'urgent',
+			heading: 'That one didn’t happen.',
+			guess: null,
+			otherWay: null,
+			canBeSmaller: false,
+			contacts: [{ href: 'tel:0800111999' }],
+		})
+		const { retry, did } = goOn(s, goal, 'now')
+		expect(retry).toMatchObject({ title: goal.title, status: 'agreed' })
+		expect(kindWords(s.state().goals[goal.id] as Goal, { next: 'again' }, s.state())).toBe(
+			'You’re having another go.',
+		)
+		// One undo takes back the failing and the new go, and it's what they're doing again.
+		s.undo([...howItFailed(goal.id, s.events.slice(0, -did.length)), ...did])
+		expect(open(s)).toHaveLength(1)
+		expect(open(s)[0]).toMatchObject({ title: goal.title, status: 'agreed', retryOf: null })
+	})
+
+	it('goes by the bigger thing and its step too', () => {
+		const s = session()
+		s.dump('sort out my debts')
+		const goal = fail(s, s.stepOf('Sort out my debts'))
+		expect(afterFailing(goal, s.state())).toMatchObject({ tone: 'urgent', otherWay: null })
+		const { retry } = goOn(s, goal, 'now')
+		expect(retry?.title).toBe(goal.title)
+		expect(open(s)).toHaveLength(1)
+	})
+
+	it('has nothing breezy in its line above the notes, alone or with others', () => {
+		const s = session()
+		s.dump('ring the GP\nmove the blue folder')
+		const goals = open(s).map((goal) => fail(s, goal))
+		expect(failedLine(goals, s.state())).toMatch(/didn’t happen\.$/)
+		expect(failedLine(goals.slice(0, 1), s.state())).toBe('“Ring the GP” didn’t happen.')
+		expect(halfSaidLine(goals[0] as Goal, s.state())).toBe(
+			'You’d started saying why “Ring the GP” didn’t happen.',
+		)
 	})
 })
 

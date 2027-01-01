@@ -5,16 +5,23 @@
  */
 export const OTHER_WAY: [typed: string, other: string | null][] = [
 	// Calls that could be messages
-	['Ring the dentist', 'message the dentist'],
+	['Ring the school', 'message the school'],
 	['Call Mum', 'message Mum'],
 	['Ring the garage about the MOT', 'message the garage about the MOT'],
-	['Phone the bank to cancel my card', 'message the bank to cancel my card'],
 	['Call my sister back', 'message my sister back'],
 	// Not calls at all, or nobody to write to
 	['Call it a day', null],
 	['Ring the changes', null],
 	['Ring the bell', null],
 	['Call the kids in for tea', null],
+	// Calls where a message wouldn't do: nobody Nudge can be sure reads one
+	['Ring the dentist', 'write down what to say, then ring the dentist'],
+	[
+		'Ring the bank about my new card',
+		'write down what to say, then ring the bank about my new card',
+	],
+	['Ring the plumber', null],
+	['Ring Beat', null],
 	// Online
 	['Book the MOT', 'book the MOT online'],
 	['Book train tickets', 'book train tickets online'],
@@ -24,7 +31,6 @@ export const OTHER_WAY: [typed: string, other: string | null][] = [
 	['Buy school shoes', 'buy school shoes online'],
 	['Do the food shop', 'do the food shop online'],
 	['Book club', null],
-	['Book a plumber', null],
 	['Renew my vows', null],
 	['Pay attention in class', null],
 	['Pay my respects to Jim', null],
@@ -41,9 +47,20 @@ export const OTHER_WAY: [typed: string, other: string | null][] = [
 	['Clean the wound', null],
 	['Clear the air with Sam', null],
 	['Sort my life out', null],
-	['Write to Nan', null],
 	['Read the room', null],
-	['Tidy the kitchen for 20 minutes', null],
+	['Tidy the kitchen for 20 minutes', 'tidy the kitchen for 20 minutes with music on'],
+	// Another time, another place, or not alone
+	['Write to Nan', 'write to Nan in just one line'],
+	['Book a plumber', 'book a plumber by message'],
+	['Take the bins out', 'take the bins out next time I go out'],
+	['Have a shower', 'have a quick wash at the sink'],
+	['Go to the gym', 'go to the gym with someone'],
+	['Go for a walk', 'go for a walk just round the block'],
+	['Cook dinner', 'have something on toast'],
+	['Order my prescription', 'order my prescription online'],
+	// It says when already, or who with
+	['Take the bins out at 7', 'ask someone to take the bins out at 7'],
+	['Go for a walk with Sam', 'go for a walk with Sam just round the block'],
 	// Silly or unkind to do by halves, or some other way
 	['Drop the kids at school', null],
 	['Pick the kids up', null],
@@ -51,10 +68,8 @@ export const OTHER_WAY: [typed: string, other: string | null][] = [
 	['Feed the cat', null],
 	['Take my tablets', null],
 	['Take Mum to the airport', null],
-	['Go to the gym', null],
 	['Catch the train', null],
 	['Turn the oven off', null],
-	['Have a shower', null],
 	['Blue folder', null],
 	// Hard things
 	['Ring the funeral director', null],

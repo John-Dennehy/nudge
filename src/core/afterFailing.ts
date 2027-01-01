@@ -1,13 +1,23 @@
 import type { Calibration } from './calibration'
+import { type Contact, contactsIn } from './contacts'
 import { describeMinutes, endOfDay } from './dates'
 import type { DecideContext } from './decide'
 import { callIt, isNotForAList } from './distress'
 import { listGoals, openSteps } from './journal'
 import { minutesOf, parentOf } from './kinds'
+import { wordsFor } from './noteWords'
 import { JUST_START } from './olderSteps'
-import { beginWith, inASentence, type OtherWay, otherWays, withoutStart } from './otherWays'
-import { isHard, reaching } from './reaching'
+import {
+	beginWith,
+	canBeInPart,
+	inASentence,
+	type OtherWay,
+	otherWays,
+	withoutStart,
+} from './otherWays'
+import { reaching } from './reaching'
 import { knownTask } from './smallTasks'
+import { type Tone, toneOf } from './tone'
 import type { CameNext, Goal, GotInTheWay, NewGoal, NudgeState, Reflection } from './types'
 
 /**
@@ -41,14 +51,6 @@ const ORDINALS = [
 	'Ninth',
 	'Tenth',
 ]
-
-/** News, goodbyes and hospitals: nothing jokey, and no guess at why. */
-const GENTLE =
-	/\b(?:hospital|operation|surgeon|grie(?:f|ving|ve)|bereave\w*|in memory of|counsell\w+|therap\w+|smear|blood test|test results|care home|next of kin|probate)\b/i
-export const isGentle = (goal: Goal, state: NudgeState) =>
-	[goal.title, parentOf(goal, state)?.title ?? ''].some(
-		(words) => isHard(words) || GENTLE.test(words),
-	)
 
 /** Which go it was. Only says they tried if they did start it. */
 function goLine(goal: Goal, goes: number): string {
@@ -103,44 +105,80 @@ const nextStepFor = ({ parentId }: Goal, state: NudgeState): Goal | undefined =>
 		? openSteps(state.goals, parentId).find((step) => !isNotForAList(step, state))
 		: undefined
 
-/** One different way to do it, leaving out any that failed before. */
-function otherWayFor(goal: Goal, state: NudgeState): OtherWay | null {
-	// How each go was tried is in the answer to the one before it.
-	const [, ...earlier] = goesAt(goal, state)
-	const tried = new Set<CameNext | undefined>(earlier.map(({ reflection }) => reflection?.next))
-	if (tried.has('smaller')) tried.add('few-minutes')
-	return otherWays(goal.title).find(({ how }) => !tried.has(how)) ?? null
+/**
+ * What they called it, before Nudge suggested any other way: "Call Mum" for "Message Mum". If
+ * they've given it a new name of their own since, it's that.
+ */
+function firstCalled(goal: Goal, state: NudgeState): string {
+	const now = withoutStart(goal.title)
+	const isThat = (title: string) =>
+		title === now || otherWays(title).some((way) => withoutStart(way.title) === now)
+	const names = goesAt(goal, state).map(({ title }) => withoutStart(title))
+	return names.reverse().find(isThat) ?? now
 }
 
-/** Whether there's anything left to take off it. */
+/** One different way to do it, leaving out any that failed before. */
+function otherWayFor(goal: Goal, state: NudgeState): OtherWay | null {
+	if (toneOf(goal, state) !== 'usual') return null
+	const tried = new Set(goesAt(goal, state).map(({ title }) => title.toLowerCase()))
+	const ways = otherWays(firstCalled(goal, state))
+	return ways.find(({ title }) => !tried.has(title.toLowerCase())) ?? null
+}
+
+/** Whether some of it can be done and the rest left. Null if Nudge can't tell. */
+function isInParts(goal: Goal, state: NudgeState): boolean | null {
+	return toneOf(goal, state) === 'usual' ? canBeInPart(firstCalled(goal, state)) : false
+}
+
 const SMALLEST = 2
-const canBeSmaller = (goal: Goal) => minutesOf(goal) > SMALLEST
+/** Whether there's anything left to take off it. */
+const isStillBig = (goal: Goal) => minutesOf(goal) > SMALLEST
 
 export interface AfterFailing {
+	tone: Tone
+	/** What failed, named as it was on its note. */
+	name: string
+	/** The step, if the name is the bigger thing's. */
+	wayIn: string | null
+	/** The bigger thing, if the name is the step's. */
+	towards: string | null
 	heading: string
 	line: string
 	/** Null when Nudge has nothing to go by, or it's not for guessing at. */
 	guess: string | null
 	/** "Book the MOT online", to go after "Next time". Null without a good idea. */
 	otherWay: string | null
+	/** Only for what Nudge knows can be done in part. */
 	canBeSmaller: boolean
-	isGentle: boolean
+	/** A number they typed themselves, to ring right now. Only when it's nothing everyday. */
+	contacts: Contact[]
 }
 
 export function afterFailing(goal: Goal, state: NudgeState): AfterFailing {
-	const goes = goesAt(goal, state)
-	const [, ...earlier] = goes
-	if (isGentle(goal, state))
+	const tone = toneOf(goal, state)
+	const parent = parentOf(goal, state)
+	const { heading: name, wayIn } = wordsFor(goal, state)
+	const named = { tone, name, wayIn, towards: parent && !wayIn ? parent.title : null }
+	if (tone !== 'usual')
 		return {
+			...named,
 			heading: 'That one didn’t happen.',
-			line: 'That’s all right. Some things are hard.',
+			line:
+				tone === 'gentle' ? 'That’s all right. Some things are hard.' : 'Want to have another go?',
 			guess: null,
 			otherWay: null,
 			canBeSmaller: false,
-			isGentle: true,
+			contacts: contactsIn(
+				goal.title,
+				goal.smart.specific,
+				goal.smart.relevant,
+				parent?.title ?? null,
+			),
 		}
-	// The same step again is no other way.
+	const goes = goesAt(goal, state)
+	const [, ...earlier] = goes
 	const nextStep = nextStepFor(goal, state)
+	// The same step again is no other way.
 	const isSame = nextStep?.title === goal.title
 	const words = isSame
 		? null
@@ -148,17 +186,18 @@ export function afterFailing(goal: Goal, state: NudgeState): AfterFailing {
 			? inASentence(nextStep.title)
 			: otherWayFor(goal, state)?.words
 	return {
+		...named,
 		heading: 'That one failed.',
 		line: goLine(goal, goes.length),
 		guess: guessWhy(goal, earlier, state),
 		otherWay: words ?? null,
-		canBeSmaller: canBeSmaller(goal),
-		isGentle: false,
+		canBeSmaller: isInParts(goal, state) === true && isStillBig(goal),
+		contacts: [],
 	}
 }
 
 /** How they'd like to go on. Nothing at all for "Let it go" and "Don't want to". */
-export type GoOn = 'other-way' | 'again' | 'smaller' | 'let-go'
+export type GoOn = 'other-way' | 'again' | 'now' | 'smaller' | 'let-go'
 
 interface FreshTry {
 	next: CameNext
@@ -179,20 +218,28 @@ export function freshTry(
 	// What it was for is finished or gone, so there's nothing to try again for.
 	if (goal.parentId && parent?.status !== 'split') return { next: 'let-go', retry: null }
 	const nextStep = goal.parentId ? openSteps(state.goals, goal.parentId)[0] : undefined
+	const isTheirs = nextStep && (nextStep.startedAt !== null || nextStep.source !== 'step')
+	// "Try again now" means this one, so a step that Nudge brought up makes way for it.
+	if (goOn === 'now') {
+		const insteadOf = nextStep && !isTheirs ? { insteadOf: nextStep.id } : {}
+		return { next: 'again', retry: again(goal, ctx), ...insteadOf }
+	}
+	const canBeSmaller = isInParts(goal, state) !== false && isStillBig(goal)
 	if (nextStep) {
 		const isSmaller = minutesOf(nextStep) < minutesOf(goal)
-		const isTheirs = nextStep.startedAt !== null || nextStep.source !== 'step'
-		if (goOn !== 'smaller' || isSmaller || isTheirs || !canBeSmaller(goal))
+		if (goOn !== 'smaller' || isSmaller || isTheirs || !canBeSmaller)
 			return { next: 'next-step', retry: null }
 		return { next: 'smaller', retry: smaller(goal, ctx), insteadOf: nextStep.id }
 	}
-	if (goOn === 'smaller' && canBeSmaller(goal))
-		return { next: 'smaller', retry: smaller(goal, ctx) }
-	const way = goOn === 'other-way' ? otherWayFor(goal, state) : null
+	if (goOn === 'smaller' && canBeSmaller) return { next: 'smaller', retry: smaller(goal, ctx) }
+	// What's too big and can't be made smaller may still go better another way.
+	const isAllOrNothing = goOn === 'smaller' && isStillBig(goal)
+	const way = goOn === 'other-way' || isAllOrNothing ? otherWayFor(goal, state) : null
 	if (!way) return { next: 'again', retry: again(goal, ctx) }
+	const isLess = way.how === 'few-minutes'
 	return {
 		next: way.how,
-		retry: way.how === 'few-minutes' ? smaller(goal, ctx) : renamed(again(goal, ctx), way.title),
+		retry: isLess ? { ...smaller(goal, ctx), title: way.title } : anotherWay(again(goal, ctx), way),
 	}
 }
 
@@ -220,8 +267,10 @@ function again(goal: Goal, { now, newId, calibration }: Parameters<typeof freshT
 }
 
 /** Another way to do the same thing starts and ends in its own way. */
-function renamed(same: NewGoal, title: string): NewGoal {
-	const known = knownTask(title)
+function anotherWay(same: NewGoal, { title, isPart, starts }: OtherWay): NewGoal {
+	const known = starts ?? knownTask(title)
+	const minutes = same.smart.minutes ?? LITTLE
+	const isLittle = starts || isPart
 	return {
 		...same,
 		title,
@@ -229,11 +278,13 @@ function renamed(same: NewGoal, title: string): NewGoal {
 			...same.smart,
 			specific: known?.startWith ?? title,
 			...(known?.doneWhen ? { measurable: known.doneWhen } : {}),
+			...(isLittle ? { minutes: Math.min(LITTLE, minutes) } : {}),
 		},
 		guesses: {
 			...same.guesses,
 			specific: 'fair',
 			...(known?.doneWhen ? { measurable: 'fair' } : {}),
+			...(isLittle ? { minutes: 'fair' } : {}),
 		},
 	}
 }
@@ -260,17 +311,23 @@ function smaller(goal: Goal, ctx: Parameters<typeof freshTry>[3]): NewGoal {
 /** Few enough minutes that starting barely feels like starting. */
 const LITTLE = 10
 
+const isHavingAnotherGo = ({ id }: Goal, { agreedId, goals }: NudgeState) =>
+	agreedId !== null && goals[agreedId]?.retryOf === id
+
 /** One short, kind line for each way on. It only says what really happened. */
 export function kindWords(goal: Goal, reflection: Reflection, state: NudgeState): string {
 	const { why, next } = reflection
 	const parent = parentOf(goal, state)
 	const isGoing = parent?.status === 'split'
 	const stillGoing = isGoing ? ` ${callIt(parent, state)} is still on your list.` : ''
-	if (why === 'not-wanted') return `That’s allowed. It’s gone.${stillGoing}`
-	if (next === 'let-go')
-		return isGentle(goal, state)
+	if (toneOf(goal, state) !== 'usual')
+		return next === 'let-go'
 			? `That’s fine. It’s off your list.${stillGoing}`
-			: `Gone. No hard feelings.${stillGoing}`
+			: isHavingAnotherGo(goal, state)
+				? 'You’re having another go.'
+				: 'It’s back with the rest.'
+	if (why === 'not-wanted') return `That’s allowed. It’s gone.${stillGoing}`
+	if (next === 'let-go') return `Gone. No hard feelings.${stillGoing}`
 	if (why === 'too-big') {
 		if (next === 'smaller') return 'It was too big. It’s smaller now.'
 		const step = nextStepFor(goal, state)
@@ -278,7 +335,10 @@ export function kindWords(goal: Goal, reflection: Reflection, state: NudgeState)
 			return minutesOf(step) < minutesOf(goal)
 				? 'It was too big. There’s a smaller step there now.'
 				: 'It was too big. There’s another step there now.'
-		return 'It’s as small as Nudge can make it. It’s there if you fancy it.'
+		if (next !== 'again') return 'It was too big. There’s another way to do it now.'
+		return isStillBig(goal)
+			? 'That one doesn’t come any smaller. It’ll keep.'
+			: 'It’s as small as Nudge can make it. It’s there if you fancy it.'
 	}
 	if (why === 'too-tired') return 'Fair. It’ll wait.'
 	if (why === 'distracted') return 'Happens. It’ll keep.'
@@ -289,8 +349,8 @@ export function kindWords(goal: Goal, reflection: Reflection, state: NudgeState)
 }
 
 /** For several at once. */
-export const ALL_GONE = 'Gone, all of them. No hard feelings.'
-export const ALL_BACK = 'They’re back with the rest. No rush.'
+export const ALL_GONE = 'They’re off your list.'
+export const ALL_BACK = 'They’re back with the rest.'
 
 /** Everything that has failed and is still waiting for an answer, the latest first. */
 export function failedToLookAt(state: NudgeState): Goal[] {

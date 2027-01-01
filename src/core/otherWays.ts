@@ -1,8 +1,11 @@
 import { hearMinutes } from './ideas'
 import { JUST_START } from './olderSteps'
-import { isHard, reaching } from './reaching'
-import { helpFor } from './taskHelp'
+import { canBeMessaged, reaching } from './reaching'
+import { knownTask } from './smallTasks'
+import { helpFor, plainly, waysFor } from './taskHelp'
+import { toneOfWords } from './tone'
 import type { CameNext } from './types'
+import { FEW_MINUTES, readsWell, WAYS, type WayOn } from './waysOn'
 
 /**
  * Different ways to do a small thing, for after it failed. Like taskHelp.ts, it only goes by a whole
@@ -10,11 +13,15 @@ import type { CameNext } from './types'
  * "Drop the kids at school". What isn't here gets no idea, and Nudge says it hasn't one.
  */
 export interface OtherWay {
-	how: Extract<CameNext, 'message' | 'online' | 'few-minutes'>
+	how: Extract<CameNext, 'message' | 'online' | 'few-minutes' | 'other-way'>
 	/** What it would be called on the list. */
 	title: string
 	/** The same in the middle of a sentence: "book the MOT online". */
 	words: string
+	/** Only some of it. */
+	isPart: boolean
+	/** For another thing to do, rather than the same one done differently. */
+	starts?: WayOn['starts']
 }
 
 const whole = (phrase: string) => new RegExp(`^(?:${phrase})$`, 'iu')
@@ -36,6 +43,9 @@ const ONLINE = whole(
 const A_BIT_AT_A_TIME = whole(
 	[
 		`(?:tidy|clean|clear|declutter|sort)(?: up| out)? ${THE}(?:${LOOKS})(?:house|flat|kitchen|bathroom|bedroom|living room|front room|lounge|dining room|hall|hallway|office|study|playroom|garage|shed|loft|garden|room|desk|table|worktops?|shelf|shelves|drawers?|cupboards?|wardrobe|pantry|fridge|freezer|car|van|paperwork|clothes|toys|photos|books|emails?|inbox)`,
+		`(?:clean|clear|sort) ${THE}(?:fridge|freezer|garage|shed|loft|car|cupboards?|drawers?|wardrobe) out`,
+		`(?:mow|cut) ${THE}(?:lawn|grass)|unpack(?: ${THE}(?:suitcase|bags?|boxes|shopping))?`,
+		`revise(?: for ${THE}(?:[\\p{L}\\d'’-]+ ?){1,3})?`,
 		`(?:tidy|clear) up|do ${THE}(?:tidying|cleaning|housework|ironing|gardening|weeding|filing|dusting)`,
 		`(?:weed|dig) ${THE}(?:${LOOKS})(?:garden|flower ?beds?|beds?|borders?|allotment|patio|drive|path)`,
 		`(?:iron|fold|put away) ${THE}(?:${LOOKS})(?:washing|laundry|clothes|shirts|ironing)`,
@@ -65,27 +75,77 @@ export const inASentence = (title: string) => {
 /** What a call is about has to read just as well in a message. */
 const READS_ON = /^(?:$|(?:back|about|to|re|regarding)\b)/i
 const A_CALL = /^(?:call|phone|ring|facetime)\s+(?:back\s+)?/i
+const SAY_IT = /^(?:ask|tell|invite|thank|remind|chase(?: up)?|speak (?:to|with)|talk to)\s+/i
+
+/** Whether whoever comes next is someone to send a message to. */
+const isToSomeoneKnown = (words: string) =>
+	[3, 2, 1].some((count) => canBeMessaged(words.split(/\s+/).slice(0, count).join(' ')))
+
+/** What Nudge knows to suggest for the whole of it. Null if it doesn't know it at all. */
+function knownWays(plain: string): WayOn[] | null {
+	const to = reaching(plain)
+	if (to?.how === 'write') return [WAYS.oneLine, WAYS.breakfast]
+	if (to) return [WAYS.sayFirst]
+	const said = SAY_IT.exec(plain)
+	if (said && isToSomeoneKnown(plain.slice(said[0].length))) return [WAYS.byMessage]
+	const ways = waysFor(plain)
+	const isOnline = ONLINE.test(plain)
+	const isBitByBit = A_BIT_AT_A_TIME.test(plain) && !hearMinutes(plain)
+	const more = [...(isOnline ? [WAYS.online] : []), ...(isBitByBit ? [FEW_MINUTES, WAYS.tea] : [])]
+	if (!ways) return more.length ? more : null
+	const isLeftOut = (way: WayOn) => way === FEW_MINUTES && hearMinutes(plain)
+	return [...new Set([...more.filter((way) => way !== WAYS.tea), ...ways])].filter(
+		(way) => !isLeftOut(way),
+	)
+}
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
 /** Every way Nudge knows, the most different first. None for anything it doesn't know. */
 export function otherWays(title: string): OtherWay[] {
 	const name = withoutStart(title)
-	const plain = name.trim().replace(/[\s.!?]+$/, '')
-	if (isHard(plain)) return []
+		.trim()
+		.replace(/[\s.!?]+$/, '')
+	if (toneOfWords(name) !== 'usual') return []
 	const ways: OtherWay[] = []
-	const add = (how: OtherWay['how'], title: string, words = inASentence(title)) =>
-		ways.push({ how, title, words })
-
-	const to = reaching(plain)
-	if (to?.how === 'call' && READS_ON.test(to.rest))
-		add('message', plain.replace(A_CALL, 'Message '))
-	if (ONLINE.test(plain)) add('online', `${plain} online`)
-	if (A_BIT_AT_A_TIME.test(plain) && !hearMinutes(plain))
-		add(
-			'few-minutes',
-			title.startsWith(JUST_START) ? title : `${JUST_START}${inASentence(plain)}`,
-			'just a few minutes of it, then stop',
-		)
+	const to = reaching(name)
+	if (to?.how === 'call' && canBeMessaged(to.name) && READS_ON.test(to.rest)) {
+		const title = name.replace(A_CALL, 'Message ')
+		ways.push({ how: 'message', title, words: inASentence(title), isPart: false })
+	}
+	const phrase = inASentence(to ? name : plainly(name))
+	for (const way of knownWays(name) ?? []) {
+		if (way === FEW_MINUTES)
+			ways.push({
+				how: 'few-minutes',
+				title: `${JUST_START}${inASentence(name)}`,
+				words: 'just a few minutes of it, then stop',
+				isPart: true,
+			})
+		else if (readsWell(phrase, way)) {
+			const words = way.words(phrase)
+			ways.push({
+				how: way === WAYS.online ? 'online' : 'other-way',
+				title: capital(words),
+				words,
+				isPart: way.isPart ?? false,
+				...(way.starts ? { starts: way.starts } : {}),
+			})
+		}
+	}
 	return ways
+}
+
+/**
+ * Whether some of it can be done and the rest left. "No" for what's all or nothing, such as a call
+ * or a school run, and null for anything Nudge doesn't know.
+ */
+export function canBeInPart(title: string): boolean | null {
+	const name = withoutStart(title)
+	if (toneOfWords(name) !== 'usual') return false
+	if (otherWays(name).some(({ isPart }) => isPart)) return true
+	const isKnown = knownWays(name) !== null || knownTask(name)?.isOneGo || helpFor(name) !== null
+	return isKnown ? false : null
 }
 
 /** How to begin, if that's known. */
