@@ -33,7 +33,7 @@ export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProbl
 	const isAnyLittle = ready.some((goal) => minutesOf(goal) <= LITTLE_MINUTES)
 	const anotherWords = isAnyLittle ? 'Another little one?' : ready.length ? 'Something else?' : null
 	return (
-		<>
+		<div className="one-screen">
 			{saveProblem}
 			{screen === 'doing' && doing.doing && (
 				<Doing
@@ -67,6 +67,6 @@ export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProbl
 					onNotSure={doing.another}
 				/>
 			)}
-		</>
+		</div>
 	)
 }

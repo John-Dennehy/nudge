@@ -15,7 +15,9 @@ import { TipOut } from '@/components/organisms/TipOut'
 import { SecondTapGuard } from '@/components/SecondTapGuard'
 import { useSwapScreen } from '@/components/useSwapScreen'
 import type { Command } from '@/core/decide'
+import { type News, newsNow } from '@/core/elsewhere'
 import { quietProgress } from '@/core/progress'
+import { useAnnouncements } from '@/lib/useAnnouncements'
 import { useAside } from '@/lib/useAside'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
@@ -63,9 +65,9 @@ function Goals() {
 	const { state, events, calibration, status, ai } = stored
 	const { notSaved, understood } = useNotSaved(stored.couldNotSave, state)
 	const kept = useKept()
-	const [announcement, announce] = useState('')
+	const [announcement, announce] = useAnnouncements()
 	/** Said on the screen itself, until they do something else. */
-	const [news, setNews] = useState('')
+	const [news, setNews] = useState<News>('')
 	const [opened, setOpened] = useState(false)
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
@@ -203,7 +205,7 @@ function Goals() {
 					doing={doing}
 					state={state}
 					doneToday={today.done}
-					news={news}
+					news={newsNow(news, state)}
 					canUndo={undoing.slip !== null}
 					saveProblem={saveProblem}
 				/>
@@ -211,7 +213,9 @@ function Goals() {
 			{isHome && (
 				<Home
 					{...{ journal, doing, undoing, checking, changing, lookingBack, picking }}
-					{...{ now, today, news, announce, goToTop }}
+					{...{ now, today, announce, goToTop }}
+					news={newsNow(news, state)}
+					isKindly={typeof news === 'object' && 'kindly' in news}
 					notices={
 						<>
 							{saveProblem}

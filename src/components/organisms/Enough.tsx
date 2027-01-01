@@ -11,7 +11,7 @@ interface Props {
 /** Stopping for now. There's nothing to do here but go. */
 export function Enough({ heading, words, onBack }: Props) {
 	return (
-		<section aria-labelledby="enough" className="one-screen">
+		<section aria-labelledby="enough" className="rest-of-screen">
 			<h1 id="enough" data-part className="text-headline font-bold motion-safe:animate-rise">
 				{heading}
 			</h1>

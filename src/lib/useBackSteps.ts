@@ -1,6 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import type { DoingScreen } from './keptHere'
+import type { DoingScreen } from '@/core/onScreen'
 
 /** Which screen of checking a step in the browser's history is for. */
 export interface CheckingAt {

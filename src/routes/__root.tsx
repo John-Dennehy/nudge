@@ -69,7 +69,7 @@ function RootLayout() {
 							Nudge
 						</Link>
 						{/* Under the name, in space the taller menu leaves anyway. */}
-						<HeaderSlot className="absolute top-full left-10 -mt-1" />
+						<HeaderSlot className="absolute top-full left-10 -mt-1.5" />
 					</div>
 					<nav aria-label="Main" className="flex gap-1 text-sm font-bold">
 						<Link
@@ -85,7 +85,7 @@ function RootLayout() {
 					</nav>
 				</header>
 				{/* A screen high from the start, so the footer doesn't jump when the list opens. */}
-				<main id="main" className="min-h-dvh flex-1 pb-16">
+				<main id="main" className="min-h-dvh flex-1 pt-2 pb-16 sm:pt-0">
 					{asked > 0 && (
 						<div className="mx-auto mb-6 max-w-3xl">
 							<SomeoneToTalkTo

@@ -249,15 +249,19 @@ export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside
 const known = new WeakMap<Goal, boolean>()
 
 /**
- * A goal saved before Nudge knew better, or a step of one. It stays on the list for the person to
+ * A goal saved before Nudge knew better, or a step with such a name or of such a goal. It stays on the list for the person to
  * rename or remove, but Nudge never offers it, asks about it or says it failed.
  */
 export function isNotForAList(goal: Goal, { goals }: NudgeState): boolean {
-	const named = (goal.parentId && goals[goal.parentId]) || goal
-	const before = known.get(named)
+	const parent = goal.parentId ? goals[goal.parentId] : undefined
+	return (parent !== undefined && isWorrying(parent)) || isWorrying(goal, parent?.isOrdinary)
+}
+
+function isWorrying(goal: Goal, isOfAnOrdinaryOne = false): boolean {
+	const before = known.get(goal)
 	if (before !== undefined) return before
-	const is = isForNoList(named.title, named.isOrdinary)
-	known.set(named, is)
+	const is = isForNoList(goal.title, goal.isOrdinary || isOfAnOrdinaryOne)
+	known.set(goal, is)
 	return is
 }
 

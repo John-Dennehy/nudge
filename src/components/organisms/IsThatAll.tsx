@@ -14,7 +14,7 @@ const LONG_NAME = 60
 export function IsThatAll({ name, onAnswer, onNotSure }: Props) {
 	const isLong = name.length > LONG_NAME
 	return (
-		<section aria-labelledby="is-that-all" className="one-screen">
+		<section aria-labelledby="is-that-all" className="rest-of-screen">
 			<h1
 				id="is-that-all"
 				data-part

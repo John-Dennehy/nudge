@@ -45,7 +45,10 @@ export function SaveProblem({
 	}
 
 	let words = ''
-	if (isOffline) words = 'Offline. Changes are kept on this device and saved when you’re back.'
+	if (isOffline)
+		words = isBrief
+			? 'Offline. It’s all kept on this device.'
+			: 'Offline. Changes are kept on this device and saved when you’re back.'
 	else if (isNews) words = `${notSaved?.what} couldn’t be saved.`
 	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on this device.`
 

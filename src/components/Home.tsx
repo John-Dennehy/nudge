@@ -38,6 +38,8 @@ interface Props {
 	today: ProgressCounts
 	/** What happened elsewhere, or why something didn't work. */
 	news: string
+	/** It's only kind, so it's said quietly. Screen readers are told of it another way. */
+	isKindly: boolean
 	/** Trouble with saving, and words that lost their place. */
 	notices: ReactNode
 	announce: (words: string) => void
@@ -76,12 +78,13 @@ export function Home(props: Props) {
 
 	return (
 		<>
-			<p role="status" className="font-bold wrap-anywhere empty:hidden">
-				{props.news}
+			<p data-wide role="status" className="font-bold wrap-anywhere empty:hidden">
+				{!props.isKindly && props.news}
 			</p>
+			{props.isKindly && <p data-wide className="text-sm text-muted">{props.news}</p>}
 			{props.notices}
 			{doing.doing && (
-				<p className="wrap-anywhere">
+				<p data-wide className="wrap-anywhere">
 					You’re in the middle of {callIt(doing.doing, state)}.{' '}
 					<Button look="link" onClick={doing.carryOn}>
 						Carry on with it

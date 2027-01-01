@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
-import { callIt, isNotForAList } from '@/core/distress'
+import { callIt } from '@/core/distress'
 import { doneLine } from '@/core/doneLine'
-import { whatHappened } from '@/core/elsewhere'
+import type { News } from '@/core/elsewhere'
 import { isToDo } from '@/core/journal'
-import { mayBeFinished } from '@/core/steps'
-import type { NudgeEvent, NudgeState } from '@/core/types'
-import { type DoingScreen, keep, keptNow } from './keptHere'
+import { type DoingScreen, doingIn, isThere, mayBeAll, startedAt } from '@/core/onScreen'
+import type { NudgeEvent } from '@/core/types'
+import { keep, keptNow } from './keptHere'
 import { isDoingAt, type Step, useBackSteps } from './useBackSteps'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
@@ -22,7 +22,7 @@ interface Options {
 	goToTop: () => void
 	announce: (words: string) => void
 	/** Says something on the screen itself. */
-	tell: (words: string) => void
+	tell: (news: News) => void
 	/** Moves the keyboard to something in the full list. */
 	focusOnName: (goalId: string) => void
 }
@@ -32,29 +32,6 @@ let hasOpened = false
 
 /** Less than this, and they've only been looking something up. */
 const A_BREAK_MS = 10 * 60_000
-
-/** What's being done, unless its name isn't for a list. */
-function doingIn(state: NudgeState) {
-	const goal = state.agreedId ? state.goals[state.agreedId] : undefined
-	return goal && !isNotForAList(goal, state) ? goal : undefined
-}
-
-const mayBeAll = (goalId: string | null, { goals }: NudgeState) => {
-	const goal = goalId ? goals[goalId] : undefined
-	return goal && mayBeFinished(goal) ? goal : undefined
-}
-
-/** Whether there's anything to show there. */
-function isThere(screen: DoingScreen, goalId: string | null, state: NudgeState) {
-	if (screen === 'enough') return true
-	if (screen === 'isThatAll') return mayBeAll(goalId, state) !== undefined
-	if (screen === 'done') return goalId !== null && state.goals[goalId]?.status === 'succeeded'
-	return goalId !== null && doingIn(state)?.id === goalId
-}
-
-/** When this was last started, as it can be put back and picked up again. */
-const startedAt = (goalId: string | undefined, events: NudgeEvent[]) =>
-	events.filter((event) => event.type === 'agreed' && event.goalId === goalId).at(-1)?.at
 
 /** Whether they've come back to this after a while. It never changes while they look at it. */
 function useCameBack(goalId: string | undefined, events: NudgeEvent[]) {
@@ -130,7 +107,7 @@ export function useDoing(options: Options) {
 	useLayoutEffect(() => {
 		if (!isGone) return
 		keep(() => ({ screen: null }))
-		tell((about && whatHappened(about, state)) ?? '')
+		tell(about ? { about } : '')
 		steps.leave()
 		// What had the keyboard has gone with it. This comes after the notes are there.
 		setTimeout(goToTop)
@@ -191,7 +168,9 @@ export function useDoing(options: Options) {
 		notThisTime: () => {
 			if (!doing) return
 			goHome(() => journal.dispatch({ type: 'putBack', goalId: doing.id }))
-			announce('That’s back with the rest. No harm done.')
+			const kindly = 'That’s back with the rest. No harm done.'
+			tell({ kindly })
+			announce(kindly)
 		},
 		/** To the notes, where the smallest comes first. */
 		another: () => goHome(),

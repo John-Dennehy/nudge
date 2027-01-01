@@ -121,7 +121,8 @@
 @theme inline {
 	--animate-note-deal: note-deal 0.75s var(--ease-spring) calc(var(--place) * 95ms) backwards;
 	--animate-note-nudge: note-nudge 0.7s 1.9s ease-in-out;
-	--animate-slam: slam 0.55s var(--ease-spring) backwards;
+	/* After what was there has gone: see leaveScreen.ts. */
+	--animate-slam: slam 0.55s var(--ease-spring) 0.18s backwards;
 	--animate-rise: rise 0.5s var(--ease-spring) calc(var(--place, 0) * 70ms) backwards;
 
 	@keyframes rise {
@@ -276,10 +277,15 @@
 /* One thing at a time, in the middle. On a phone, the ways on from it are at the foot of the screen. */
 @utility one-screen {
 	@apply mx-auto flex w-full max-w-150 flex-col gap-5 very-small:gap-3;
-	min-height: calc(100dvh - 7rem);
+	min-height: calc(100dvh - 7.5rem);
 	@variant wide {
 		min-height: 0;
 	}
+}
+
+/* Under something that can turn up at the top of one. */
+@utility rest-of-screen {
+	@apply flex flex-1 flex-col gap-5 very-small:gap-3;
 }
 
 /* "Done.", as if it had been stamped on. */
@@ -287,6 +293,14 @@
 	@apply block w-fit origin-center py-6 text-stamp text-accent very-small:py-3;
 	letter-spacing: -0.04em;
 	rotate: -6deg;
+}
+/*
+ * It starts out wider than a phone. It can spill over the margins, but never scroll the page
+ * sideways. Both are needed: on its own, body's would only go to the window, which can still scroll.
+ */
+:root:has(.stamp),
+:root:has(.stamp) body {
+	overflow-x: clip;
 }
 
 /* Pressed before Nudge has loaded: see lib/starting.ts. */
@@ -331,7 +345,7 @@
 }
 
 @utility btn-link {
-	@apply btn px-1 underline underline-offset-4 hover:decoration-3;
+	@apply btn -mx-1 px-1 underline underline-offset-4 hover:decoration-3;
 }
 
 @utility eyebrow {

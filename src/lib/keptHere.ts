@@ -8,6 +8,7 @@ import {
 } from '@/core/distress'
 import type { Form } from '@/core/goalForm'
 import { thoughtsIn } from '@/core/ideas'
+import type { DoingScreen } from '@/core/onScreen'
 import type { Reflection } from '@/core/types'
 
 /**
@@ -53,9 +54,6 @@ export interface JustDid {
 
 /** What's on the screen in place of the notes. */
 export type Screen = 'typing' | 'checking' | DoingScreen | null
-
-/** From starting something to stopping for now. */
-export type DoingScreen = 'doing' | 'done' | 'enough' | 'isThatAll'
 
 export interface Kept {
 	/** What's in the box for new thoughts. */

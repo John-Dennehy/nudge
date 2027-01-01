@@ -30,7 +30,7 @@ export function DoneNow({
 	onEnough,
 }: Props) {
 	return (
-		<section aria-labelledby="done" data-testid="done" className="one-screen overflow-x-clip">
+		<section aria-labelledby="done" data-testid="done" className="rest-of-screen">
 			<h1 id="done" data-part className="text-headline font-bold text-balance wrap-anywhere">
 				<span className="stamp motion-safe:animate-slam">Done. </span>
 				<span style={{ '--place': 4 } as CSSProperties} className="block motion-safe:animate-rise">
