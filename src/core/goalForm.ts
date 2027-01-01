@@ -165,7 +165,7 @@ export interface FormView {
 	status: string
 }
 
-const FIRST_STEP = 'First small step'
+export const FIRST_STEP = 'First small step'
 const TO_BEGIN = 'Minutes to begin'
 
 const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }

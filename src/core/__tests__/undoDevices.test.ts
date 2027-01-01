@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
-import { mendCrossing } from '../crossed'
+import { addAgain, type LeftOut, mendCrossing, refusedAtOnce, restOfIt } from '../crossed'
 import { type Command, type DecideContext, decide } from '../decide'
-import { apply, isOpen, listGoals, replay } from '../journal'
+import { apply, isOpen, listGoals, openSteps, replay } from '../journal'
 import type { Goal, NudgeEvent, NudgeState } from '../types'
 import { untangle } from '../untangle'
 import { replay as replayBefore75 } from './before75/journal'
@@ -34,6 +34,7 @@ function fitting(saved: NudgeEvent[], waiting: NudgeEvent[]) {
 interface Slip {
 	goalId: string
 	did: NudgeEvent[]
+	before: NudgeState
 }
 
 function device(name: string, server: NudgeEvent[], clock: { now: Date }) {
@@ -41,6 +42,8 @@ function device(name: string, server: NudgeEvent[], clock: { now: Date }) {
 	let saved = [...server]
 	let waiting: NudgeEvent[] = []
 	let slip: Slip | null = null
+	/** What it has been told that it can add again. */
+	const told: LeftOut[] = []
 	const state = () => replay([...saved, ...waiting])
 	const ctx = (state: NudgeState): DecideContext => ({
 		now: clock.now,
@@ -57,26 +60,33 @@ function device(name: string, server: NudgeEvent[], clock: { now: Date }) {
 		state,
 		isSaved: () => !waiting.length && saved.length === server.length,
 		act(command: Command, goalId?: string) {
+			const before = state()
 			const did = run(command)
-			if (did?.length) slip = goalId ? { goalId, did } : null
+			if (did?.length) slip = goalId ? { goalId, did, before } : null
 			return did
 		},
 		slip: () => slip,
+		told,
 		/** Null if it's refused there and then. */
 		undo() {
 			if (!slip) return null
-			const { did } = slip
+			const { did, goalId, before: then } = slip
 			slip = null
 			const all = [...saved, ...waiting]
 			const ids = new Set(did.map(({ id }) => id))
-			if (all.filter(({ id }) => ids.has(id)).length < ids.size) return null
+			const refuse = () => {
+				const steps = openSteps(then.goals, goalId).map(({ id }) => id)
+				told.push(...refusedAtOnce(goalId, steps, state(), then.goals))
+				return null
+			}
+			if (all.filter(({ id }) => ids.has(id)).length < ids.size) return refuse()
 			const before = replay(
 				all.slice(
 					0,
 					all.findIndex(({ id }) => ids.has(id)),
 				),
 			)
-			return run({ type: 'undo', before, did })
+			return run({ type: 'undo', before, did }) ?? refuse()
 		},
 		/** Catches up, then saves the next few. */
 		save(most: number) {
@@ -91,6 +101,7 @@ function device(name: string, server: NudgeEvent[], clock: { now: Date }) {
 				)
 				const mended = mendCrossing({ before, mine, theirs: replay(saved), after }, ctx(after))
 				waiting = [...events, ...mended.events]
+				told.push(...mended.leftOut)
 			}
 			server.push(...waiting.splice(0, most))
 			saved = [...server]
@@ -98,6 +109,25 @@ function device(name: string, server: NudgeEvent[], clock: { now: Date }) {
 		},
 	}
 }
+
+/** Every word someone typed, each of them only once. */
+const typedIn = (all: unknown) =>
+	// "Part of “…”" is Nudge's own reason for a step.
+	JSON.stringify(all)
+		.replace(/Part of “[^”]*”/g, '')
+		.match(/typed \d+/g) ?? []
+
+/** A thing with its steps, as long as they're open. */
+const withSteps = (goalId: string, { goals }: NudgeState) =>
+	Object.values(goals).filter(
+		(goal) => (goal.id === goalId || goal.parentId === goalId) && isOpen(goal),
+	)
+
+/** What's on the list, or has a result. What's been done counts, even once its job is off the list. */
+const inSight = (state: NudgeState) =>
+	listGoals(state, ({ status, finishedAt }) => status !== 'removed' || finishedAt !== null).map(
+		({ title, pace, smart }) => [title, pace, smart],
+	)
 
 /** What has to be true of a list at any time, even with a save that stopped halfway. */
 function check(server: NudgeEvent[]) {
@@ -141,6 +171,8 @@ describe('a slip undone while another device is in use', () => {
 	it.each(SLIPS)('“%s” goes in whole or not at all, and no result is lost', (slip) => {
 		let undone = 0
 		let refused = 0
+		let offered = 0
+		const lost: string[] = []
 		for (let seed = 1; seed <= 200; seed++) {
 			const random = numbers(seed * 104_729)
 			const oneOf = <T>(all: readonly T[]) => all[Math.floor(random() * all.length)] as T
@@ -152,6 +184,23 @@ describe('a slip undone while another device is in use', () => {
 			const first = device('both', server, clock)
 			const text = 'sort the garage\nget fit\ncall mum\nbuy milk'
 			first.act({ type: 'dump', text, drafts: untangle(text, { now: NOW }) })
+			let typed = 0
+			/** Some words of their own about something, wherever it has a place for them. */
+			/** What they've since put something else in place of, on purpose. */
+			const replaced = new Set<string>()
+			const words = (goal: Goal): Command => {
+				const some = `typed ${++typed}`
+				const isBigger = goal.status === 'split'
+				return oneOf<Command>([
+					{ type: 'edit', goalId: goal.id, patch: { relevant: some } },
+					{ type: 'edit', goalId: goal.id, patch: { measurable: some } },
+					{ type: 'edit', goalId: goal.id, patch: {}, title: some },
+					isBigger && goal.pace
+						? { type: 'edit', goalId: goal.id, patch: {}, pace: some }
+						: { type: 'edit', goalId: goal.id, patch: { relevant: some } },
+				])
+			}
+			for (let i = 0; i < 4; i++) first.act(words(oneOf(listGoals(first.state(), isOpen))))
 			first.save(99)
 
 			const phone = device('phone', server, clock)
@@ -182,23 +231,26 @@ describe('a slip undone while another device is in use', () => {
 					state,
 					({ status, isClosed }) => status === 'succeeded' && !isClosed,
 				)
-				who.act(
-					oneOf<Command>([
-						{ type: 'agree', goalId },
-						{ type: 'agree', goalId },
-						{ type: 'putBack', goalId },
-						{ type: 'edit', goalId, patch: { relevant: `Because ${seed}` } },
-						...finished.map(
-							({ id }) =>
-								({
-									type: 'reflect',
-									goalId: id,
-									reflection: { note: 'Fine' },
-									retry: false,
-								}) as const,
-						),
-					]),
-				)
+				const command = oneOf<Command>([
+					{ type: 'agree', goalId },
+					{ type: 'agree', goalId },
+					{ type: 'putBack', goalId },
+					words(goal),
+					words(goal),
+					...finished.map(
+						({ id }) =>
+							({
+								type: 'reflect',
+								goalId: id,
+								reflection: { note: 'Fine' },
+								retry: false,
+							}) as const,
+					),
+				])
+				who.act(command)
+				const after = new Set(typedIn(who.state().goals[goalId]))
+				if (command.type === 'edit')
+					for (const each of typedIn(goal)) if (!after.has(each)) replaced.add(each)
 			}
 			const saves = () => {
 				for (const who of random() < 0.5 ? [phone, laptop] : [laptop, phone])
@@ -207,16 +259,34 @@ describe('a slip undone while another device is in use', () => {
 
 			for (let i = Math.floor(random() * 3); i > 0; i--) anything(oneOf([phone, laptop]), false)
 			saves()
+			const beforeSlip = phone.state()
 			anything(phone, true)
 			const wasSlip = phone.slip()
+			const wasBefore = wasSlip ? withSteps(wasSlip.goalId, beforeSlip) : []
 			saves()
 			for (let i = Math.floor(random() * 3); i > 0; i--) anything(laptop, false)
 			saves()
 			tick()
 			const undo = phone.undo()
+			const back = undo?.[0]?.type === 'dumped' ? undo[0].undoes?.back : undefined
+			const mainId = wasSlip && (back?.find(({ was }) => was === wasSlip.goalId)?.now ?? null)
+			/** What they'd have had back. */
+			const wanted = typedIn(mainId ? withSteps(mainId, phone.state()) : wasBefore)
+			/** What was in sight once the undo was refused, even if the laptop took it off after that. */
+			const wasInSight = new Set<string>()
+			const look = () => {
+				const state = phone.state()
+				if (mainId && state.goals[mainId]) return
+				for (const each of typedIn(inSight(state))) wasInSight.add(each)
+			}
+			look()
 			saves()
+			look()
 			for (let i = 0; i < 20 && !(phone.isSaved() && laptop.isSaved()); i++)
-				for (const who of [phone, laptop]) who.save(oneOf([1, 2, 99]))
+				for (const who of [phone, laptop]) {
+					who.save(oneOf([1, 2, 99]))
+					look()
+				}
 
 			expect(phone.isSaved() && laptop.isSaved(), `seed ${seed} settles`).toBe(true)
 			expect(phone.state()).toEqual(laptop.state())
@@ -225,6 +295,23 @@ describe('a slip undone while another device is in use', () => {
 			const copy = undo?.[0]?.type === 'dumped' ? undo[0].goals[0]?.id : undefined
 			if (copy && now.goals[copy]) undone++
 			else if (undo) refused++
+
+			if (wasSlip && !(copy && now.goals[copy])) {
+				const found = new Set([...wasInSight, ...typedIn([inSight(now), phone.told])])
+				for (const each of wanted)
+					if (!found.has(each) && !replaced.has(each)) lost.push(`seed ${seed}: ${each}`)
+				// One tap puts each of them on the list.
+				for (const left of phone.told.filter(({ nowhere }) => nowhere === 'undo')) {
+					offered++
+					const command = addAgain(left, phone.state(), clock.now)
+					const added = command && phone.act(command)
+					expect(added, `seed ${seed}`).toBeTruthy()
+					for (const more of restOfIt(left, added ?? [], clock.now)) phone.act(more)
+					const open = new Set(typedIn(inSight(phone.state())))
+					for (const each of typedIn([left.title, left.change, left.step ?? null]))
+						if (!open.has(each)) lost.push(`seed ${seed}: ${each}, after adding it`)
+				}
+			}
 
 			const isSlipUndone = copy !== undefined && now.goals[copy] !== undefined
 			if (isSlipUndone && wasSlip) takenOff.delete(wasSlip.goalId)
@@ -244,6 +331,8 @@ describe('a slip undone while another device is in use', () => {
 				).toContain('succeeded')
 			}
 		}
+		expect(lost, 'typed, and nowhere to be found after an undo that was refused').toEqual([])
+		if (slip === 'Remove') expect(offered).toBeGreaterThan(3)
 		// Both ways of going are in here, or it would show nothing.
 		expect(undone).toBeGreaterThan(20)
 		expect(refused).toBeGreaterThan(3)

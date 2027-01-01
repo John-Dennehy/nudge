@@ -48,6 +48,8 @@ export interface JustDid {
 	/** The changes it made, in order. */
 	did: string[]
 	at: number
+	/** Its steps that were open then. */
+	steps: string[]
 	/** What was half typed about it then. */
 	forms: Kept['forms']
 }

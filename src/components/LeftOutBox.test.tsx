@@ -100,3 +100,31 @@ it('says so when a day has been, as adding it again can’t keep it', () => {
 	)
 	expect(screen.getByText(/yesterday/)).toHaveTextContent('so Nudge will guess a new one')
 })
+
+it('offers what an undo couldn’t bring back, with what they’d said about its step', () => {
+	const gone: LeftOut = {
+		goalId: null,
+		title: 'Sort the garage',
+		change: { kind: 'job', patch: { relevant: 'I can’t find the bikes' } },
+		instead: { patch: {} },
+		nowhere: 'undo',
+		step: { title: 'Move the boxes', patch: { relevant: 'They’re in the way' } },
+	}
+	render(
+		<LeftOutBox
+			state={emptyState()}
+			leftOut={[gone]}
+			now={now}
+			onAddAgain={vi.fn()}
+			onLeave={vi.fn()}
+		/>,
+	)
+	expect(screen.getByRole('status')).toHaveTextContent(
+		'“Sort the garage” can go back on your list, with this:',
+	)
+	expect(screen.getByText('“I can’t find the bikes”')).toBeVisible()
+	expect(screen.getByText('First small step').nextSibling).toHaveTextContent(
+		'“Move the boxes”. Why it matters: “They’re in the way”',
+	)
+	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
+})

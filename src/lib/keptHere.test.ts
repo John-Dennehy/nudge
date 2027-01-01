@@ -30,7 +30,9 @@ describe('what may be stored', () => {
 
 	it('never has them in what was half typed when something was done, either', () => {
 		const typed = { relevant: 'he hit me again last night', measurable: 'It’s done' }
-		const all = kept({ justDid: { goalId: 'g1', did: ['e1'], at: 1, forms: { g1: form(typed) } } })
+		const all = kept({
+			justDid: { goalId: 'g1', did: ['e1'], at: 1, steps: [], forms: { g1: form(typed) } },
+		})
 		expect(storable(all).justDid?.forms.g1?.typed).toEqual({ measurable: 'It’s done' })
 		expect(all.justDid?.forms.g1?.typed).toEqual(typed)
 	})
@@ -71,7 +73,7 @@ describe('taking over what a closed tab left', () => {
 	})
 
 	it('takes their undo, unless there’s one here, and never their “Done.” screen', () => {
-		const justDid = (goalId: string) => ({ goalId, did: ['e1'], at: 1, forms: {} })
+		const justDid = (goalId: string) => ({ goalId, did: ['e1'], at: 1, steps: [], forms: {} })
 		const theirs = kept({ screen: 'done', about: 'g1', justDid: justDid('g1') })
 		expect(takeIn(NOTHING_KEPT, theirs).mine).toMatchObject({
 			screen: null,
