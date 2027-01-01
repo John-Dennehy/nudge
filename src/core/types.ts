@@ -1,11 +1,13 @@
 import type { ClarificationCard, GoalKind, Guesses, Reflection, Smart } from './events'
 
 export type {
+	CameNext,
 	CardOption,
 	ClarificationCard,
 	Criterion,
 	EditPatch,
 	GoalKind,
+	GotInTheWay,
 	Guesses,
 	NewGoal,
 	NudgeEvent,
@@ -24,7 +26,7 @@ export type {
  * ready     → all five parts in place, can be picked
  * agreed    → the one Agreed Task being worked on now
  * succeeded → done
- * failed    → the due date passed first, or the person said it didn't happen. A lesson, not a verdict.
+ * failed    → a day the person gave went by, or they said it failed. A lesson, not a verdict.
  * removed   → taken off the list
  */
 export type GoalStatus =
@@ -68,6 +70,8 @@ export interface Goal {
 	cause: 'never-started' | 'ran-out-of-time' | null
 	/** How often it was agreed and then put back unfinished. */
 	timesPutBack: number
+	/** How many days Nudge guessed for it have gone by since they last did anything with it. */
+	guessedDaysGone: number
 	/** Titles of finished steps, for bigger goals. */
 	stepsDone: string[]
 	/** The goal this one is a fresh try of. */

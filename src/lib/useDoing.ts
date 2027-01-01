@@ -55,7 +55,7 @@ function useCameBack(goalId: string | undefined, events: NudgeEvent[]) {
 export function useDoing(options: Options) {
 	const { journal, undoing, isOpening, swapScreen, goToTop, announce, tell, focusOnName } = options
 	const { state, stateNow, events } = journal
-	const { screen: shown, about } = useKept()
+	const { screen: shown, about, lookingBack } = useKept()
 	const screen = shown === 'typing' || shown === 'checking' ? null : shown
 	const doing = doingIn(state)
 	const cameBack = useCameBack(doing?.id, events)
@@ -102,7 +102,10 @@ export function useDoing(options: Options) {
 	}, [isOpening])
 
 	// It was finished, taken off or swapped somewhere else while this was on the screen.
-	const isGone = screen !== null && !isOpening && !isThere(screen, about, state)
+	// Unless they have words half written about it: those can still be saved.
+	const isHalfSaid =
+		screen === 'why' && Boolean(about && lookingBack[about]?.reflection.note?.trim())
+	const isGone = screen !== null && !isOpening && !isHalfSaid && !isThere(screen, about, state)
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only when it goes
 	useLayoutEffect(() => {
 		if (!isGone) return
@@ -119,9 +122,8 @@ export function useDoing(options: Options) {
 		const finished = () =>
 			undoing.undoably(id, () => journal.dispatch({ type: 'finish', goalId: id, outcome }))
 		tell('')
-		if (outcome === 'failed') return goHome(finished)
 		swapScreen(() => {
-			if (finished().ok) show('done', id)
+			if (finished().ok) show(outcome === 'failed' ? 'failed' : 'done', id)
 		})
 	}
 
@@ -174,6 +176,21 @@ export function useDoing(options: Options) {
 		},
 		/** To the notes, where the smallest comes first. */
 		another: () => goHome(),
+		goHome,
+		/** Something that failed a while ago, straight to their own words if they'd begun some. */
+		lookAtFailed: (goalId: string, isHalfSaid: boolean) => {
+			tell('')
+			swapScreen(() => {
+				keep(() => ({ colour: 'yellow' }))
+				show(isHalfSaid ? 'why' : 'failed', goalId)
+			})
+		},
+		/** A step of its own, so that Back is the guess they came from. */
+		askWhy: (goalId: string) =>
+			swapScreen(() => {
+				keep(() => ({ screen: 'why', about: goalId }))
+				steps.push({ doing: 'why', goalId })
+			}),
 		enough: () => swapScreen(() => show('enough', null)),
 
 		complete: (goalId: string) =>
@@ -191,7 +208,9 @@ export function useDoing(options: Options) {
 
 		/** Takes back the last slip, and goes back to it. */
 		undo: () => {
-			const wasDone = keptNow().screen === 'done'
+			const from = keptNow().screen
+			/** On a screen about it, which has nothing to show once it's back. */
+			const wasDone = from === 'done' || from === 'failed' || from === 'why'
 			const takeBack = () => {
 				const result = undoing.undo()
 				if (!result.ok) return result

@@ -257,7 +257,14 @@ const MAX_NOTE = 1000
 export function bothReflections(here: Reflection, there?: Reflection | null): Reflection {
 	const [one = '', other = ''] = [here.note, there?.note]
 	const note = other.includes(one) ? other : [one, other].filter(Boolean).join('\n')
-	return { ...there, ...here, ...(note ? { note: note.slice(0, MAX_NOTE) } : {}) }
+	// What came next has happened there already.
+	const next = there?.next ?? here.next
+	return {
+		...there,
+		...here,
+		...(next ? { next } : {}),
+		...(note ? { note: note.slice(0, MAX_NOTE) } : {}),
+	}
 }
 
 /** Puts back what still fits, as new changes, and lists the rest. */
@@ -397,7 +404,7 @@ export function mendCrossing(
 		if (now && isCounted) {
 			if (!both || JSON.stringify(both) === JSON.stringify(now.reflection)) return
 			if (!now.isClosed) {
-				does({ type: 'reflect', goalId, reflection: both, retry: false })
+				does({ type: 'reflect', goalId, reflection: both })
 				return
 			}
 		}

@@ -14,14 +14,17 @@ import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { TipOut } from '@/components/organisms/TipOut'
 import { SecondTapGuard } from '@/components/SecondTapGuard'
 import { useSwapScreen } from '@/components/useSwapScreen'
+import { mostImportant } from '@/core/aboveNotes'
 import type { Command } from '@/core/decide'
 import { type News, newsNow } from '@/core/elsewhere'
+import { toAskIfWanted } from '@/core/guessedDays'
 import { quietProgress } from '@/core/progress'
 import { useAnnouncements } from '@/lib/useAnnouncements'
 import { useAside } from '@/lib/useAside'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
 import { useDoing } from '@/lib/useDoing'
+import { useFailed } from '@/lib/useFailed'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useKept } from '@/lib/useKept'
 import { useLookingBack } from '@/lib/useLookingBack'
@@ -36,7 +39,7 @@ export const Route = createFileRoute('/')({ component: Goals })
 function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
 	if (status === 'loading') return 'opening'
 	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
-	return status === 'offline' ? null : status
+	return status
 }
 
 /** Where new thoughts go to be read. Null until the server has said. */
@@ -111,6 +114,7 @@ function Goals() {
 		...{ journal, undoing, isOpening, swapScreen, goToTop, announce, focusOnName },
 		tell: setNews,
 	})
+	const failed = useFailed({ journal, undoing, doing, lookingBack, startOfToday, announce })
 	const { start: startChecking, leaveBox, fixing } = checking
 	const tippingOut = useTippingOut({ journal, aside, startChecking, leaveBox, announce })
 
@@ -118,11 +122,23 @@ function Goals() {
 	const isChecking = !isTippingOut && kept.screen === 'checking'
 	const isDoing = !isTippingOut && !isChecking && doing.screen !== null
 	const isHome = !isTippingOut && !isChecking && !isDoing
+	const words = newsNow(news, state)
+	const stillWanted = toAskIfWanted(state, now)
+	const above = mostImportant({
+		notSaved: status !== 'offline' && notSaved !== null,
+		leftOut: changing.stillOut.length > 0,
+		news: words !== '',
+		undo: undoing.slip?.what === 'failed',
+		middleOf: doing.doing !== undefined,
+		offline: status === 'offline',
+		failed: failed.names.length > 0,
+		stillWanted: stillWanted !== undefined,
+	})
 	// Words that change under the finger count too, as from another device.
 	const toPress = [
 		isTippingOut,
 		isDoing && [doing.screen, kept.about, status === 'offline', notSaved?.isNews],
-		isHome && [doing.doing?.id, lookingBack.goal?.id],
+		isHome && [above, doing.doing?.id, lookingBack.goal?.id, failed.names, stillWanted?.id],
 		isChecking && [checking.cards, fixing.goal?.id],
 		undoing.slip?.goalId,
 		changing.stillOut[0],
@@ -132,6 +148,7 @@ function Goals() {
 		<SaveProblem
 			isOffline={status === 'offline'}
 			notSaved={notSaved}
+			isOutranked={isHome && status === 'offline' && above !== 'offline'}
 			isBrief={isDoing}
 			isTrying={status === 'saving'}
 			onTryAgain={journal.tryAgain}
@@ -140,7 +157,8 @@ function Goals() {
 	)
 	const leftOutBox = (
 		<LeftOutBox
-			leftOut={changing.stillOut}
+			// It has words in it that are nowhere else, so it waits its turn rather than going.
+			leftOut={isHome && above !== 'leftOut' ? [] : changing.stillOut}
 			state={state}
 			now={now}
 			onAddAgain={(left) => {
@@ -203,18 +221,30 @@ function Goals() {
 			{isDoing && (
 				<DoingScreens
 					doing={doing}
+					failed={failed}
 					state={state}
 					doneToday={today.done}
-					news={newsNow(news, state)}
+					news={words}
 					canUndo={undoing.slip !== null}
 					saveProblem={saveProblem}
 				/>
 			)}
 			{isHome && (
 				<Home
-					{...{ journal, doing, undoing, checking, changing, lookingBack, picking }}
+					{...{
+						journal,
+						doing,
+						undoing,
+						failed,
+						above,
+						stillWanted,
+						checking,
+						changing,
+						lookingBack,
+						picking,
+					}}
 					{...{ now, today, announce, goToTop }}
-					news={newsNow(news, state)}
+					news={words}
 					isKindly={typeof news === 'object' && 'kindly' in news}
 					notices={
 						<>

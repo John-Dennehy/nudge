@@ -148,24 +148,7 @@ describe('deadlines', () => {
 	})
 })
 
-describe('reflection and fresh tries', () => {
-	it('offers a smaller first step after something was never started', () => {
-		const s = session()
-		s.dump('tidy the desk today')
-		s.setNow(at(1))
-		s.run({ type: 'expire' })
-		s.run({
-			type: 'reflect',
-			goalId: s.goal('Tidy the desk').id,
-			reflection: { reasonable: true, overwhelmed: false },
-			retry: true,
-		})
-		const retry = Object.values(s.state().goals).find((g) => g.source === 'retry')
-		expect(retry).toMatchObject({ status: 'ready', retryOf: s.goal('Tidy the desk').id })
-		expect(retry?.title).toMatch(/^Just start: /)
-		expect(retry?.smart.minutes).toBeLessThan(s.goal('Tidy the desk').smart.minutes ?? 0)
-	})
-
+describe('reflection', () => {
 	it('records a reflection on a win without a fresh try', () => {
 		const s = session()
 		s.dump('call mum today')
@@ -175,7 +158,7 @@ describe('reflection and fresh tries', () => {
 			type: 'reflect',
 			goalId: s.goal('Call mum').id,
 			reflection: { stretched: true, took: 'more' },
-			retry: true,
+			goOn: 'again',
 		})
 		expect(s.goal('Call mum').reflection).toEqual({ stretched: true, took: 'more' })
 		expect(Object.values(s.state().goals).some((g) => g.source === 'retry')).toBe(false)

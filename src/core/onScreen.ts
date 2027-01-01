@@ -1,9 +1,10 @@
+import { canLookAt } from './afterFailing'
 import { isNotForAList } from './distress'
 import { mayBeFinished } from './steps'
 import type { Goal, NudgeEvent, NudgeState } from './types'
 
 /** From starting something to stopping for now. */
-export type DoingScreen = 'doing' | 'done' | 'enough' | 'isThatAll'
+export type DoingScreen = 'doing' | 'done' | 'enough' | 'isThatAll' | 'failed' | 'why'
 
 /** What's being done, unless its name isn't for a list. */
 export function doingIn(state: NudgeState): Goal | undefined {
@@ -21,7 +22,9 @@ export function mayBeAll(goalId: string | null, state: NudgeState): Goal | undef
 export function isThere(screen: DoingScreen, goalId: string | null, state: NudgeState): boolean {
 	if (screen === 'enough') return true
 	if (screen === 'isThatAll') return mayBeAll(goalId, state) !== undefined
-	if (screen === 'done') return goalId !== null && state.goals[goalId]?.status === 'succeeded'
+	const goal = goalId ? state.goals[goalId] : undefined
+	if (screen === 'done') return goal?.status === 'succeeded'
+	if (screen === 'failed' || screen === 'why') return goal !== undefined && canLookAt(goal, state)
 	return goalId !== null && doingIn(state)?.id === goalId
 }
 

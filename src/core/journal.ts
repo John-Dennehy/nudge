@@ -52,6 +52,7 @@ function createGoal(
 		auto: false,
 		cause: null,
 		timesPutBack: 0,
+		guessedDaysGone: 0,
 		stepsDone: [],
 		retryOf,
 		reflection: null,
@@ -162,8 +163,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		}
 		for (const { was, now } of back) {
 			const old = goals[was] as Goal
-			const { source, createdAt, timesPutBack, stepsDone, retryOf } = old
-			update(now, { source, createdAt, timesPutBack, stepsDone, retryOf })
+			const { source, createdAt, timesPutBack, guessedDaysGone, stepsDone, retryOf } = old
+			update(now, { source, createdAt, timesPutBack, guessedDaysGone, stepsDone, retryOf })
 			order.splice(order.indexOf(now), 1)
 			order.splice(order.indexOf(was), 0, now)
 			// The steps it's had stay with it, as results that nothing more can happen to.
@@ -275,7 +276,11 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				return fail('Nothing had taken its place')
 			if (agreedId) update(agreedId, { status: 'ready' })
 			const startedAt = goal.startedAt ?? event.again?.since ?? event.at
-			update(goal.id, { status: 'agreed', startedAt })
+			update(goal.id, {
+				status: 'agreed',
+				startedAt,
+				...(event.again ? {} : { guessedDaysGone: 0 }),
+			})
 			agreedId = goal.id
 			break
 		}
@@ -327,6 +332,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (goal.status !== 'succeeded' && goal.status !== 'failed') {
 				return fail('Only a finished goal can be reflected on')
 			}
+			if (event.ifUnanswered && goal.reflection) return fail('It has been answered already')
 			update(goal.id, { reflection: event.reflection })
 			if (event.retry) {
 				if (goal.status !== 'failed') return fail('Only a miss gets a fresh try')
@@ -358,11 +364,13 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				...(isTheirs ? { specific: goal.smart.specific } : {}),
 			}
 			const given = [...Object.keys(event.patch), ...(event.kind ? ['kind'] : [])]
+			const isAnotherDayGone = again?.dueAt && goal.guesses?.dueAt && !event.stillWanted
 			const guesses = event.guesses ?? withoutGuesses(goal.guesses, given)
 			const nowReady = goal.status === 'shaping' && isComplete(smart)
 			update(goal.id, {
 				smart,
 				guesses: again && !isTheirs ? { ...guesses, ...again } : guesses,
+				guessedDaysGone: isAnotherDayGone ? goal.guessedDaysGone + 1 : 0,
 				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
 				...(event.isOrdinary ? { isOrdinary: true } : {}),

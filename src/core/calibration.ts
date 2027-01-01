@@ -92,10 +92,12 @@ export function calibrate(state: NudgeState): Calibration {
 		notes.push('Starting seems to be the hard part, so quick first steps come first.')
 	}
 
-	const overwhelmed = results.filter((g) => g.reflection?.overwhelmed).length
+	const overwhelmed = results.filter(
+		({ reflection }) => reflection?.overwhelmed || reflection?.why === 'too-big',
+	).length
 	if (overwhelmed >= 2 && pitch !== 'smaller') {
 		pitch = 'smaller'
-		notes.push('A few things felt overwhelming, so I break bigger things down sooner.')
+		notes.push('A few things felt too big, so I break bigger things down sooner.')
 	}
 
 	const bySize = SIZES.map((size, i) => {

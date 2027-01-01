@@ -176,7 +176,7 @@ describe('undoing a slip', () => {
 				for (const { id } of listGoals(s.state(), ({ status }) => status === 'ready')) {
 					s.run({ type: 'agree', goalId: id })
 					s.run({ type: 'finish', goalId: id, outcome })
-					s.run({ type: 'reflect', goalId: id, reflection: { note: 'Fine' }, retry: true })
+					s.run({ type: 'reflect', goalId: id, reflection: { note: 'Fine' }, goOn: 'again' })
 				}
 			for (let days = 1; days < 40; days++) {
 				s.setNow(later(days * DAY))
@@ -224,7 +224,7 @@ describe('undoing when the list has moved on', () => {
 
 	it('leaves something alone that was looked back on since, and says so', () => {
 		const { s, goalId, did } = done()
-		s.run({ type: 'reflect', goalId, reflection: { note: 'Found the key' }, retry: false })
+		s.run({ type: 'reflect', goalId, reflection: { note: 'Found the key' } })
 		const before = s.state()
 		expect(() => s.undo(did)).toThrow('has changed on another device or tab since')
 		expect(s.state()).toEqual(before)
@@ -297,7 +297,7 @@ describe('undoing when the list has moved on', () => {
 		const { s, goalId, did } = done()
 		const waiting = undoUnaware(s, did)
 		s.setNow(later(MINUTE / 2))
-		s.run({ type: 'reflect', goalId, reflection: { note: 'Found the key' }, retry: false })
+		s.run({ type: 'reflect', goalId, reflection: { note: 'Found the key' } })
 		expect(catchUp(s.events, waiting)).toEqual(s.state())
 	})
 

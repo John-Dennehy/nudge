@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { failedToLookAt } from '../afterFailing'
 import { asNotMeant, distressIn, isNotForAList, saysPlainly, setAside } from '../distress'
 import { splitIdeas } from '../ideas'
 import { listGoals, openSteps } from '../journal'
-import { missesToShow } from '../misses'
 import { readyGoals } from '../nudges'
 import { readDump, untangle } from '../untangle'
 import { FOUND, ORDINARY } from './distressPhrases'
@@ -185,7 +185,9 @@ describe('a list from before Nudge knew better', () => {
 		s.setNow(new Date(NOW.getTime() + 10 * 86_400_000))
 		s.run({ type: 'expire' })
 		expect(s.goal('Jot down what needs doing').status).toBe('ready')
-		expect(missesToShow(s.state()).toLookAt.map(({ title }) => title)).toEqual(['Walk'])
+		expect(failedToLookAt(s.state()).map(({ title }) => title)).not.toContain(
+			'Jot down what needs doing',
+		)
 		s.run({ type: 'remove', goalId: s.goal('Jot down what needs doing').id })
 		expect(openSteps(s.state().goals, s.goal('Die').id)).toEqual([])
 	})

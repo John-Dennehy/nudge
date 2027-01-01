@@ -7,7 +7,9 @@ import { readyGoals } from '@/core/nudges'
 import { shortName } from '@/core/shortName'
 import type { NudgeState } from '@/core/types'
 import type { useDoing } from '@/lib/useDoing'
+import type { useFailed } from '@/lib/useFailed'
 import { useKept } from '@/lib/useKept'
+import FailedScreens from './FailedScreens'
 import { Doing } from './organisms/Doing'
 import { DoneNow } from './organisms/DoneNow'
 import { Enough } from './organisms/Enough'
@@ -15,6 +17,7 @@ import { IsThatAll } from './organisms/IsThatAll'
 
 interface Props {
 	doing: ReturnType<typeof useDoing>
+	failed: ReturnType<typeof useFailed>
 	state: NudgeState
 	doneToday: number
 	news: string
@@ -26,7 +29,8 @@ interface Props {
 const LITTLE_MINUTES = 15
 
 /** From starting something to stopping for now. */
-export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProblem }: Props) {
+export function DoingScreens(props: Props) {
+	const { doing, failed, state, doneToday, news, canUndo, saveProblem } = props
 	const { colour } = useKept()
 	const { screen, asked, finished } = doing
 	const ready = readyGoals(state)
@@ -57,6 +61,14 @@ export function DoingScreens({ doing, state, doneToday, news, canUndo, saveProbl
 					anotherWords={anotherWords}
 					onAnother={doing.another}
 					onEnough={doing.enough}
+				/>
+			)}
+			{(screen === 'failed' || screen === 'why') && (
+				<FailedScreens
+					failed={failed}
+					isAskingWhy={screen === 'why'}
+					news={news}
+					onUndo={canUndo ? doing.undo : undefined}
 				/>
 			)}
 			{screen === 'enough' && <Enough {...enoughLine(doneToday)} onBack={doing.another} />}

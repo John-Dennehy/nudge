@@ -48,7 +48,7 @@ describe('a change of kind on one device', () => {
 	})
 	const both = () => {
 		const s = session()
-		s.dump('call the plumber')
+		s.dump('call the plumber today')
 		return { events: s.events, id: s.goal('Call the plumber').id }
 	}
 

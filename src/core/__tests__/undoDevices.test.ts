@@ -243,7 +243,6 @@ describe('a slip undone while another device is in use', () => {
 								type: 'reflect',
 								goalId: id,
 								reflection: { note: 'Fine' },
-								retry: false,
 							}) as const,
 					),
 				])

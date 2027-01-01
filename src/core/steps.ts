@@ -142,11 +142,25 @@ function choicesFor(goal: Goal): { steps: NextStep[]; again: NextStep[] } {
 	return { steps: [...goal.ideas, ...ideas.steps], again: ideas.again }
 }
 
+/** Without any step they've said they don't want to do, as long as that leaves something. */
+function stillWanted(steps: NextStep[], goal: Goal, state: NudgeState): NextStep[] {
+	const notWanted = new Set(
+		stepsOf(goal.id, state)
+			.filter(({ reflection }) => reflection?.why === 'not-wanted')
+			.map(({ title }) => title),
+	)
+	const wanted = steps.filter(({ title }) => !notWanted.has(title))
+	return wanted.length ? wanted : steps
+}
+
 /** Whether a step is one Nudge would offer for this. */
 export function suits(stepTitle: string, goal: Goal): boolean {
 	const { steps, again } = choicesFor(goal)
 	return [...steps, ...again].some(({ title }) => title === stepTitle)
 }
+
+/** Steps that need an earlier one to have been done. */
+const LEANS_ON = /\bI wrote down\b/
 
 /**
  * What to offer next: one that hasn't been tried, and the smallest of those if the last one didn't
@@ -154,14 +168,23 @@ export function suits(stepTitle: string, goal: Goal): boolean {
  * well have finished the job, which only the person can say.
  */
 export function nextStep(goal: Goal, state: NudgeState, didItWork: boolean): NextStep | null {
-	const { steps, again } = choicesFor(goal)
+	const choices = choicesFor(goal)
+	// "Do the smallest thing I wrote down" is no use to someone who hasn't written anything down.
+	const canDo = ({ title }: NextStep) =>
+		didItWork || goal.stepsDone.length > 0 || !LEANS_ON.test(title)
+	const steps = choices.steps.filter(canDo)
+	const again = choices.again.filter(canDo)
 	const tried = stepsOf(goal.id, state).map(({ title }) => title)
 	const elsewhere = new Set(listGoals(state, isToDo).map(({ title }) => title))
 	const untried = steps.filter((step) => !tried.includes(step.title) && !isTaken(step, elsewhere))
 	if (!didItWork) untried.sort((a, b) => a.minutes - b.minutes)
 	if (untried[0]) return untried[0]
 
-	const keepsGoing = didItWork || again.length > 1 ? again : [...again, ...steps]
+	const keepsGoing = stillWanted(
+		didItWork || again.length > 1 ? again : [...again, ...steps],
+		goal,
+		state,
+	)
 	const lastTried = (step: NextStep) => tried.lastIndexOf(step.title)
 	const longestAgo = [...keepsGoing].sort((a, b) => lastTried(a) - lastTried(b))
 	return longestAgo.find((step) => !isTaken(step, elsewhere)) ?? longestAgo[0] ?? null

@@ -375,7 +375,7 @@ describe('a result recorded on one device', () => {
 		list.push(
 			...away(list, 'computer', NOW, [
 				{ type: 'finish', goalId: stepId, outcome: 'succeeded' },
-				{ type: 'reflect', goalId: stepId, reflection: { note: 'Do it early' }, retry: false },
+				{ type: 'reflect', goalId: stepId, reflection: { note: 'Do it early' } },
 			]),
 		)
 		const { state } = catchUp(both, phone, list.slice(both.length))
@@ -396,7 +396,6 @@ describe('a result recorded on one device', () => {
 			type: 'reflect',
 			goalId: id,
 			reflection: { note: words },
-			retry: false,
 		})
 		const { state } = catchUp(
 			done,
@@ -449,7 +448,7 @@ describe('finished steps, on one device', () => {
 		for (const id of done) expect(s.state().goals[id]?.status).toBe('succeeded')
 		expect(calibrate(s.state()).results).toBe(2)
 		// Nothing more can happen to them: an older tab, which has them as removed, couldn't follow it.
-		const about = { goalId: done[0] ?? '', reflection: {}, retry: false }
+		const about = { goalId: done[0] ?? '', reflection: {} }
 		expect(() => s.run({ type: 'reflect', ...about })).toThrow(/only its result/)
 	})
 })
@@ -511,7 +510,6 @@ describe('three devices used at random, one of them on the live version', () => 
 							type: 'reflect',
 							goalId: oneOf(finished).id,
 							reflection: { note: words },
-							retry: false,
 						})
 					list.push(...away(list, `${device}-`, now, [oneOf(commands)]))
 				}

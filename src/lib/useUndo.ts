@@ -6,7 +6,7 @@ import { callIt } from '@/core/distress'
 import { openSteps, replay } from '@/core/journal'
 import { type GoneWith, goneWith } from '@/core/slip'
 import type { NudgeEvent, NudgeState } from '@/core/types'
-import { whyNotUndone } from '@/core/undo'
+import { howItFailed, whyNotUndone } from '@/core/undo'
 import { type JustDid, type Kept, keep, keptNow } from './keptHere'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
@@ -22,6 +22,8 @@ export interface Slip {
 	/** What to call it, with its quotation marks. */
 	name: string
 	what: GoneWith
+	/** With others that went the same way. */
+	isSeveral: boolean
 }
 
 /**
@@ -56,6 +58,10 @@ export function useUndo(
 	const undoably = useCallback(
 		<T>(goalId: string, work: () => T): T => {
 			const before = stateNow()
+			// What's said about something that failed is part of that: one undo takes back all of it.
+			const failing =
+				before.goals[goalId]?.status === 'failed' ? howItFailed(goalId, eventsNow()) : null
+			const last = failing && keptNow().justDid?.goalId === goalId ? keptNow().justDid : null
 			const firstId = firstIds(before)
 			const about = new Set(
 				Object.values(before.goals)
@@ -76,19 +82,55 @@ export function useUndo(
 				if (what === 'becameATask') delete forms[firstId(goalId)]
 				const steps = openSteps(before.goals, goalId).map(({ id }) => id)
 				const ids = did.map(({ id }) => id)
-				const justDid: JustDid = { goalId, did: ids, at: Date.now(), steps, forms }
-				then.current = before.goals
-				if (did.length) keep(() => ({ justDid: what ? justDid : null }))
+				// For something that failed, how it was before that is further back, if that's still known.
+				const justDid: JustDid = {
+					goalId,
+					did: [...(failing ?? []).map(({ id }) => id), ...ids],
+					at: Date.now(),
+					steps: last?.steps ?? steps,
+					forms: last?.forms ?? forms,
+				}
+				if (ids.length) {
+					if (!last) then.current = before.goals
+					// Without knowing how it failed, there's nothing to go back to.
+					keep(() => ({ justDid: what && failing?.length !== 0 ? justDid : null }))
+				}
 			}
 		},
-		[stateNow],
+		[stateNow, eventsNow],
+	)
+
+	/** The same thing for several, with one undo for them all. */
+	const undoablyAll = useCallback(
+		(goalIds: readonly string[], work: (goalId: string) => void) => {
+			const each: JustDid[] = []
+			for (const goalId of goalIds) {
+				undoably(goalId, () => work(goalId))
+				const { justDid } = keptNow()
+				if (justDid?.goalId === goalId) each.push(justDid)
+			}
+			const [first, ...others] = each
+			if (first) keep(() => ({ justDid: { ...first, others } }))
+		},
+		[undoably],
 	)
 
 	/** Takes it back. What it is now, or why it can't be. */
 	const undo = (): { ok: true; goalId: string; name: string } | { ok: false; message: string } => {
 		const { justDid } = keptNow()
-		const goal = justDid && stateNow().goals[justDid.goalId]
-		if (!justDid || !goal) return { ok: false, message: '' }
+		if (!justDid) return { ok: false, message: '' }
+		const { others = [] } = justDid
+		// Whichever of them can't be taken back stays as it is, and it's on Progress.
+		for (const { goalId, did } of others)
+			takeBack({ ...justDid, goalId, did, steps: [], forms: {} })
+		const first = takeBack(justDid)
+		return first.ok && others.length ? { ...first, name: 'Everything' } : first
+	}
+	const takeBack = (
+		justDid: JustDid,
+	): { ok: true; goalId: string; name: string } | { ok: false; message: string } => {
+		const goal = stateNow().goals[justDid.goalId]
+		if (!goal) return { ok: false, message: '' }
 		const events = eventsNow()
 		const ids = new Set(justDid.did)
 		const did = events.filter(({ id }) => ids.has(id))
@@ -135,7 +177,14 @@ export function useUndo(
 	const what = goal && goneWith(goal.id, state)
 	const isInTime = justDid !== null && now.getTime() - justDid.at < UNDO_MS
 	const slip: Slip | null =
-		goal && what && isInTime ? { goalId: goal.id, name: callIt(goal, state), what } : null
+		goal && what && isInTime
+			? {
+					goalId: goal.id,
+					name: callIt(goal, state),
+					what,
+					isSeveral: Boolean(justDid?.others?.length),
+				}
+			: null
 
-	return { dispatch, undoably, undo, slip }
+	return { dispatch, undoably, undoablyAll, undo, slip }
 }

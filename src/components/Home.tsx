@@ -1,15 +1,17 @@
 import { type ReactNode, useDeferredValue } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/atoms/Button'
+import type { Above } from '@/core/aboveNotes'
 import { callIt, isNotForAList } from '@/core/distress'
-import { listGoals, openSteps } from '@/core/journal'
+import { listGoals } from '@/core/journal'
 import type { ProgressCounts } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import { isNearlyDue, isResting } from '@/core/steps'
-import type { Goal, NudgeState } from '@/core/types'
+import type { Goal } from '@/core/types'
 import type { useChangingGoals } from '@/lib/useChangingGoals'
 import type { useChecking } from '@/lib/useChecking'
 import type { useDoing } from '@/lib/useDoing'
+import type { useFailed } from '@/lib/useFailed'
 import type { useJournal } from '@/lib/useJournal'
 import { useKept } from '@/lib/useKept'
 import type { useLookingBack } from '@/lib/useLookingBack'
@@ -17,12 +19,13 @@ import type { useNotesToPick } from '@/lib/useNotesToPick'
 import { useNudgeOnce } from '@/lib/useNudgeOnce'
 import type { useUndo } from '@/lib/useUndo'
 import { Everything, FULL_LIST_ID, focusOnName } from './Everything'
-import { Feedback } from './Feedback'
+import { FEEDBACK_ID, Feedback } from './Feedback'
 import { UndoSlip } from './molecules/UndoSlip'
 import { DOING_ID } from './organisms/Doing'
+import { FailedLine } from './organisms/FailedLine'
 import { NothingToPick } from './organisms/NothingToPick'
 import { ScatteredNotes } from './organisms/ScatteredNotes'
-import { WentBy } from './organisms/WentBy'
+import { StillWanted } from './organisms/StillWanted'
 import { QuietProgress } from './QuietProgress'
 import { slipWords } from './slipWords'
 
@@ -30,6 +33,11 @@ interface Props {
 	journal: ReturnType<typeof useJournal>
 	doing: ReturnType<typeof useDoing>
 	undoing: ReturnType<typeof useUndo>
+	failed: ReturnType<typeof useFailed>
+	/** Which one thing has the place above the notes. */
+	above: Above | null
+	/** Something whose guessed days have run out. */
+	stillWanted: Goal | undefined
 	checking: ReturnType<typeof useChecking>
 	changing: ReturnType<typeof useChangingGoals>
 	lookingBack: ReturnType<typeof useLookingBack>
@@ -48,14 +56,10 @@ interface Props {
 
 const A_DAY = 24 * 60 * 60 * 1000
 
-/** The step that has taken the place of one that was missed, if it was for something bigger. */
-function anotherWayIn({ parentId }: Goal, { goals }: NudgeState) {
-	return (parentId && openSteps(goals, parentId)[0]?.title) || null
-}
-
 /** Something to pick, and everything else below it. */
 export function Home(props: Props) {
-	const { journal, doing, undoing, checking, changing, lookingBack, now, announce } = props
+	const { journal, doing, undoing, failed, above, checking, changing, lookingBack, now, announce } =
+		props
 	const { state, dispatch } = journal
 	const { thought } = useKept()
 	const { hasNudged, nudged } = useNudgeOnce()
@@ -71,64 +75,69 @@ export function Home(props: Props) {
 	const isInTheList = !isFromChecking && (slip?.what === 'removed' || slip?.what === 'becameATask')
 	const { mayAskAbout } = lookingBack
 
-	/** Puts back everything that went by, or lets it go. Either way, it isn't brought up again. */
-	const lookBackOnAll = (retry: boolean) => {
-		for (const { id } of lookingBack.wentBy)
-			dispatch({ type: 'reflect', goalId: id, reflection: {}, retry })
-		document.getElementById(FULL_LIST_ID)?.focus({ preventScroll: true })
+	const middleOf = doing.doing && (
+		<p data-wide className="wrap-anywhere">
+			You’re in the middle of {callIt(doing.doing, state)}.{' '}
+			<Button look="link" onClick={doing.carryOn}>
+				Carry on with it
+			</Button>
+		</p>
+	)
+	const undoSlip = slip && !isInTheList && (
+		<UndoSlip words={slipWords(slip, state)} onUndo={isFromChecking ? checking.undo : doing.undo} />
+	)
+	const letGoOf = (goalId: string) =>
+		undoing.undoably(goalId, () => dispatch({ type: 'remove', goalId }))
+	const keepWanting = (goalId: string) => {
+		flushSync(() => dispatch({ type: 'keepWanting', goalId }))
+		announce('Kept. No rush.')
 	}
 
 	return (
 		<>
-			<p data-wide role="status" className="font-bold wrap-anywhere empty:hidden">
+			{/* Only ever one of these: see core/aboveNotes.ts. News is still read out if it's outranked. */}
+			<p
+				data-wide
+				role="status"
+				className={`font-bold wrap-anywhere empty:hidden ${above === 'news' ? '' : 'sr-only'}`}
+			>
 				{!props.isKindly && props.news}
 			</p>
-			{props.isKindly && (
+			{props.isKindly && above === 'news' && (
 				<p data-wide className="text-sm text-muted">
 					{props.news}
 				</p>
 			)}
 			{props.notices}
-			{doing.doing && (
-				<p data-wide className="wrap-anywhere">
-					You’re in the middle of {callIt(doing.doing, state)}.{' '}
-					<Button look="link" onClick={doing.carryOn}>
-						Carry on with it
-					</Button>
-				</p>
-			)}
-			{slip?.what === 'failed' && <UndoSlip words={slipWords(slip)} onUndo={doing.undo} />}
-
-			{lookingBack.goal && (
-				<Feedback
-					key={lookingBack.goal.id}
-					goal={lookingBack.goal}
-					waiting={lookingBack.waiting}
-					anotherWayIn={anotherWayIn(lookingBack.goal, state)}
-					isResting={
-						lookingBack.goal.parentId !== null && isResting(lookingBack.goal.parentId, state, now)
-					}
-					{...lookingBack.answers}
-					onAnswer={lookingBack.answer}
-					onSave={lookingBack.save}
+			{above === 'undo' && undoSlip}
+			{above === 'middleOf' && middleOf}
+			{above === 'failed' && (
+				<FailedLine
+					names={failed.names}
+					isGentle={failed.isGentle}
+					onLook={failed.look}
+					onPutBack={failed.putAllBack}
+					onLetGo={failed.letAllGo}
+					onNotNow={() => {
+						flushSync(failed.notNow)
+						props.goToTop()
+					}}
 				/>
 			)}
-
-			<WentBy
-				names={lookingBack.wentBy.map(({ title }) => shortName(title))}
-				onPutBack={() => {
-					lookBackOnAll(true)
-					announce(
-						lookingBack.wentBy.length === 1
-							? 'It’s back on your list.'
-							: 'They’re back on your list.',
-					)
-				}}
-				onLetGo={() => {
-					lookBackOnAll(false)
-					announce('That’s fine. They’re on Progress if you ever want to look.')
-				}}
-			/>
+			{above === 'stillWanted' && props.stillWanted && (
+				<StillWanted
+					name={callIt(props.stillWanted, state)}
+					isStep={props.stillWanted.parentId !== null}
+					onKeep={() => {
+						keepWanting((props.stillWanted as Goal).id)
+						props.goToTop()
+					}}
+					onLetGo={() => {
+						flushSync(() => letGoOf((props.stillWanted as Goal).id))
+						props.goToTop()
+					}}
+				/>
+			)}
 
 			{!doing.doing && notes.length === 0 && !isAnyDueSoon && (
 				<NothingToPick
@@ -164,9 +173,8 @@ export function Home(props: Props) {
 			)}
 
 			{/* Nothing here asks for an answer, so it's all below the notes, where it's no interruption. */}
-			{slip && slip.what !== 'failed' && !isInTheList && (
-				<UndoSlip words={slipWords(slip)} onUndo={isFromChecking ? checking.undo : doing.undo} />
-			)}
+			{above !== 'undo' && undoSlip}
+			{above !== 'middleOf' && middleOf}
 			{(mayBeAll || mayAskAbout) && (
 				<div className="flex flex-wrap gap-x-6 wrap-anywhere">
 					{mayBeAll && (
@@ -180,13 +188,26 @@ export function Home(props: Props) {
 							className="text-start"
 							onClick={() => {
 								flushSync(() => lookingBack.askAbout(mayAskAbout.id))
-								props.goToTop()
+								const heading = document.getElementById(FEEDBACK_ID)
+								if (heading) heading.tabIndex = -1
+								heading?.focus()
 							}}
 						>
 							How did {callIt(mayAskAbout, state)} go?
 						</Button>
 					)}
 				</div>
+			)}
+
+			{lookingBack.goal && (
+				<Feedback
+					key={lookingBack.goal.id}
+					goal={lookingBack.goal}
+					waiting={lookingBack.waiting}
+					{...lookingBack.answers}
+					onAnswer={lookingBack.answer}
+					onSave={lookingBack.save}
+				/>
 			)}
 
 			<QuietProgress today={props.today} />
@@ -196,9 +217,7 @@ export function Home(props: Props) {
 					state={state}
 					now={now}
 					onPick={doing.start}
-					onRemove={(goalId) =>
-						undoing.undoably(goalId, () => dispatch({ type: 'remove', goalId }))
-					}
+					onRemove={letGoOf}
 					onEdit={(goalId, change) => {
 						const changed = undoing.undoably(goalId, () => changing.change(goalId, change))
 						if (!changed.ok) return changed.problem
@@ -208,8 +227,7 @@ export function Home(props: Props) {
 					onCheck={checking.startAgain}
 					onComplete={doing.complete}
 					onKeepWanting={(goalId) => {
-						flushSync(() => dispatch({ type: 'keepWanting', goalId }))
-						announce('Kept. Nudge will ask again another time.')
+						keepWanting(goalId)
 						focusOnName(goalId)
 					}}
 					slip={isInTheList ? slip : null}

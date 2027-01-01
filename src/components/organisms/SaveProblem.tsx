@@ -18,6 +18,8 @@ export const NEWS = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-nea
 interface Props {
 	isOffline: boolean
 	notSaved: NotSaved | null
+	/** Something more important is above the notes, so there's no room for being offline. */
+	isOutranked?: boolean
 	/** Keeps the news short, to leave room for the task being done just below it. */
 	isBrief: boolean
 	isTrying: boolean
@@ -32,6 +34,7 @@ interface Props {
 export function SaveProblem({
 	isOffline,
 	notSaved,
+	isOutranked = false,
 	isBrief,
 	isTrying,
 	onTryAgain,
@@ -54,7 +57,7 @@ export function SaveProblem({
 
 	let look = 'sr-only'
 	if (isNews) look = NEWS
-	else if (words) look = 'flex flex-wrap items-center gap-x-2'
+	else if (words && !isOutranked) look = 'flex flex-wrap items-center gap-x-2'
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.
 	return (

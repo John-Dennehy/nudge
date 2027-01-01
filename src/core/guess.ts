@@ -140,6 +140,8 @@ export function describeWhen(
 ): string | null {
 	const { dueAt } = goal.smart
 	if (!dueAt) return null
+	// A guess that has gone by says nothing, until there's a new one.
+	if (isGuess(goal, 'dueAt') && Date.parse(dueAt) <= now.getTime()) return null
 	const day = describeDue(dueAt, now)
 	if (isDayUnclear(goal, now)) return 'day not clear'
 	return isGuess(goal, 'dueAt') ? `maybe ${day}` : day

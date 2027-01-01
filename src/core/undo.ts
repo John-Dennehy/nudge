@@ -101,7 +101,7 @@ export function undo(
 				...(after.goals[main.id]?.status === 'removed' ? [] : [main.id]),
 				...(swappedFor ? [swappedFor] : []),
 				...(passing ? [passing.id] : []),
-				...broughtUp.map(({ id }) => id),
+				...broughtUp.filter(({ status }) => status !== 'removed').map(({ id }) => id),
 			].map(takeOff),
 			// The one being done comes last, so that it still is.
 			...[...gone]
@@ -110,6 +110,25 @@ export function undo(
 				.map(event),
 		],
 	}
+}
+
+/**
+ * The changes that failed something, and brought up the next step of what it was for. What someone
+ * says next about it is part of the same slip, however long ago it failed, so undoing that takes
+ * these back too. Empty if it isn't known, and then there's no undo.
+ */
+export function howItFailed(goalId: string, events: readonly NudgeEvent[]): NudgeEvent[] {
+	const at = events.map((e) => e.type === 'finished' && e.goalId === goalId).lastIndexOf(true)
+	const finished = events[at]
+	if (!finished) return []
+	const broughtUp = events.slice(at + 1, at + 3)
+	const [asked, answered] = broughtUp
+	const isNext = (event?: NudgeEvent) =>
+		event !== undefined && 'auto' in event && event.auto && event.at === finished.at
+	if (asked?.type !== 'asked' || !isNext(asked)) return [finished]
+	if (answered?.type !== 'answered' || !isNext(answered) || answered.goalId !== asked.goalId)
+		return [finished, asked]
+	return [finished, asked, answered]
 }
 
 const isBiggerThere = ({ parentId }: Goal, { goals }: NudgeState) =>

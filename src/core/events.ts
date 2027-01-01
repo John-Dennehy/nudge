@@ -97,6 +97,20 @@ export const newGoalSchema = z.object({
 	isOrdinary: z.literal(true).optional(),
 })
 
+/** What got in the way, when something failed. */
+export const gotInTheWaySchema = z.enum(['too-big', 'too-tired', 'distracted', 'not-wanted'])
+/** What came next: another way to do it, its next step, the same again, less of it, or nothing. */
+export const cameNextSchema = z.enum([
+	'message',
+	'online',
+	'few-minutes',
+	'next-step',
+	'again',
+	'smaller',
+	'let-go',
+])
+
+/** Only the first two are older. They're no longer asked, and still count. */
 export const reflectionSchema = z.object({
 	/** After a miss: was it a reasonable goal? */
 	reasonable: z.boolean().optional(),
@@ -107,6 +121,9 @@ export const reflectionSchema = z.object({
 	/** How long it took compared with the guess. */
 	took: z.enum(['less', 'about-right', 'more']).optional(),
 	note: z.string().trim().max(1000).optional(),
+	// A list must still open here if a later Nudge knows more reasons than this one.
+	why: gotInTheWaySchema.optional().catch(undefined),
+	next: cameNextSchema.optional().catch(undefined),
 })
 
 const base = { id, at: isoTime }
@@ -223,6 +240,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		reflection: reflectionSchema,
 		/** A fresh, better-sized try after a miss. */
 		retry: newGoalSchema.nullable(),
+		/** Only if no other device has answered first, as then there would be two fresh tries. */
+		ifUnanswered: z.literal(true).optional(),
 	}),
 	/** The person changed one or more parts of a goal Nudge had guessed. */
 	z.object({
@@ -244,6 +263,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 			.object({ specific: z.enum(['fair', 'unsure']), dueAt: z.literal('unsure') })
 			.partial()
 			.optional(),
+		/** They were asked if they still want it, and they do. */
+		stillWanted: z.literal(true).optional(),
 	}),
 	/**
 	 * A change to a bigger job or a long-term goal. It has a name of its own because Nudge before
@@ -303,3 +324,5 @@ export type ClarificationCard = z.infer<typeof clarificationCardSchema>
 export type CardOption = z.infer<typeof cardOptionSchema>
 export type OptionEffect = z.infer<typeof optionEffectSchema>
 export type Reflection = z.infer<typeof reflectionSchema>
+export type GotInTheWay = z.infer<typeof gotInTheWaySchema>
+export type CameNext = z.infer<typeof cameNextSchema>
