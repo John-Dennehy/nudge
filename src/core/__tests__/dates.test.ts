@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeDue, describeMinutes, findDue, looksLikeADay, parseMinutes } from '../dates'
+import { describeDue, describeMinutes, findDue, looksLikeADay } from '../dates'
 import { NOW } from './helpers'
 
 const day = (d: Date) => [d.getDate(), d.getHours(), d.getMinutes()]
@@ -85,14 +85,6 @@ describe('findDue', () => {
 })
 
 describe('minutes', () => {
-	it('reads write-ins', () => {
-		expect(parseMinutes('20')).toBe(20)
-		expect(parseMinutes('about 45 mins')).toBe(45)
-		expect(parseMinutes('half an hour')).toBe(30)
-		expect(parseMinutes('2 hours')).toBe(120)
-		expect(parseMinutes('soon')).toBeNull()
-	})
-
 	it('describes sizes and dates in plain words', () => {
 		expect(describeMinutes(5)).toBe('5 minutes')
 		expect(describeMinutes(60)).toBe('an hour')

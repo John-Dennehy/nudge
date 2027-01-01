@@ -10,6 +10,10 @@ What Nudge is for lives in [docs/PRODUCT.md](docs/PRODUCT.md), which wins over t
 Unstructured text from the user. Nudge splits it into separate goals and guesses what it can about each one.
 _Avoid_: Task creation form, ticket submission
 
+**Checking**:
+Going through what Nudge understood, one thing at a time: "Is that right?" A yes makes the guesses the person's own, apart from the day, which stays a guess until they pick one. It can stop at any point (ADR 12).
+_Avoid_: Review queue, triage, onboarding, confirmation step
+
 **SMART Goal**:
 A goal with all five parts in place: **Specific** (the first physical action), **Measurable** (what done looks like), **Achievable** (a size in minutes that fits the user's track record), **Relevant** (why it matters, or the bigger goal it serves) and **Time-bound** (a due date). A goal can't be started until all five are there. Something too big to start is a Bigger Job or a Long-term Goal instead.
 _Avoid_: Epic, project, composite task, backlog item
@@ -35,7 +39,7 @@ A small goal (about 2 to 15 minutes) under a bigger job or a long-term goal. Whe
 _Avoid_: Subtask, child ticket
 
 **Clarification Card** (retired, ADR 9):
-Nudge used to ask one question per missing part. It now guesses every part and the user can tap to change one. Asking "is that right?" about a guess is fine; don't build blank questions for the user to answer.
+Nudge used to ask one question per missing part. It now guesses every part, and the user checks or changes them. Asking "is that right?" about a guess is fine; don't build blank questions for the user to answer.
 _Avoid_: Form wizard, setup questionnaire, planning modal, question cards
 
 **Ready**:

@@ -5,7 +5,7 @@ import type { ComponentProps } from 'react'
 /** The looks and their pressed, disabled and focus states are the shared `btn` ones in styles.css. */
 const buttonLook = cva('', {
 	variants: {
-		look: { quiet: 'btn-quiet', link: 'btn-link' },
+		look: { primary: 'btn-primary', quiet: 'btn-quiet', ghost: 'btn-ghost', link: 'btn-link' },
 	},
 })
 

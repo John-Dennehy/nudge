@@ -10,7 +10,7 @@ const PICKED_GROWS: KeyframeAnimationOptions = {
 }
 
 /** A copy of a note, exactly where it is on the screen, that nobody can tap or tab to. */
-function copyInPlace(note: HTMLElement): HTMLElement {
+export function copyInPlace(note: HTMLElement): HTMLElement {
 	const box = note.getBoundingClientRect()
 	const copy = note.cloneNode(true) as HTMLElement
 	Object.assign(copy.style, {
@@ -21,6 +21,18 @@ function copyInPlace(note: HTMLElement): HTMLElement {
 		top: `${box.y + (box.height - note.offsetHeight) / 2}px`,
 	})
 	return copy
+}
+
+/** Puts copies on top of the page, where they can't get in anyone's way. */
+export function layerOf(copies: HTMLElement[]): HTMLElement {
+	const layer = document.createElement('div')
+	layer.dataset.leaving = ''
+	layer.className = 'pointer-events-none fixed inset-0 z-10 overflow-clip'
+	layer.ariaHidden = 'true'
+	layer.inert = true
+	layer.append(...copies)
+	document.body.append(layer)
+	return layer
 }
 
 /**
@@ -36,13 +48,7 @@ export function leaveBoard(board: HTMLElement | null, picked: number) {
 
 	return (growInto: HTMLElement | null) => {
 		if (!copies.length || board?.isConnected) return
-		const layer = document.createElement('div')
-		layer.dataset.leaving = ''
-		layer.className = 'pointer-events-none fixed inset-0 z-10 overflow-clip'
-		layer.ariaHidden = 'true'
-		layer.inert = true
-		layer.append(...copies)
-		document.body.append(layer)
+		const layer = layerOf(copies)
 
 		const moves = copies.map((copy, place) => {
 			if (place === picked) return grow(copy, growInto)

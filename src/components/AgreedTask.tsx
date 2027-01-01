@@ -3,7 +3,6 @@ import { describeWhen } from '@/core/guess'
 import { isGuess, parentOf } from '@/core/kinds'
 import { wordsFor } from '@/core/noteWords'
 import type { Goal, NudgeState } from '@/core/types'
-import { useJustAppeared } from '@/lib/useJustAppeared'
 
 /** What a picked note grows into. */
 export const DOING_NOW_ID = 'doing-now'
@@ -22,7 +21,6 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 	const parent = parentOf(goal, state)
 	const { heading, wayIn } = wordsFor(goal, state)
 	const { smart } = goal
-	const justAppeared = useJustAppeared()
 	return (
 		<section
 			id={DOING_NOW_ID}
@@ -52,8 +50,7 @@ export function AgreedTask({ goal, state, now, onDone, onFailed, onPutBack }: Pr
 					<Detail term="Why">{smart.relevant}</Detail>
 				)}
 			</dl>
-			{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
-			<div className={`flex flex-wrap gap-3 ${justAppeared ? 'pointer-events-none' : ''}`}>
+			<div className="flex flex-wrap gap-3">
 				<button type="button" className="btn-primary" onClick={onDone}>
 					Done
 				</button>

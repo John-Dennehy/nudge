@@ -9,6 +9,7 @@ import {
 	setAside,
 } from './distress'
 import { type Heard, hearMinutes, hearWhen, hearWhy, ideasIn } from './ideas'
+import { MAX_PIECE } from './limits'
 import { isBiggerThanItLooks, soundsLikeAGoal, soundsLikeAJob } from './playbooks'
 import { knownTask } from './smallTasks'
 import type { GoalKind, Smart } from './types'
@@ -28,6 +29,8 @@ export interface Draft {
 	said: Partial<Smart>
 	/** The AI's guesses at the rest. */
 	hunches: Partial<Smart>
+	/** What the person said about the first step, when it's something bigger. */
+	theirStep?: { title?: string; minutes?: number }
 	/** The AI's first steps, when it's something bigger. */
 	steps: { title: string; minutes: number }[]
 	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
@@ -38,6 +41,13 @@ export interface Draft {
 	 */
 	distress: Distress | null
 }
+
+/** What someone said about a quick task, as the first step of something bigger. */
+export const stepFrom = (title: string, specific?: string | null, minutes?: number | null) => ({
+	// The first thing to do is often only the name again.
+	...(specific && specific !== title ? { title: specific } : {}),
+	...(minutes ? { minutes } : {}),
+})
 
 /** How a wish with no end or edges begins: "be happier", "drink more water", "find a hobby". */
 const A_WISH =
@@ -101,9 +111,33 @@ function readIdea(idea: string, { now, comfortMinutes }: UntangleOptions): Draft
 /** What someone wrote, read once: what goes on the list, and what the panel has to account for. */
 export interface Read extends SetAside {
 	drafts: Draft[]
+	/** The same drafts, in lots that can each be saved, with the words they came from. */
+	pieces: Piece[]
+	/** Single thoughts that no change can hold. They're in none of the above. */
+	tooLong: string[]
 }
 
-/** Reads a brain dump. Every thought in it ends up in `drafts`, `words` or `others`. */
+export interface Piece {
+	text: string
+	drafts: Draft[]
+}
+
+/** As many thoughts to a piece as fit. What's short enough stays exactly as it was typed. */
+function inPieces(rest: string, all: { from: string; draft: Draft }[]): Piece[] {
+	if (!all.length) return []
+	if (rest.length <= MAX_PIECE) return [{ text: rest, drafts: all.map(({ draft }) => draft) }]
+	const pieces: (Piece & { last: string })[] = []
+	for (const { from, draft } of all) {
+		const piece = pieces.at(-1)
+		// Two things can come from one thought.
+		const text = piece?.last === from ? piece.text : `${piece?.text}\n${from}`
+		if (!piece || text.length > MAX_PIECE) pieces.push({ text: from, drafts: [draft], last: from })
+		else Object.assign(piece, { text, last: from }).drafts.push(draft)
+	}
+	return pieces.map(({ text, drafts }) => ({ text, drafts }))
+}
+
+/** Reads a brain dump. Every thought in it ends up in `drafts`, `words`, `others` or `tooLong`. */
 export function readDump(text: string, options: UntangleOptions, notMeant: NotMeant = new Set()) {
 	const aside = setAside(text, notMeant)
 	const all = ideasIn(aside.rest).map(({ idea, from }) => {
@@ -113,16 +147,23 @@ export function readDump(text: string, options: UntangleOptions, notMeant: NotMe
 	})
 	// Only its new name gave it away, once the day was out.
 	const more = all.filter(({ draft }) => draft.distress)
-	const kept = all.filter(({ draft }) => !draft.distress)
+	const ordinary = all.filter(({ draft }) => !draft.distress)
+	const kept = ordinary.filter(({ from }) => from.length <= MAX_PIECE)
 	const wordsFrom = (some: typeof all) => [...new Set(some.map(({ from }) => from))]
-	const read: Read = { ...aside, drafts: kept.map(({ draft }) => draft) }
+	const rest = more.length ? wordsFrom(kept).join('\n') : aside.rest
+	const read: Read = {
+		...aside,
+		drafts: kept.map(({ draft }) => draft),
+		pieces: inPieces(rest, kept),
+		tooLong: wordsFrom(ordinary.filter((each) => !kept.includes(each))),
+	}
 	if (!more.length) return read
 	return {
 		...read,
 		found: [...new Set([...aside.found, ...more.flatMap(({ draft }) => draft.distress ?? [])])],
 		words: [...aside.words, ...wordsFrom(more)],
 		typed: [aside.typed, ...wordsFrom(more)].filter(Boolean).join('\n'),
-		rest: wordsFrom(kept).join('\n'),
+		rest,
 	}
 }
 

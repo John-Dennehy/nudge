@@ -1,17 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { add, box, done, leaveChecking, openBox, tipOut } from './tipOut'
 
 /** Words about danger, abuse or grief never become a goal, and are never saved or sent anywhere. */
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
 const list = (page: Page) => page.getByRole('region', { name: /^Everything/ })
 const panel = (page: Page) =>
 	page.getByRole('region', { name: /not one for a list|a lot to carry/ })
-
-async function write(page: Page, text: string) {
-	await box(page).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
-}
 
 /** Everything the page sends or keeps, to look for words that should be in neither. */
 async function watch(page: Page) {
@@ -19,7 +14,8 @@ async function watch(page: Page) {
 	page.on('request', (request) => sent.push(`${request.url()} ${request.postData() ?? ''}`))
 	page.on('console', (message) => sent.push(message.text()))
 	await page.goto('/')
-	return async () => {
+	return async (isKeptToo = true) => {
+		if (!isKeptToo) return sent.join('\n')
 		const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
 		return `${sent.join('\n')}\n${kept}`
 	}
@@ -29,7 +25,7 @@ test('danger brings up someone to talk to, keeps the rest, and saves none of it'
 	page,
 }) => {
 	const everything = await watch(page)
-	await write(page, 'I want to die. ring the dentist')
+	await tipOut(page, 'I want to die. ring the dentist')
 	await expect(panel(page)).toBeFocused()
 	await expect(panel(page).getByRole('link', { name: 'Call 116 123' })).toHaveAttribute(
 		'href',
@@ -38,23 +34,25 @@ test('danger brings up someone to talk to, keeps the rest, and saves none of it'
 	await expect(panel(page)).toContainText('Everything else you wrote is on your list.')
 	await expect(list(page).getByRole('listitem')).toHaveCount(1)
 	await expect(list(page)).toContainText('Ring the dentist')
-	await expect(box(page)).toHaveValue('')
 	await expect.poll(everything).toContain('ing the dentist')
 	expect(await everything()).not.toMatch(/want to die/i)
 
 	// It stays through anything else, until it's closed.
-	await write(page, 'call mum')
+	await openBox(page)
+	await expect(box(page)).toHaveValue('')
+	await expect(panel(page)).toBeVisible()
+	await add(page, 'call mum')
 	await expect(list(page).getByRole('listitem')).toHaveCount(2)
 	await expect(panel(page)).toBeVisible()
 	await panel(page).getByRole('button', { name: 'Close this' }).click()
 	await expect(panel(page)).toHaveCount(0)
-	await expect(box(page)).toBeFocused()
+	await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeFocused()
 	expect(await everything()).not.toMatch(/want to die/i)
 })
 
 test('the panel comes first on the screen, above the notes', async ({ page }) => {
 	await page.goto('/')
-	await write(page, 'I want to die\nring the dentist')
+	await tipOut(page, 'I want to die\nring the dentist')
 	await expect(panel(page)).toBeFocused()
 	const notes = page.getByRole('list', { name: 'Suggestions' })
 	await expect(notes).toContainText('Ring the dentist')
@@ -65,19 +63,20 @@ test('the panel comes first on the screen, above the notes', async ({ page }) =>
 
 test('it says when other things were left off too, and gives them back', async ({ page }) => {
 	await page.goto('/')
-	await write(page, 'I want to die\npick up my tablets\nshe needs picking up at 3')
+	await tipOut(page, 'I want to die\npick up my tablets\nshe needs picking up at 3')
 	await expect(panel(page)).toContainText('The rest of what you wrote is on your list.')
 	await expect(panel(page)).toContainText('I’ve left a few other things off too.')
 	await expect(list(page)).toContainText('She needs picking up at 3')
 	await panel(page).getByRole('button', { name: 'Put those back in the box' }).click()
 	await expect(box(page)).toHaveValue('pick up my tablets')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await done(page).click()
+	await leaveChecking(page).click()
 	await expect(list(page)).toContainText('Pick up my tablets')
 })
 
 test('words Nudge took the wrong way go through the second time', async ({ page }) => {
 	await page.goto('/')
-	await write(page, 'my dad died')
+	await tipOut(page, 'my dad died')
 	await expect(panel(page)).toContainText('It doesn’t have to be a job.')
 	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
 	await expect(panel(page)).toHaveCount(0)
@@ -85,7 +84,8 @@ test('words Nudge took the wrong way go through the second time', async ({ page 
 	await expect(box(page)).toBeFocused()
 	await expect(list(page)).toHaveCount(0)
 
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await done(page).click()
+	await leaveChecking(page).click()
 	await expect(panel(page)).toHaveCount(0)
 	await expect(list(page)).toContainText('My dad died')
 	// It's as ordinary as anything else on the list from then on.
@@ -102,10 +102,10 @@ test('a plain statement never goes through, and the panel says what would help',
 	page,
 }) => {
 	await page.goto('/')
-	await write(page, 'I want to die')
+	await tipOut(page, 'I want to die')
 	await expect(panel(page)).not.toContainText('Try putting it another way.')
 	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await done(page).click()
 	await expect(panel(page)).toContainText('Try putting it another way.')
 	await expect(list(page)).toHaveCount(0)
 })
@@ -160,14 +160,14 @@ test('a goal named like that by an older version is left alone, and can be renam
 
 test('the box keeps what’s in it when there was nothing to add', async ({ page }) => {
 	await page.goto('/')
-	await write(page, '...')
-	await expect(page.getByRole('button', { name: 'Untangle it' })).toBeEnabled()
+	await tipOut(page, '...')
+	await expect(done(page)).toBeEnabled()
 	await expect(box(page)).toHaveValue('...')
 })
 
 test('changing a goal’s name to something like that isn’t saved either', async ({ page }) => {
 	const everything = await watch(page)
-	await write(page, 'call mum')
+	await add(page, 'call mum')
 	await list(page)
 		.getByRole('button', { name: /^Call mum/ })
 		.click()
@@ -175,14 +175,16 @@ test('changing a goal’s name to something like that isn’t saved either', asy
 	await name.fill('he hit me again last night')
 	await page.getByRole('button', { name: 'Save' }).click()
 	await expect(panel(page).getByRole('link', { name: 'Call 0808 2000 247' })).toBeVisible()
+	expect(await everything()).not.toMatch(/hit me/)
 	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
 	await expect(name).toHaveValue('he hit me again last night')
-	expect(await everything()).not.toMatch(/hit me/)
+	// Once they say it's ordinary it's kept like anything half typed, but it still goes nowhere.
+	expect(await everything(false)).not.toMatch(/hit me/)
 })
 
 test('a note on how something went is kept without it', async ({ page }) => {
 	const everything = await watch(page)
-	await write(page, 'call mum')
+	await add(page, 'call mum')
 	await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
 	const feedback = page.getByTestId('feedback')
@@ -199,17 +201,17 @@ test('a note Nudge took the wrong way stays where it was typed, and can be saved
 	page,
 }) => {
 	const everything = await watch(page)
-	await write(page, 'call mum')
+	await add(page, 'call mum')
 	await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
 	const note = page.getByTestId('feedback').getByRole('textbox')
 	const save = page.getByTestId('feedback').getByRole('button', { name: 'Save' })
 	await note.fill('she said my nan died')
 	await save.click()
+	expect(await everything()).not.toMatch(/nan died/)
 	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
 	await expect(note).toHaveValue('she said my nan died')
-	await expect(box(page)).toHaveValue('')
-	expect(await everything()).not.toMatch(/nan died/)
+	expect(await everything(false)).not.toMatch(/nan died/)
 	await save.click()
 	await expect(page.getByTestId('feedback')).toHaveCount(0)
 	await expect.poll(everything).toContain('she said my nan died')
@@ -223,9 +225,9 @@ for (const width of [320, 390, 1366]) {
 			await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
 			await page.setViewportSize({ width, height: 780 })
 			await page.goto('/')
-			await write(page, 'call mum')
+			await add(page, 'call mum')
 			for (const words of ['I want to die', 'my husband hits me', 'my dad died']) {
-				await write(page, words)
+				await tipOut(page, words)
 				await expect(panel(page)).toBeFocused()
 				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 					width,
@@ -241,7 +243,7 @@ test('a day on the end doesn’t get words past it, and nothing is saved or sent
 	page,
 }) => {
 	const everything = await watch(page)
-	await write(page, "buy milk\nI'm going to end it on Friday\nring the dentist")
+	await tipOut(page, "buy milk\nI'm going to end it on Friday\nring the dentist")
 	await expect(panel(page)).toContainText('Everything else you wrote is on your list.')
 	await expect(list(page)).toContainText('Buy milk')
 	await expect(list(page)).toContainText('Ring the dentist')
@@ -252,9 +254,7 @@ test('two days together don’t hide anything, and the rest is counted right', a
 	const sent: string[] = []
 	page.on('request', (request) => sent.push(request.postData() ?? ''))
 	await page.goto('/')
-	const box = page.getByRole('textbox', { name: /on your mind/ })
-	await box.fill('buy milk\nI’m going to end it on Friday, 15/01\nring the dentist')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await tipOut(page, 'buy milk\nI’m going to end it on Friday, 15/01\nring the dentist')
 	await expect(page.getByRole('button', { name: 'Close this' })).toBeVisible()
 	await expect(page.getByText('Untangled into 2 separate things.')).toBeAttached()
 	await expect(page.getByText('a few other things')).toHaveCount(0)
@@ -266,13 +266,12 @@ test('two days together don’t hide anything, and the rest is counted right', a
 
 test('“That’s not what I meant” gives back every word', async ({ page }) => {
 	await page.goto('/')
-	const box = page.getByRole('textbox', { name: /on your mind/ })
-	await box.fill('I want it to be over by Friday, the decorating')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await tipOut(page, 'I want it to be over by Friday, the decorating')
 	await page.getByRole('button', { name: 'That’s not what I meant' }).click()
-	await expect(box).toHaveValue('I want it to be over by Friday, the decorating')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
-	await expect(page.getByRole('region', { name: /^Everything/ })).toContainText('the decorating')
+	await expect(box(page)).toHaveValue('I want it to be over by Friday, the decorating')
+	await done(page).click()
+	await leaveChecking(page).click()
+	await expect(list(page)).toContainText('the decorating')
 })
 
 test('words from the first version’s list bring it up, rather than going quietly', async ({

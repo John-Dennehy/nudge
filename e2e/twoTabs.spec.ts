@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { add, box, done, leaveChecking, openBox } from './tipOut'
 
 /**
  * Two tabs of one browser share its saved copy. Each test here lost goals, or brought deleted
@@ -13,11 +14,6 @@ async function openToday(context: BrowserContext): Promise<Page> {
 	await page.goto('/')
 	await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
 	return page
-}
-
-async function add(page: Page, text: string) {
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
 }
 
 const goal = (page: Page, title: string) =>
@@ -76,11 +72,11 @@ test('both tabs adding goals at the same moment keeps them all', async ({ contex
 	const backOnline = await goOffline(context)
 	const titles: string[] = []
 	for (const n of ['one', 'two', 'three', 'four']) {
-		await one.getByRole('textbox', { name: /on your mind/ }).fill(`post letter ${n}`)
-		await two.getByRole('textbox', { name: /on your mind/ }).fill(`wash shirt ${n}`)
-		await Promise.all(
-			[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
-		)
+		for (const page of [one, two]) await openBox(page)
+		await box(one).fill(`post letter ${n}`)
+		await box(two).fill(`wash shirt ${n}`)
+		await Promise.all([one, two].map((page) => done(page).click()))
+		await Promise.all([one, two].map((page) => leaveChecking(page).click()))
 		titles.push(`Post letter ${n}`, `Wash shirt ${n}`)
 		await expect(goal(one, `Post letter ${n}`)).toBeVisible()
 		await expect(goal(two, `Wash shirt ${n}`)).toBeVisible()
@@ -98,11 +94,10 @@ test('both tabs saving online at the same moment keeps them all, once each', asy
 }) => {
 	const one = await openToday(context)
 	const two = await openToday(context)
-	await one.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
-	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
-	await Promise.all(
-		[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
-	)
+	await box(one).fill('call the bank')
+	await box(two).fill('water the plants')
+	await Promise.all([one, two].map((page) => done(page).click()))
+	await Promise.all([one, two].map((page) => leaveChecking(page).click()))
 	for (const page of [one, two]) {
 		await expect(goal(page, 'Call the bank')).toHaveCount(1)
 		await expect(goal(page, 'Water the plants')).toHaveCount(1)
@@ -178,8 +173,8 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 	await add(older, 'water the plants')
 	await expect(older.getByText(/^Offline/)).toBeVisible()
 	await backOnline()
-	const box = older.getByRole('textbox', { name: /on your mind/ })
-	await box.fill('half typed')
+	await openBox(older)
+	await box(older).fill('half typed')
 
 	const newer = await context.newPage()
 	await newer.goto('/progress')
@@ -190,7 +185,7 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 	// The other tab lets go of them too, and what's added there afterwards is all there is.
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
 	await expect(saved(older)).toBeVisible()
-	await expect(box).toHaveValue('half typed')
+	await expect(box(older)).toHaveValue('half typed')
 	await add(older, 'post the letter')
 	await expect(goal(older, 'Post the letter')).toBeVisible()
 	await expect(saved(older)).toBeVisible()
@@ -215,17 +210,19 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 	await other.getByRole('button', { name: 'Get a linking code' }).click()
 	const code = await other.locator('strong.font-mono').textContent()
 
-	const box = older.getByRole('textbox', { name: /on your mind/ })
-	await box.fill('half typed')
+	await openBox(older)
+	await box(older).fill('half typed')
 	const newer = await context.newPage()
 	await newer.goto('/progress')
 	await newer.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 	await newer.getByRole('button', { name: 'Link this device' }).click()
 	await expect(newer).toHaveURL(/:\d+\/$/)
 
+	await expect(saved(older)).toBeAttached()
+	await expect(box(older)).toHaveValue('half typed')
+	await older.getByRole('button', { name: 'Back' }).click()
 	await expect(goal(older, 'Water the plants')).toBeVisible()
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
-	await expect(box).toHaveValue('half typed')
 	await add(older, 'post the letter')
 	await expect(saved(older)).toBeVisible()
 	await expectOnServer(context, ['Water the plants', 'Post the letter'])

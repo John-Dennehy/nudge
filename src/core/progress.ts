@@ -46,8 +46,10 @@ export function quietProgress(
 		}
 		switch (event.type) {
 			case 'dumped':
-				// Calling something a different kind of thing isn't another thought.
-				if (!event.replaces) add('untangled', event.goals.length)
+				// Calling something a different kind of thing isn't another thought, and nor is undoing
+				// "Forget this one". Steps are Nudge's own.
+				if (!event.replaces && !event.restores)
+					add('untangled', event.goals.filter(({ parentId }) => !parentId).length)
 				break
 			case 'answered':
 				if (!event.auto) add('untangled')

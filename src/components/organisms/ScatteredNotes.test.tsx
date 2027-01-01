@@ -28,6 +28,7 @@ function show(notes: NoteToPick[], { canDealAgain = true, moreDue = null as stri
 			hasNudged={false}
 			onNudged={() => {}}
 			fullListHref="#everything"
+			addWords="Add something"
 			onAdd={onAdd}
 		/>,
 	)

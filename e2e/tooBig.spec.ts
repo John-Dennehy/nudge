@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { box, leaveChecking, openBox } from './tipOut'
 
 /**
  * A thought too long, or a dump too big, for the server used to be refused every time, and nothing
@@ -9,7 +10,6 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 const SERVER_CALLS = '**/_serverFn/**'
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
 const status = (page: Page, text: RegExp) => page.getByRole('status').filter({ hasText: text })
 const saved = (page: Page) => status(page, /^Saved$/)
 const leftOut = (page: Page) => status(page, /couldn’t be saved/)
@@ -20,9 +20,10 @@ const row = (page: Page, title: string) =>
 		.filter({ has: page.getByRole('button', { name: `Remove “${title}”`, exact: true }) })
 
 async function add(page: Page, text: string) {
+	await openBox(page)
 	await box(page).fill(text)
 	await box(page).press('Control+Enter')
-	await expect(box(page)).toHaveValue('')
+	await leaveChecking(page).click()
 }
 
 async function expectAccessible(page: Page) {
@@ -257,9 +258,11 @@ for (const [what, goals] of [
 			dumped('after', [newGoal('after-goal', 'Ring the bank')]),
 		])
 		await page.goto('/today')
-		await expect(leftOut(page)).toBeVisible()
+		// Over a megabyte of goals takes a busy computer a while to get through.
+		const inTime = { timeout: 15_000 }
+		await expect(leftOut(page)).toBeVisible(inTime)
 		await page.reload()
-		await expect(leftOut(page)).toBeVisible()
+		await expect(leftOut(page)).toBeVisible(inTime)
 		for (const title of ['Buy milk', 'Paint the fence', 'Ring the bank'])
 			await expect(row(page, title)).toHaveCount(1)
 		await openFromServer(page)

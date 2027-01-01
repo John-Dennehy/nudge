@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { add as addNow } from './tipOut'
 
 /** Quick tasks, bigger jobs and long-term goals: seeing what Nudge made of them, and changing it. */
 
 async function add(page: Page, text: string) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await addNow(page, text)
 	await expect(page.getByRole('heading', { name: /^Everything/ })).toBeVisible()
 }
 
@@ -251,3 +251,60 @@ for (const width of [320, 390, 1366]) {
 		})
 	}
 }
+
+for (const [answer, isOver] of [
+	['That’s all of it', true],
+	['There’s more to do', false],
+] as const)
+	test(`once every known step is done, “${answer}” is theirs to say`, async ({ page }) => {
+		const at = new Date().toISOString()
+		const smart = { specific: 'Open the hatch', measurable: 'It’s tidy', minutes: 5 }
+		const goal = (id: string, title: string, parentId: string | null) => ({
+			id,
+			title,
+			parentId,
+			smart: { ...smart, relevant: 'It helps', dueAt: new Date(Date.now() + 3e8).toISOString() },
+			card: null,
+		})
+		const option = (id: string, label: string, effect: object) => ({ id, label, effect })
+		const options = [
+			option('o1', "That's all of it", { kind: 'complete' }),
+			option('o2', 'Sweep it out', { kind: 'step', title: 'Sweep it out', minutes: 5 }),
+		]
+		const question = 'Is that all of “Sort the loft”?'
+		const goals = [goal('big', 'Sort the loft', null), goal('step', 'Open the hatch', 'big')]
+		const pending = [
+			{ id: 'e1', at, type: 'dumped', text: '', goals },
+			{ id: 'e2', at, type: 'removed', goalId: 'step' },
+			{
+				id: 'e3',
+				at,
+				type: 'asked',
+				goalId: 'big',
+				card: { id: 'c', about: 'next', question, options },
+			},
+		]
+		await page.goto('/favicon.svg')
+		await page.evaluate(
+			(copy) => localStorage.setItem('nudge_journal_v2', copy),
+			JSON.stringify({ seq: 0, confirmed: [], pending }),
+		)
+		await page.goto('/')
+		await expect(page.getByRole('heading', { name: question })).toBeVisible()
+		await page.getByRole('button', { name: answer }).click()
+		await expect(page.getByRole('heading', { name: question })).toHaveCount(0)
+		if (isOver) await expect(list(page)).toHaveCount(0)
+		else await expect(list(page)).toContainText('Sweep it out')
+	})
+
+test('a half-written note on how something went is there after a reload', async ({ page }) => {
+	await add(page, 'call mum')
+	await notes(page).getByRole('button').first().click()
+	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
+	const feedback = page.getByTestId('feedback')
+	await feedback.getByRole('group').first().getByText('Yes').click()
+	await feedback.getByRole('textbox').fill('the line was busy')
+	await page.reload()
+	await expect(feedback.getByRole('textbox')).toHaveValue('the line was busy')
+	await expect(feedback.getByRole('radio', { name: 'Yes' }).first()).toBeChecked()
+})

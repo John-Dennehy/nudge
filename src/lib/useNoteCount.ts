@@ -18,4 +18,4 @@ function countForScreen() {
 }
 
 /** How many notes to offer: 5 on a computer, 3 on a phone, 2 on a very small screen. */
-export const useNoteCount = () => useSyncExternalStore(onScreenChange, countForScreen)
+export const useNoteCount = () => useSyncExternalStore(onScreenChange, countForScreen, () => 3)

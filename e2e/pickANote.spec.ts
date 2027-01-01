@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { add, box, done, leaveChecking } from './tipOut'
 
 /** The screen for picking what to do: a few scattered notes, in the look from docs/design. */
 
@@ -47,8 +48,7 @@ async function doubleText(page: Page) {
 
 async function openWith(page: Page, goals: string[]) {
 	await page.goto('/')
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(goals.join('\n'))
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await add(page, goals.join('\n'))
 	await expect(notes(page).first()).toBeVisible()
 }
 
@@ -252,6 +252,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 			await page.evaluate(() => localStorage.clear())
 			await openWith(page, SEVEN_GOALS)
 			await expect.poll(() => movements(page)).toEqual([])
+			// Taps wait for a moment after checking is over.
+			await page.waitForTimeout(600)
 			const note = await notes(page).last().boundingBox()
 			if (!note) throw new Error('No note to tap')
 			// Across the note, as any part of it can end up over a button.
@@ -430,11 +432,11 @@ test('the full list, and adding something, are each one tap away', async ({ page
 
 	await page.evaluate(() => window.scrollTo(0, 0))
 	await page.getByRole('button', { name: 'Add something' }).click()
-	const box = page.getByRole('textbox', { name: /on your mind/ })
-	await expect(box).toBeInViewport()
-	await expect(box).toBeFocused()
+	await expect(box(page)).toBeInViewport()
+	await expect(box(page)).toBeFocused()
 	await page.keyboard.type('buy stamps')
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await done(page).click()
+	await leaveChecking(page).click()
 	await expect(page.getByRole('heading', { name: 'Everything (8)' })).toBeVisible()
 })
 

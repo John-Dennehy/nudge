@@ -22,6 +22,9 @@ it('uses the person’s own words when the AI’s aren’t for a list', async ()
 		suggestions: [suggested('Stop feeling worthless'), suggested('Buy milk')],
 	})
 	const read = readDump('feel like I am worth something\nbuy milk', { now: new Date() })
-	const drafts = await untangleDump(read, calibrate(emptyState()), true)
-	expect(drafts.map(({ title }) => title)).toEqual(['Feel like I am worth something', 'Buy milk'])
+	const pieces = await untangleDump(read.pieces, calibrate(emptyState()), true)
+	expect(pieces.flatMap(({ drafts }) => drafts).map(({ title }) => title)).toEqual([
+		'Feel like I am worth something',
+		'Buy milk',
+	])
 })

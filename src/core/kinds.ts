@@ -27,3 +27,13 @@ export const isGuess = (goal: Pick<Goal, 'guesses'>, part: Part) =>
 /** The bigger job or goal this is a step of. */
 export const parentOf = (goal: Goal, state: NudgeState): Goal | undefined =>
 	goal.parentId ? state.goals[goal.parentId] : undefined
+
+/** A part of a goal, or its name. */
+export type Typed = Part | 'title'
+
+/** What a goal says for one of its parts. */
+export function partOf(goal: Goal, part: Typed): string | number | null {
+	if (part === 'title') return goal.title
+	if (part === 'kind') return kindOf(goal)
+	return part === 'pace' ? goal.pace : goal.smart[part]
+}

@@ -28,7 +28,7 @@ export function NothingToPick({ resting, fullListHref }: Props) {
 					.
 				</p>
 			)}
-			<p>Got something in your head? Pop it in below.</p>
+			<p>Got something in your head?</p>
 		</section>
 	)
 }

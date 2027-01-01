@@ -1,10 +1,10 @@
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { saysPlainly } from './distress'
-import { apply, listGoals } from './journal'
-import { isGuess, kindOf } from './kinds'
+import { apply, isOpen, listGoals } from './journal'
+import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { PART_OF } from './steps'
-import type { Goal, NudgeEvent, NudgeState, Part, Reflection } from './types'
-import { type Draft, guessKind } from './untangle'
+import type { Goal, NudgeEvent, NudgeState, Reflection } from './types'
+import { type Draft, guessKind, stepFrom } from './untangle'
 
 /**
  * Two devices can change the same thing before either hears from the other. Nothing the person
@@ -25,7 +25,6 @@ export interface LeftOut {
 	nowhere: 'finished' | 'removed' | 'noRoom' | null
 }
 
-type Typed = Part | 'title'
 const TYPED = [
 	'title',
 	'kind',
@@ -37,14 +36,7 @@ const TYPED = [
 	'dueAt',
 ] as const satisfies Typed[]
 
-const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'agreed', 'split'].includes(status)
 const isResult = ({ status }: Goal) => status === 'succeeded' || status === 'failed'
-
-function partOf(goal: Goal, part: Typed): string | number | null {
-	if (part === 'title') return goal.title
-	if (part === 'kind') return kindOf(goal)
-	return part === 'pace' ? goal.pace : goal.smart[part]
-}
 
 /** Whether the person gave this part, as far as anyone can tell. */
 function isTheirs(goal: Goal, part: Typed): boolean {
@@ -139,7 +131,7 @@ function whatItWas(id: string, side: NudgeState, before: NudgeState): Goal | und
 const MAX_NOTE = 1000
 
 /** What was said on both devices. When they answered the same question, this side's answer stays. */
-function bothReflections(here: Reflection, there?: Reflection | null): Reflection {
+export function bothReflections(here: Reflection, there?: Reflection | null): Reflection {
 	const [one = '', other = ''] = [here.note, there?.note]
 	const note = other.includes(one) ? other : [one, other].filter(Boolean).join('\n')
 	return { ...there, ...here, ...(note ? { note: note.slice(0, MAX_NOTE) } : {}) }
@@ -340,11 +332,14 @@ export function addAgain(
 	const { dueAt, ...patch } = change.patch
 	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
 	const name = change.title ?? title
+	const kind = change.kind ?? guessKind(name).kind
+	const { specific, minutes, ...shared } = patch
 	const draft: Draft = {
 		title: name,
-		kind: change.kind ?? guessKind(name).kind,
+		kind,
 		kindIs: change.kind ? 'theirs' : 'fair',
-		said: { ...patch, ...(isAhead ? { dueAt } : {}) },
+		said: { ...(kind === 'task' ? patch : shared), ...(isAhead ? { dueAt } : {}) },
+		theirStep: stepFrom(name, specific, minutes),
 		hunches: {},
 		steps: [],
 		// It was on the list before, so the person has been asked about it already.

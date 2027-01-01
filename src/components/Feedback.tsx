@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Choice } from '@/components/molecules/Choice'
 import type { Goal, Reflection } from '@/core/types'
 
@@ -9,6 +9,10 @@ interface Props {
 	anotherWayIn: string | null
 	/** True when Nudge has stopped bringing up steps for a while. */
 	isResting: boolean
+	/** The answers so far. They're kept outside, so that they outlast this page. */
+	reflection: Reflection
+	wantsRetry: boolean
+	onAnswer: (change: { reflection?: Reflection; wantsRetry?: boolean }) => void
 	onSave: (reflection: Reflection, retry: boolean) => void
 }
 
@@ -22,13 +26,23 @@ const CAUSE: Record<string, string> = {
  * Reflecting is optional: Nudge learns from the pattern either way. These questions add detail
  * when there's time for them.
  */
-export function Feedback({ goal, waiting, anotherWayIn, isResting, onSave }: Props) {
+export function Feedback({
+	goal,
+	waiting,
+	anotherWayIn,
+	isResting,
+	reflection,
+	wantsRetry,
+	onAnswer,
+	onSave,
+}: Props) {
 	const failed = goal.status === 'failed'
-	const [reflection, setReflection] = useState<Reflection>({})
-	const [wantsRetry, setWantsRetry] = useState(true)
-	const retry = failed && wantsRetry && !anotherWayIn && !isResting
+	/** From another device or tab, while this one had a note half written. */
+	const isAnswered = goal.reflection !== null
+	const mayRetry = failed && !anotherWayIn && !isResting && !isAnswered
+	const retry = mayRetry && wantsRetry
 	const noteId = useId()
-	const set = (patch: Partial<Reflection>) => setReflection((r) => ({ ...r, ...patch }))
+	const set = (patch: Partial<Reflection>) => onAnswer({ reflection: { ...reflection, ...patch } })
 
 	return (
 		<section aria-labelledby="feedback" className="panel space-y-5 p-6" data-testid="feedback">
@@ -100,16 +114,22 @@ export function Feedback({ goal, waiting, anotherWayIn, isResting, onSave }: Pro
 			{failed && isResting && (
 				<p>Nudge will leave this be for now, and ask another day if you still want it.</p>
 			)}
-			{failed && !anotherWayIn && !isResting && (
+			{mayRetry && (
 				<label className="flex items-center gap-3">
 					<input
 						type="checkbox"
 						checked={wantsRetry}
-						onChange={(e) => setWantsRetry(e.target.checked)}
+						onChange={(e) => onAnswer({ wantsRetry: e.target.checked })}
 						className="size-5 accent-accent"
 					/>
 					Try again with a better-sized goal
 				</label>
+			)}
+
+			{isAnswered && (
+				<p>
+					You’ve answered this on another device or tab. Saving keeps what you’ve written here too.
+				</p>
 			)}
 
 			<div className="flex flex-wrap gap-3">

@@ -1,11 +1,12 @@
 import type { Calibration } from './calibration'
-import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
-import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
+import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
+import { describeMinutes, endOfDay } from './dates'
 import { isNotForAList } from './distress'
 import { guessLookAgain, guessParts } from './guess'
-import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
-import { isGuess, kindOf } from './kinds'
+import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
+import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { JUST_START } from './olderSteps'
+import { knownTask } from './smallTasks'
 import {
 	type Bigger,
 	firstStep,
@@ -24,10 +25,11 @@ import type {
 	NewGoal,
 	NudgeEvent,
 	NudgeState,
+	Part,
 	Reflection,
 	Smart,
 } from './types'
-import { type Draft, meaningful } from './untangle'
+import { type Draft, guessKind, meaningful, stepFrom } from './untangle'
 
 /**
  * Commands are what a person asks for ("I did it", "this one"). decide() turns a command into
@@ -39,14 +41,17 @@ export type Command =
 	| { type: 'dump'; text: string; drafts: Draft[] }
 	| { type: 'import'; drafts: Draft[] }
 	| { type: 'answer'; goalId: string; optionId: string }
-	| { type: 'writeIn'; goalId: string; text: string }
 	| { type: 'agree'; goalId: string }
 	| { type: 'putBack'; goalId: string }
 	| { type: 'finish'; goalId: string; outcome: 'succeeded' | 'failed' }
 	| { type: 'expire' }
 	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
 	| { type: 'remove'; goalId: string }
+	/** Undoes that, straight after. */
+	| { type: 'restore'; goalId: string }
 	| ({ type: 'edit'; goalId: string } & Change)
+	/** "Yes, that's right": the guesses they were shown are theirs from now on. */
+	| { type: 'confirm'; each: { goalId: string; seen: Seen }[] }
 	/** Only the person can say that a bigger job or a long-term goal is done. */
 	| { type: 'complete'; goalId: string }
 	/** "Yes, I still want this": look at it again later. */
@@ -61,6 +66,9 @@ export interface Change {
 	/** The person says the new name is nothing worrying, whatever it sounds like (ADR 11). */
 	isOrdinary?: true
 }
+
+/** The parts someone was looking at when they said yes, and what each said. */
+export type Seen = Partial<Record<Typed, string | number | null>>
 
 export interface DecideContext {
 	now: Date
@@ -102,10 +110,15 @@ export function draftToGoals(
 	}
 	if (draft.kind === 'task') return [goal]
 	const [suggested, ...ideas] = draft.steps
-	const first = suggested ?? firstStep(draft.title, draft.kind, taken)
+	const nudges = suggested ?? firstStep(draft.title, draft.kind, taken)
+	const { title, minutes } = draft.theirStep ?? {}
+	const first = title ? { title, minutes: knownTask(title)?.minutes ?? nudges.minutes } : nudges
 	return [
 		{ ...goal, ...(pace ? { pace } : {}), ...(ideas.length ? { ideas } : {}) },
-		makeStep({ ...goal, guesses, kind: draft.kind }, first, ctx),
+		makeStep({ ...goal, guesses, kind: draft.kind }, first, ctx, {
+			isTheirs: title !== undefined,
+			...(minutes ? { theirMinutes: minutes } : {}),
+		}),
 	]
 }
 
@@ -183,6 +196,8 @@ function bringUpNext(
 	parent: Goal,
 	didItWork: boolean,
 	ctx: DecideContext,
+	/** How long the person said the step takes. */
+	theirMinutes?: number,
 ): NudgeEvent[] {
 	if (isNotForAList(parent, state)) return []
 	const about = { goalId: parent.id, at: ctx.now.toISOString() }
@@ -201,7 +216,13 @@ function bringUpNext(
 			cardId: card.id,
 			optionId: card.options[0]?.id ?? null,
 			answer: next.title,
-			effect: { kind: 'step', step: makeStep(asBigger(parent), next, ctx, { missesBefore }) },
+			effect: {
+				kind: 'step',
+				step: makeStep(asBigger(parent), next, ctx, {
+					missesBefore,
+					...(theirMinutes ? { theirMinutes } : {}),
+				}),
+			},
 			auto: true,
 			...about,
 		},
@@ -239,35 +260,60 @@ function betterStep(
 	return [removed, ...followUp(result.state, step, 'removed', ctx)]
 }
 
-/** Reads a write-in answer for the part a card is asking about. */
-function readWriteIn(goal: Goal, text: string, ctx: DecideContext) {
-	const about = goal.card?.about
-	switch (about) {
-		case 'split':
-		case 'next':
-			return {
-				kind: 'step' as const,
-				step: makeStep(asBigger(goal), { title: text, minutes: 10 }, ctx, { isTheirs: true }),
-			}
-		case 'minutes': {
-			const minutes = parseMinutes(text)
-			return minutes
-				? { kind: 'set' as const, patch: { minutes } }
-				: 'Try a number of minutes, like 10 or 45.'
-		}
-		case 'dueAt': {
-			const due = findDue(text, ctx.now)
-			return due
-				? { kind: 'set' as const, patch: { dueAt: due.dueAt.toISOString() } }
-				: "I didn't catch a day there. Try “tomorrow”, “Friday” or “next week”."
-		}
-		case 'specific':
-		case 'measurable':
-		case 'relevant':
-			return { kind: 'set' as const, patch: { [about]: text } }
-		default:
-			return 'There is no question waiting for that goal.'
+/**
+ * With a new name, a step that Nudge chose for the old one may make no sense: "Put on a song and
+ * clear one surface" for "Book the plumber". So it chooses again, and keeps any minutes they gave.
+ */
+function stepForNewName(
+	state: NudgeState,
+	reshaped: NudgeEvent,
+	goalId: string,
+	ctx: DecideContext,
+): NudgeEvent[] {
+	const result = apply(state, reshaped)
+	const goal = result.ok && result.state.goals[goalId]
+	const [step, ...others] = openSteps(state.goals, goalId)
+	if (!goal || !step || others.length) return []
+	const isNudges =
+		step.status === 'ready' &&
+		!step.startedAt &&
+		(['specific', 'measurable'] as const).every((part) => isGuess(step, part)) &&
+		(step.smart.relevant ?? PART_OF).startsWith(PART_OF)
+	if (!isNudges) return []
+	// As if there had never been one.
+	const { [step.id]: _, ...goals } = result.state.goals
+	const without = {
+		...result.state,
+		goals,
+		order: result.state.order.filter((id) => id !== step.id),
 	}
+	const isGoingWell = missesInARow(goalId, without) === 0
+	if (nextStep(goal, without, isGoingWell)?.title === step.title) return []
+	const theirMinutes = isGuess(step, 'minutes') ? undefined : (step.smart.minutes ?? undefined)
+	const next = bringUpNext(without, goal, isGoingWell, ctx, theirMinutes)
+	// Without another step to offer, this one is better than none.
+	if (next.length < 2) return []
+	const at = ctx.now.toISOString()
+	return [{ id: ctx.newId(), at, type: 'removed', goalId: step.id, ifOpen: true }, ...next]
+}
+
+/** How to start, guessed again from a new name, unless the person said how. */
+function startForNewName(goal: Goal, { title }: Change, asked: Change, ctx: DecideContext) {
+	const isNudges = isGuess(goal, 'specific') || goal.smart.specific === goal.title
+	if (!title || !goal.guesses || !isNudges || asked.patch.specific) return null
+	// A step's name is how it starts, and nothing changes under someone who's doing it.
+	if (goal.parentId || goal.startedAt) return null
+	const draft: Draft = {
+		title,
+		kind: 'task',
+		kindIs: 'fair',
+		said: {},
+		hunches: {},
+		steps: [],
+		distress: null,
+	}
+	const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
+	return { specific: smart.specific ?? title, trust: guesses.specific }
 }
 
 export function decide(state: NudgeState, command: Command, ctx: DecideContext): Decision {
@@ -293,47 +339,26 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			}
 		}
 
-		case 'answer':
-		case 'writeIn': {
+		case 'answer': {
 			const goal = state.goals[command.goalId]
 			const card = goal?.card
 			if (!goal || !card) return no('There is no question waiting for that goal.')
-
-			let answer: string
-			let effect: Extract<NudgeEvent, { type: 'answered' }>['effect']
-			let optionId: string | null = null
-			if (command.type === 'answer') {
-				const chosen = card.options.find((o) => o.id === command.optionId)
-				if (!chosen) return no('That option is no longer there.')
-				answer = chosen.label
-				optionId = chosen.id
-				effect =
-					chosen.effect.kind === 'step'
-						? {
-								kind: 'step',
-								step: makeStep(asBigger(goal), chosen.effect, ctx),
-							}
-						: chosen.effect
-			} else {
-				answer = command.text.trim()
-				if (!answer) return no('Write a few words first.')
-				const read = readWriteIn(goal, answer, ctx)
-				if (typeof read === 'string') return no(read)
-				effect = read
-			}
-
-			const events: NudgeEvent[] = [
-				event({ type: 'answered', goalId: goal.id, cardId: card.id, optionId, answer, effect }),
-			]
-			if (effect.kind === 'set') {
-				const smart = { ...goal.smart, ...effect.patch }
-				if (!isComplete(smart)) {
-					events.push(
-						event({ type: 'asked', goalId: goal.id, card: nextCard(goal.title, smart, ctx) }),
-					)
-				}
-			}
-			return check(state, events)
+			const chosen = card.options.find((o) => o.id === command.optionId)
+			if (!chosen) return no('That option is no longer there.')
+			const { effect } = chosen
+			return check(state, [
+				event({
+					type: 'answered',
+					goalId: goal.id,
+					cardId: card.id,
+					optionId: chosen.id,
+					answer: chosen.label,
+					effect:
+						effect.kind === 'step'
+							? { kind: 'step', step: makeStep(asBigger(goal), effect, ctx) }
+							: effect,
+				}),
+			])
 		}
 
 		case 'agree':
@@ -364,14 +389,14 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			const overdue = listGoals(
 				state,
 				(g) =>
-					['shaping', 'ready', 'agreed'].includes(g.status) &&
+					isToDo(g) &&
 					g.smart.dueAt !== null &&
 					Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
 					!isNotForAList(g, state),
 			)
 			for (const goal of overdue) {
 				const fresh = current.goals[goal.id]
-				if (!fresh || !['shaping', 'ready', 'agreed'].includes(fresh.status)) continue
+				if (!fresh || !isToDo(fresh)) continue
 				const batch = [
 					event({
 						type: 'finished',
@@ -400,6 +425,13 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				const result = check(current, bringUpNext(current, goal, false, ctx))
 				if (result.ok) events.push(...result.events)
 			}
+			// Older goals came with questions. Nudge fills in what's missing now, and never asks.
+			const isMissingParts = (goal: Goal) =>
+				goal.status === 'shaping' && !isNotForAList(goal, state)
+			for (const goal of listGoals(current, isMissingParts)) {
+				const result = check(current, fillIn(goal, current, ctx))
+				if (result.ok) events.push(...result.events)
+			}
 			return { ok: true, events }
 		}
 
@@ -426,6 +458,35 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			return check(state, [
 				event({ type: 'removed', goalId: goal.id }),
 				...followUp(state, goal, 'removed', ctx),
+			])
+		}
+
+		case 'restore': {
+			const goal = state.goals[command.goalId]
+			if (goal?.status !== 'removed' || goal.replacedBy)
+				return no('That goal is not there any more.')
+			// A removed goal stays removed, as Nudge before ADR 10 has to agree, so these are copies.
+			const copy = ({ card: _, ...was }: Goal, parentId: string | null): NewGoal => ({
+				id: ctx.newId(),
+				title: was.title,
+				parentId,
+				smart: was.smart,
+				card: null,
+				...(was.kind ? { kind: was.kind } : {}),
+				...(was.guesses ? { guesses: was.guesses } : {}),
+				...(was.pace ? { pace: was.pace } : {}),
+				...(was.ideas.length ? { ideas: was.ideas } : {}),
+				...(was.isOrdinary ? { isOrdinary: true } : {}),
+			})
+			const back = copy(goal, goal.parentId)
+			const wentToo = (step: Goal) =>
+				step.parentId === goal.id &&
+				step.status === 'removed' &&
+				step.updatedAt === goal.updatedAt &&
+				!step.finishedAt
+			const steps = listGoals(state, wentToo).map((step) => copy(step, back.id))
+			return check(state, [
+				event({ type: 'dumped', text: '', goals: [back, ...steps], restores: goal.id }),
 			])
 		}
 
@@ -469,6 +530,23 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			])
 		}
 
+		case 'confirm': {
+			const isSame = ({ goalId, seen }: (typeof command.each)[number]) => {
+				const goal = state.goals[goalId]
+				const parts = Object.keys(seen) as Typed[]
+				return goal !== undefined && parts.every((part) => partOf(goal, part) === seen[part])
+			}
+			const same = command.each.filter(isSame)
+			if (command.each.length && !same.length) return no(CHANGED_MEANWHILE)
+			return check(
+				state,
+				same.flatMap(({ goalId, seen }) => {
+					const body = state.goals[goalId] && asTheirs(state.goals[goalId], seen)
+					return body ? [event(body)] : []
+				}),
+			)
+		}
+
 		case 'edit': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
@@ -492,11 +570,105 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			}
 			if (isSplit) {
 				const reshaped = event(reshape(goal, change, ctx))
-				return check(state, [reshaped, ...(kind ? betterStep(state, reshaped, goal.id, ctx) : [])])
+				const another = title ? stepForNewName : kind ? betterStep : () => []
+				return check(state, [reshaped, ...another(state, reshaped, goal.id, ctx)])
 			}
-			return check(state, [event({ type: 'edited', goalId: goal.id, ...newName(change), patch })])
+			const start = startForNewName(goal, change, command, ctx)
+			return check(state, [
+				event({
+					type: 'edited',
+					goalId: goal.id,
+					...newName(change),
+					patch: start ? { ...patch, specific: start.specific } : patch,
+					...(start?.trust ? { guessedAgain: { specific: start.trust } } : {}),
+				}),
+			])
 		}
 	}
+}
+
+/** For a yes to something that has just become something else, on another device or tab. */
+export const CHANGED_MEANWHILE = 'This has just changed on another device or tab. Is it right now?'
+
+/**
+ * Makes guesses someone has seen and said yes to their own. Null if there aren't any. Never the day:
+ * saying yes to "maybe today" mustn't be what makes it due today.
+ */
+function asTheirs(goal: Goal, seen: Seen): EventBody | null {
+	const agreed = (Object.keys(goal.guesses ?? {}) as Part[]).filter(
+		(part) => part !== 'dueAt' && seen[part] !== undefined,
+	)
+	if (!agreed.length || !isOpen(goal)) return null
+	const patch = Object.fromEntries(
+		agreed
+			.filter((part) => part !== 'kind' && part !== 'pace')
+			.map((part) => [part, partOf(goal, part)]),
+	) as EditPatch
+	const kind = agreed.includes('kind') ? kindOf(goal) : undefined
+	if (goal.status !== 'split') {
+		// Something has to be in it for Nudge before ADR 10 to take it.
+		const name = Object.keys(patch).length ? {} : { title: goal.title }
+		return {
+			type: 'edited',
+			goalId: goal.id,
+			...name,
+			...(kind ? { kind: 'task' } : {}),
+			patch,
+		}
+	}
+	return {
+		type: 'reshaped',
+		goalId: goal.id,
+		...(kind && kind !== 'task' ? { kind } : {}),
+		...(goal.pace && agreed.includes('pace') ? { pace: goal.pace } : {}),
+		patch,
+		guesses: withoutGuesses(goal.guesses, agreed) ?? {},
+	}
+}
+
+/** Fills in what an older goal was still being asked about. What it has already stays. */
+function fillIn(goal: Goal, state: NudgeState, ctx: DecideContext): NudgeEvent[] {
+	const { specific, measurable, minutes, relevant, dueAt } = goal.smart
+	const isSized = specific !== null && minutes !== null
+	const guess = guessKind(goal.title, ctx.calibration.comfortMinutes)
+	const kind = isSized || goal.parentId ? 'task' : guess.kind
+	const given = {
+		...(measurable ? { measurable } : {}),
+		...(relevant ? { relevant } : {}),
+		...(dueAt ? { dueAt } : {}),
+	}
+	const draft: Draft = {
+		title: goal.title,
+		kind,
+		kindIs: guess.isSure && guess.kind === kind ? 'fair' : 'unsure',
+		said: {
+			...given,
+			...(kind === 'task' && specific ? { specific } : {}),
+			...(kind === 'task' && minutes ? { minutes } : {}),
+		},
+		theirStep: stepFrom(goal.title, specific, minutes),
+		hunches: {},
+		steps: [],
+		distress: null,
+		...(goal.isOrdinary ? { isOrdinary: true } : {}),
+	}
+	const base = { id: ctx.newId(), at: ctx.now.toISOString() }
+	if (kind === 'task') {
+		const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
+		return [{ ...base, type: 'edited', goalId: goal.id, kind, patch: smart as EditPatch, guesses }]
+	}
+	const goals = draftsToGoals([draft], state, ctx)
+	return [
+		{ ...base, type: 'dumped', text: '', goals, replaces: goal.id },
+		{
+			...base,
+			id: ctx.newId(),
+			type: 'removed',
+			goalId: goal.id,
+			ifOpen: true,
+			replacedBy: goals[0]?.id,
+		},
+	]
 }
 
 /** What to say about a day that has been. */
@@ -505,7 +677,12 @@ export const PASSED_DAY = 'Pick today or a later day.'
 /** Only what's really different from before. */
 function whatChanged(goal: Goal, { title, patch, kind, pace, isOrdinary }: Change): Change {
 	const changed = Object.fromEntries(
-		Object.entries(patch).filter(([part, value]) => goal.smart[part as keyof EditPatch] !== value),
+		Object.entries(patch).filter(
+			([part, value]) =>
+				goal.smart[part as keyof EditPatch] !== value ||
+				// Picking the very day that Nudge guessed still makes it theirs.
+				(part === 'dueAt' && isGuess(goal, 'dueAt')),
+		),
 	) as EditPatch
 	const newTitle = title?.trim()
 	const isRenamed = Boolean(newTitle) && newTitle !== goal.title
@@ -592,17 +769,23 @@ function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): D
 	const { title, patch } = change
 	const { dueAt, ...theirs } = whatIsTheirs(goal)
 	const stillAhead = dueAt && Date.parse(dueAt) > now.getTime() ? { dueAt } : {}
-	const { specific: _, minutes, ...changed } = patch
+	const { specific, minutes, ...changed } = patch
 	const said = { ...theirs, ...stillAhead, ...changed }
 	// Nobody knew which parts of an older goal were guesses, so they stay, as guesses.
 	const { measurable, relevant } = goal.smart
 	const isSense = meaningful(measurable)
 	const older = goal.guesses ? {} : { ...(isSense ? { measurable } : {}), relevant }
+	const name = title ?? goal.title
+	const isTheirStep =
+		goal.guesses && !isGuess(goal, 'specific') && goal.smart.specific !== goal.title
+	// How long the whole of it takes says nothing about a first step, unless they said both.
+	const step = specific ?? (isTheirStep ? goal.smart.specific : name)
 	return {
-		title: title ?? goal.title,
+		title: name,
 		kind,
 		kindIs: 'theirs',
 		said: kind === 'task' && minutes ? { ...said, minutes } : said,
+		theirStep: stepFrom(name, step, step === name ? null : minutes),
 		hunches: older,
 		steps: [],
 		distress: null,

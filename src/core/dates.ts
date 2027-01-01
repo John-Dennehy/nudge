@@ -355,19 +355,6 @@ export function describeDue(dueAt: string | Date, now: Date): string {
 	return days > MOST_OF_A_YEAR ? `${day} ${due.getFullYear()}` : day
 }
 
-/** Reads a write-in like "20", "20 mins", "half an hour" or "2 hours" as minutes. */
-export function parseMinutes(text: string): number | null {
-	const t = text.trim().toLowerCase()
-	if (/half an? hour/.test(t)) return 30
-	if (/^an? hour/.test(t)) return 60
-	if (/quarter of an hour/.test(t)) return 15
-	const match = /(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)?\b/.exec(t)
-	if (!match) return null
-	const value = Number(match[1])
-	const minutes = match[2]?.startsWith('h') ? value * 60 : value
-	return minutes >= 1 && minutes <= 600 ? Math.round(minutes) : null
-}
-
 /** "5 minutes", "about an hour", "2 hours". */
 export function describeMinutes(minutes: number): string {
 	if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`

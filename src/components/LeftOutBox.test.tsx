@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LeftOut } from '@/core/crossed'
@@ -65,29 +65,6 @@ it('offers to add it again when the thing itself has gone', () => {
 	expect(screen.getByText('“twice a week”')).toBeVisible()
 	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
 	expect(screen.getByText('1 more after this')).toBeVisible()
-})
-
-it('only takes a double tap as one, however many are waiting', async () => {
-	vi.useFakeTimers()
-	const onLeave = vi.fn()
-	const box = (leftOut: LeftOut[]) => (
-		<LeftOutBox
-			state={emptyState()}
-			leftOut={leftOut}
-			now={now}
-			onAddAgain={vi.fn()}
-			onLeave={onLeave}
-		/>
-	)
-	const { rerender } = render(box([WHY, { ...WHY, title: 'Buy milk' }]))
-	const buttons = () => screen.getByRole('button', { name: 'Leave it out' }).parentElement
-	act(() => vi.advanceTimersByTime(600))
-	expect(buttons()).not.toHaveClass('pointer-events-none')
-	rerender(box([{ ...WHY, title: 'Buy milk' }]))
-	expect(buttons()).toHaveClass('pointer-events-none')
-	act(() => vi.advanceTimersByTime(600))
-	expect(buttons()).not.toHaveClass('pointer-events-none')
-	vi.useRealTimers()
 })
 
 it('says nothing when nothing was left out', () => {

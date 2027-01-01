@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { EditGoal, type Form, hasTyped, newForm } from '@/components/EditGoal'
+import { useState } from 'react'
+import { EditGoal } from '@/components/EditGoal'
+import { firstIds, uncheckedGoals } from '@/core/checking'
 import type { Change } from '@/core/decide'
 import { isNotForAList } from '@/core/distress'
+import { type Form, goneFrom, hasTyped, newForm } from '@/core/goalForm'
 import { goalLine, isDayUnclear, isTimeToLookAgain, whereItStands } from '@/core/guess'
-import { listGoals } from '@/core/journal'
+import { isOpen, listGoals } from '@/core/journal'
 import { isGuess, kindOf } from '@/core/kinds'
 import { isResting } from '@/core/steps'
 import type { Goal, NudgeState } from '@/core/types'
+import { keep } from '@/lib/keptHere'
+import { useKept } from '@/lib/useKept'
 
 /** Links to this go straight to the full list. */
 export const FULL_LIST_ID = 'everything'
@@ -28,33 +32,20 @@ interface Props {
 	/** They say a bigger job or a long-term goal is done. Nudge never does. */
 	onComplete: (goalId: string) => void
 	onKeepWanting: (goalId: string) => void
-	/** They're leaving the page with words still in the form of something that's gone. */
-	onLeaveTyped: (goal: Goal, form: Form) => void
+	/** Goes through what Nudge guessed, one thing at a time. */
+	onCheck: () => void
 }
-
-/**
- * What each goal was called before it became another kind of thing, which makes it a new goal. A row
- * that goes by that stays as it is, with its form open and what's typed in it.
- */
-function firstIds({ goals }: NudgeState) {
-	const before = new Map(Object.values(goals).map(({ id, replacedBy }) => [replacedBy, id]))
-	const firstId = (id: string): string => {
-		const was = before.get(id)
-		return was ? firstId(was) : id
-	}
-	return firstId
-}
-
-const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'split', 'agreed'].includes(status)
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
-export function Everything({ state, now, onLeaveTyped, ...actions }: Props) {
+export function Everything({ state, now, onCheck, ...actions }: Props) {
 	/** Open forms, by the first id of what they're for. */
-	const [forms, setForms] = useState<Record<string, Form | undefined>>({})
+	const { forms } = useKept()
 	const [renaming, setRenaming] = useState<string | null>(null)
 	const firstId = firstIds(state)
 	const setForm = (goal: Goal, form?: Form) => {
-		setForms((all) => ({ ...all, [firstId(goal.id)]: form }))
+		keep((all) => ({ forms: { ...all.forms, [firstId(goal.id)]: form } }), {
+			isTyping: Boolean(form),
+		})
 		if (!form) setRenaming(null)
 	}
 	/** Taken off or finished elsewhere, with words in its form that aren't saved anywhere. */
@@ -62,24 +53,6 @@ export function Everything({ state, now, onLeaveTyped, ...actions }: Props) {
 		const form = forms[firstId(goal.id)]
 		return !isOpen(goal) && !goal.replacedBy && form !== undefined && hasTyped(goal, form)
 	}
-	const leave = useRef(() => {})
-	useEffect(() => {
-		leave.current = () => {
-			for (const goal of Object.values(state.goals)) {
-				const form = forms[firstId(goal.id)]
-				if (form && isHeldOpen(goal)) onLeaveTyped(goal, form)
-			}
-		}
-	})
-	useEffect(() => {
-		const leaveNow = () => leave.current()
-		// Closing or reloading the whole page doesn't take it apart first.
-		window.addEventListener('pagehide', leaveNow)
-		return () => {
-			window.removeEventListener('pagehide', leaveNow)
-			leaveNow()
-		}
-	}, [])
 	const shown = listGoals(
 		state,
 		(g) => (isOpen(g) && !(g.parentId && isNotForAList(g, state))) || isHeldOpen(g),
@@ -129,6 +102,11 @@ export function Everything({ state, now, onLeaveTyped, ...actions }: Props) {
 				<p className="mt-2 text-sm text-muted">
 					Tap anything to change it. “Maybe” means the day is only Nudge’s guess.
 				</p>
+				{uncheckedGoals(state).length > 0 && (
+					<button type="button" className="btn-link text-start text-sm" onClick={onCheck}>
+						Check the guesses, one at a time
+					</button>
+				)}
 				{leftAlone[0] && (
 					<p className="mt-2 text-sm text-muted">
 						Nudge is leaving{' '}
@@ -172,7 +150,6 @@ const startOf = (title: string) =>
 	title.length > MOST_SHOWN ? `${title.slice(0, MOST_SHOWN)}…` : title
 
 const STATUS: Record<string, string> = {
-	shaping: 'Has a question waiting',
 	ready: '',
 	agreed: 'Doing now',
 }
@@ -201,8 +178,8 @@ function Row({
 	onForm: (form?: Form) => void
 	/** Open to change its name, from the line above the list. */
 	isRenaming: boolean
-} & Omit<Props, 'state' | 'onLeaveTyped'>) {
-	const gone = isOpen(goal) ? null : goal.status === 'removed' ? 'removed' : 'finished'
+} & Omit<Props, 'state' | 'onCheck'>) {
+	const gone = goneFrom(goal)
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)
 	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
@@ -278,8 +255,8 @@ function Row({
 				<EditGoal
 					goal={goal}
 					form={form}
+					now={now}
 					onForm={onForm}
-					gone={gone}
 					startsInName={isRenaming}
 					onSave={(change) => {
 						const problem = onEdit(goal.id, change)
