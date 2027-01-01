@@ -113,7 +113,8 @@ test('a plain statement never goes through, and the panel says what would help',
 test('a goal named like that by an older version is left alone, and can be renamed', async ({
 	page,
 }) => {
-	await page.goto('/')
+	// Nothing of Nudge runs here, so nothing else writes to the list meanwhile.
+	await page.goto('/favicon.svg')
 	const at = new Date().toISOString()
 	const smart = { specific: 'Ring them', measurable: 'Done', minutes: 10, relevant: null }
 	const older = {
@@ -146,8 +147,7 @@ test('a goal named like that by an older version is left alone, and can be renam
 			),
 		older,
 	)
-	await page.evaluate(() => localStorage.removeItem('nudge_copy_v3'))
-	await page.reload()
+	await page.goto('/')
 	await expect(list(page)).toContainText('Want to end it all')
 	await expect(page.getByText('Why does this matter?')).toHaveCount(0)
 	await expect(list(page)).toContainText('leaving one of these alone, because of its name')

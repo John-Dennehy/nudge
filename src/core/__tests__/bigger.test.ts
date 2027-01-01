@@ -264,7 +264,6 @@ describe('something left alone', () => {
 		const step = s.stepOf('Sort out my passport')
 		// It can be missed again without going quiet, as the day is nearly here.
 		s.run({ type: 'finish', goalId: step.id, outcome: 'failed' })
-		openOn(s, [19])
 		expect(s.stepOf('Sort out my passport').status).toBe('ready')
 		expect(openSteps(s.state().goals, s.goal('Sort the garage').id)).toEqual([])
 	})
