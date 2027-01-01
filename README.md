@@ -50,6 +50,9 @@ src/
 │   ├── nudges.ts         Which few things to offer, and why each one
 │   ├── afterFailing.ts   What to say once something failed, and each way on
 │   ├── otherWays.ts      A different way to do it, for whole phrases Nudge knows
+│   ├── waysOn.ts         The other ways there are, such as with music on or less of it
+│   ├── tone.ts           What's urgent or sad, and so said plainly
+│   ├── failedLine.ts     The line above the notes about what failed
 │   ├── guessedDays.ts    New days for what only had a guessed one, and when to ask
 │   ├── aboveNotes.ts     The one thing that can sit above the notes, in order
 │   ├── doneToAskAbout.ts What could be looked back on, once it's done

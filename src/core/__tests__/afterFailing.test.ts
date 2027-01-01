@@ -112,6 +112,11 @@ describe('which go it was', () => {
 		s.run({ type: 'finish', goalId: id, outcome: 'failed' })
 		const again = s.state().goals[id] as Goal
 		expect(afterFailing(again, s.state()).line).toBe('Second go. You keep trying.')
+		// Even one that's still what this was a new try at.
+		const state = s.state()
+		const first = { ...(state.goals[goal.id] as Goal), isUndone: true }
+		const without = { ...state, goals: { ...state.goals, [goal.id]: first } }
+		expect(afterFailing(again, without).line).toBe('First go. Good. You tried.')
 	})
 
 	it('doesn’t say they tried something they never started', () => {
@@ -243,6 +248,9 @@ describe('a step of something bigger', () => {
 		const after = afterFailing(goal, s.state())
 		expect(after).toMatchObject({ tone: 'gentle', otherWay: null, guess: null })
 		expect([after.name, after.towards]).toContain('Bury the hamster')
+		// Whatever the step itself says.
+		const plain = { ...goal, title: 'Make a list', smart: { ...goal.smart, relevant: 'It helps' } }
+		expect(afterFailing(plain, s.state()).tone).toBe('gentle')
 		expect(failedLine([goal], s.state())).toBe(
 			'A step of “Bury the hamster” didn’t happen. That’s all right.',
 		)

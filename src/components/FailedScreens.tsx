@@ -1,4 +1,4 @@
-import { shortName } from '@/core/shortName'
+import { shorten, shortName } from '@/core/shortName'
 import type { useFailed } from '@/lib/useFailed'
 import { useKept } from '@/lib/useKept'
 import { Failed } from './organisms/Failed'
@@ -10,6 +10,8 @@ interface Props {
 	news: string
 	onUndo?: () => void
 }
+
+const MOST = 70
 
 /** After something failed: what Nudge makes of it, and what got in the way. */
 export default function FailedScreens({ failed, isAskingWhy, news, onUndo }: Props) {
@@ -30,7 +32,8 @@ export default function FailedScreens({ failed, isAskingWhy, news, onUndo }: Pro
 		<Failed
 			key={goal.id}
 			{...words}
-			name={shortName(words.name)}
+			// With nothing torn there's room for all of it, and what an urgent call is about matters.
+			name={words.tone === 'usual' ? shortName(words.name) : shorten(words.name, MOST)}
 			wayIn={words.wayIn && shortName(words.wayIn)}
 			towards={words.towards && shortName(words.towards)}
 			colour={colour}

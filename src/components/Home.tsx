@@ -28,6 +28,7 @@ import { ScatteredNotes } from './organisms/ScatteredNotes'
 import { StillWanted } from './organisms/StillWanted'
 import { QuietProgress } from './QuietProgress'
 import { slipWords } from './slipWords'
+import { useIsHugeText } from './useIsHugeText'
 
 interface Props {
 	journal: ReturnType<typeof useJournal>
@@ -64,6 +65,7 @@ export function Home(props: Props) {
 		props
 	const { state, dispatch } = journal
 	const { thought } = useKept()
+	const isHugeText = useIsHugeText()
 	const { hasNudged, nudged } = useNudgeOnce()
 	const { notes, moreDue, canDealAgain, dealAgain } = props.picking
 	const bigger = listGoals(state, (g) => g.status === 'split' && !isNotForAList(g, state))
@@ -99,24 +101,9 @@ export function Home(props: Props) {
 		announce('Kept. No rush.')
 	}
 
-	return (
+	/** About days gone by, so with huge text the notes come first. */
+	const canWait = (
 		<>
-			{/* Only ever one of these: see core/aboveNotes.ts. News is still read out if it's outranked. */}
-			<p
-				data-wide
-				role="status"
-				className={`font-bold wrap-anywhere empty:hidden ${above === 'news' ? '' : 'sr-only'}`}
-			>
-				{!props.isKindly && props.news}
-			</p>
-			{props.isKindly && above === 'news' && (
-				<p data-wide className="text-sm text-muted">
-					{props.news}
-				</p>
-			)}
-			{props.notices}
-			{above === 'undo' && undoSlip}
-			{above === 'middleOf' && middleOf}
 			{above === 'failed' && (
 				<FailedLine
 					words={failed.line}
@@ -150,6 +137,28 @@ export function Home(props: Props) {
 					}}
 				/>
 			)}
+		</>
+	)
+
+	return (
+		<>
+			{/* Only ever one of these: see core/aboveNotes.ts. News is still read out if it's outranked. */}
+			<p
+				data-wide
+				role="status"
+				className={`font-bold wrap-anywhere empty:hidden ${above === 'news' ? '' : 'sr-only'}`}
+			>
+				{!props.isKindly && props.news}
+			</p>
+			{props.isKindly && above === 'news' && (
+				<p data-wide className="text-sm text-muted">
+					{props.news}
+				</p>
+			)}
+			{props.notices}
+			{above === 'undo' && undoSlip}
+			{above === 'middleOf' && middleOf}
+			{!isHugeText && canWait}
 
 			{!doing.doing && notes.length === 0 && !isAnyDueSoon && (
 				<NothingToPick
@@ -184,6 +193,7 @@ export function Home(props: Props) {
 				</p>
 			)}
 
+			{isHugeText && canWait}
 			{/* Nothing here asks for an answer, so it's all below the notes, where it's no interruption. */}
 			{above !== 'undo' && undoSlip}
 			{above !== 'middleOf' && middleOf}

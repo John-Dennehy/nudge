@@ -76,7 +76,7 @@ export function useUndo(
 	/** Says why an undo from before hasn't held, once that's known. */
 	onLost: (words: string) => void,
 ) {
-	const { state, stateNow, eventsNow, status, dispatch: change, tell } = journal
+	const { state, events, stateNow, eventsNow, status, dispatch: change, tell } = journal
 	const { justDid, undid } = useKept()
 	/** What's been done so far, while something that could be a slip is under way. */
 	const during = useRef<NudgeEvent[] | null>(null)
@@ -237,9 +237,19 @@ export function useUndo(
 
 	const goal = justDid && state.goals[justDid.goalId]
 	const what = goal && goneWith(goal.id, state)
+	// Someone has said what next on another device or tab, so that's what would have to be undone.
+	const isAnsweredElsewhere =
+		what === 'failed' &&
+		events.some(
+			({ id, type, ...event }) =>
+				type === 'reflected' &&
+				'goalId' in event &&
+				event.goalId === goal?.id &&
+				!justDid?.did.includes(id),
+		)
 	const isInTime = justDid !== null && now.getTime() - justDid.at < UNDO_MS
 	const slip: Slip | null =
-		goal && what && isInTime
+		goal && what && isInTime && !isAnsweredElsewhere
 			? {
 					goalId: goal.id,
 					name: callIt(goal, state),
