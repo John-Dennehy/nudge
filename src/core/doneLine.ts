@@ -2,11 +2,11 @@ import { callIt } from './distress'
 import { kindOf, parentOf } from './kinds'
 import type { Goal, NudgeState } from './types'
 
-/** More than one way to say it, so that it doesn't wear thin. N is how many they've done today. */
+/** More than one way to say it, so that it doesn't wear thin. # is how many they've done today. */
 const LINES: Record<'one' | 'two' | 'more', string[]> = {
 	one: ['And that counts.', 'You started it, and you finished it.', 'That’s one. Nice.'],
 	two: ['That’s two. You’re rolling.', 'Two today. Look at you.', 'Two down. Lovely.'],
-	more: ['N down. Lovely.', 'N today. Nice going.', 'That’s N today. Not bad at all.'],
+	more: ['# down. Lovely.', '# today. Nice going.', 'That’s # today. Not bad at all.'],
 }
 /** After midnight, or with a count from elsewhere that hasn't come in yet. */
 const ALWAYS_TRUE = 'And that counts.'
@@ -28,7 +28,7 @@ export function doneLine(goal: Goal, state: NudgeState, doneToday: number): stri
 	if (doneToday < 1) return ALWAYS_TRUE
 	const lines = LINES[doneToday === 1 ? 'one' : doneToday === 2 ? 'two' : 'more']
 	const turn = [...goal.id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)
-	return (lines[turn % lines.length] as string).replace('N', `${doneToday}`)
+	return (lines[turn % lines.length] as string).replace('#', `${doneToday}`)
 }
 
 /** Stopping for now, with a true count. */

@@ -28,6 +28,13 @@ describe('what may be stored', () => {
 		expect(all.thought).toContain('I want to die')
 	})
 
+	it('never has them in what was half typed when something was done, either', () => {
+		const typed = { relevant: 'he hit me again last night', measurable: 'It’s done' }
+		const all = kept({ justDid: { goalId: 'g1', did: ['e1'], at: 1, forms: { g1: form(typed) } } })
+		expect(storable(all).justDid?.forms.g1?.typed).toEqual({ measurable: 'It’s done' })
+		expect(all.justDid?.forms.g1?.typed).toEqual(typed)
+	})
+
 	it('has words they say are ordinary, and only while those are still in a box', () => {
 		const notMeant = ['my dad died']
 		expect(storable(kept({ thought: 'my dad died', notMeant }))).toMatchObject({
@@ -61,6 +68,16 @@ describe('taking over what a closed tab left', () => {
 		expect(mine.forms.g3).toBeUndefined()
 		expect(mine.lookingBack.g4?.reflection.note).toBe('ok')
 		expect(left).toEqual(NOTHING_KEPT)
+	})
+
+	it('takes their undo, unless there’s one here, and never their “Done.” screen', () => {
+		const justDid = (goalId: string) => ({ goalId, did: ['e1'], at: 1, forms: {} })
+		const theirs = kept({ screen: 'done', about: 'g1', justDid: justDid('g1') })
+		expect(takeIn(NOTHING_KEPT, theirs).mine).toMatchObject({
+			screen: null,
+			justDid: justDid('g1'),
+		})
+		expect(takeIn(kept({ justDid: justDid('g2') }), theirs).mine.justDid).toEqual(justDid('g2'))
 	})
 
 	it('leaves them for the next tab when this one has words about the same thing', () => {

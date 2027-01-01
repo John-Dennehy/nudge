@@ -47,8 +47,16 @@ A goal whose five parts are all in place. Replaces the old idea of a confidence 
 _Avoid_: Confidence score, completion percentage
 
 **Agreed Task**:
-The one goal being worked on now. Shown with its five parts and its due date as a date, never as a countdown.
-_Avoid_: In progress list, active sprint, WIP column
+The one goal being worked on now. It fills the screen with how to begin and when to stop, and nothing about its day, size or reason. It never fails while it's being done (ADR 13).
+_Avoid_: In progress list, active sprint, WIP column, a clock
+
+**Not This Time**:
+Putting back what they'd started, in one tap. It isn't a failure and nothing is recorded against them.
+_Avoid_: Give up, cancel, abandon
+
+**Undo**:
+Gives back the last thing done, failed, taken off or changed by mistake, just as it was. It lasts until they do something else, for an hour at most, and never undoes anything newer (ADR 13).
+_Avoid_: History, restore, bin
 
 **Not for a List**:
 Words about danger, abuse or grief. They never become a goal and are never kept. Nudge says who the person can talk to instead (ADR 11).
@@ -59,12 +67,12 @@ The few goals on the main screen (5 on a computer, 3 on a phone, 2 on a very sma
 _Avoid_: Kanban columns, backlog ranking, an energy check before showing anything
 
 **Failed**:
-A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when their date passes, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when their date passes, unless they're being done right then, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
 If several were missed, only the latest is brought up, and one calm line offers the others back.
 _Avoid_: Shelved, dropped, abandoned, softened labels that hide it
 
 **Reflection**:
-Optional answers after a goal finishes. After a failure: was it reasonable, was I overwhelmed? After a success: did it stretch me, how long did it really take? Nudge learns from the pattern whether or not the user reflects.
+Optional answers after a goal finishes. After a success they wait behind a link, and are never pushed. After a failure: was it reasonable, was I overwhelmed? After a success: did it stretch me, how long did it really take? Nudge learns from the pattern whether or not the user reflects.
 _Avoid_: Retrospective, review form
 
 **Calibration**:

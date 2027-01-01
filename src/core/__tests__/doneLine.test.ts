@@ -35,6 +35,16 @@ describe('what’s said once something’s done', () => {
 		expect(said[3]).toContain('4')
 	})
 
+	it('has every word whole, whichever line comes up', () => {
+		const s = session()
+		s.dump('call mum')
+		finish(s, 'Call mum')
+		const goal = s.goal('Call mum')
+		for (const count of [1, 2, 3, 12])
+			for (const id of ['a', 'b', 'c'])
+				expect(doneLine({ ...goal, id }, s.state(), count)).not.toMatch(/\d[a-z]|[a-z]\d|#/i)
+	})
+
 	it('doesn’t count what was undone', () => {
 		const s = session()
 		s.dump('call mum\ntext Jo')

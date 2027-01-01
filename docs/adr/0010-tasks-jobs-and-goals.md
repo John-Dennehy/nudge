@@ -23,7 +23,7 @@ Everything was kept as the same kind of goal. "Get fit" became a 15-minute task 
 
 **What was guessed is recorded.** `guesses` lists each guessed part as `fair` or `unsure`. A part that isn't listed came from the person. A guessed date is never urgent, never counted as "more due today", and never hurries a step.
 
-**A next step comes by itself** after one is done, missed or removed. After a miss it's a different and smaller one, with a little more room. If the last step Nudge knows of could have finished a job, it checks: "Is that all of it?"
+**A next step comes by itself** after one is done, missed or removed. After a miss it's a different and smaller one, with a little more room. If the last step Nudge knows of could have finished a job, it checks: "Is that all of it?" (a quiet link since [ADR 13](0013-doing-it-and-undo.md))
 
 **Ignored things go quiet.** After two steps in a row that were never started, no more come until the "still want this?" day, until the last few days before a date the person gave, or until the person asks for one.
 

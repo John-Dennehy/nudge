@@ -114,6 +114,18 @@ test.describe('doing', () => {
 		await expect(page.getByRole('main')).not.toContainText(/fail|lesson|miss/i)
 	})
 
+	test('from far down the full list, the notes still start at the top', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 600 })
+		await open(page, 'call mum\ntidy the desk\nwater the plants\ntext Jo\nbuy milk')
+		for (const way of ['Not this time', 'It failed']) {
+			await row(page, 'Buy milk').getByRole('button', { name: 'Do this' }).click()
+			await aMoment(page)
+			await button(page, way).click()
+			await aMoment(page)
+			expect(await page.evaluate(() => window.scrollY)).toBe(0)
+		}
+	})
+
 	test('the words move without being stretched, and the next screen can be used at once', async ({
 		page,
 	}) => {

@@ -45,7 +45,7 @@ export function Doing({
 			aria-labelledby={DOING_ID}
 			data-doing={colour}
 			data-testid="agreed"
-			className="one-screen"
+			className="one-screen text-card"
 		>
 			<div data-part className="space-y-3 very-small:space-y-1">
 				<p>{cameBack ? 'You’d started this. Still fancy it?' : 'Doing now'}</p>
