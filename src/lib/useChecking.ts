@@ -39,7 +39,6 @@ export function useChecking(options: Options) {
 	const { state, stateNow, dispatch } = journal
 	const { checking, screen: shownScreen } = useKept()
 	const [news, setNews] = useState('')
-	const [hasJustFinished, setHasJustFinished] = useState(false)
 	/** The one they last took off, until they do something else. */
 	const [forgotten, setForgotten] = useState<{ goal: Goal; checking: Checking } | null>(null)
 	const isChecking = shownScreen === 'checking'
@@ -51,12 +50,11 @@ export function useChecking(options: Options) {
 	const show = (next: Checking | null) => {
 		const found = next && screenIn(next, stateNow())
 		const isShown = found || next?.fixing
-		swapScreen(() => {
+		swapScreen(() =>
 			keep(() =>
 				isShown ? { screen: 'checking', checking: next } : { screen: null, checking: null },
-			)
-			if (!isShown) setHasJustFinished(true)
-		})
+			),
+		)
 		return found
 	}
 
@@ -142,8 +140,6 @@ export function useChecking(options: Options) {
 
 	return {
 		news,
-		/** True from the first yes, for catching the second tap of a double tap on the last one. */
-		hasJustFinished,
 		place: screen?.place ?? 0,
 		/** There were others, and this is the last. */
 		isLast: !isMoreAfter && (checking?.screens.length ?? 0) > 1,

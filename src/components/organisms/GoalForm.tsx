@@ -40,8 +40,6 @@ interface Props<Kind extends string> {
 	onForget?: () => void
 	/** Puts the keyboard straight in the name. */
 	startsInName?: boolean
-	/** True for a moment after it shows, so that the second tap of a double tap does nothing. */
-	isSettling?: boolean
 }
 
 const MINUTES = [1, 2, 5, 15, 30]
@@ -71,7 +69,6 @@ export function GoalForm<Kind extends string>({
 	onLeave,
 	onForget,
 	startsInName = false,
-	isSettling = false,
 }: Props<Kind>) {
 	const form = useRef<HTMLFormElement>(null)
 	const [problem, setProblem] = useState<string | null>(null)
@@ -158,10 +155,7 @@ export function GoalForm<Kind extends string>({
 				</p>
 			)}
 			{isScreen ? (
-				<div
-					data-part
-					className={`mt-auto grid gap-2 wide:mt-4 ${isSettling ? 'pointer-events-none' : ''}`}
-				>
+				<div data-part className="mt-auto grid gap-2 wide:mt-4">
 					<Button type="submit" look="primary" className="btn-main">
 						{saveWords}
 					</Button>

@@ -34,7 +34,6 @@ import { useAside } from '@/lib/useAside'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
-import { useJustAppeared } from '@/lib/useJustAppeared'
 import { useKept } from '@/lib/useKept'
 import { useLookingBack } from '@/lib/useLookingBack'
 import { useNotesToPick } from '@/lib/useNotesToPick'
@@ -106,8 +105,6 @@ function Goals() {
 	const checking = useChecking({ journal, changing, isSetAside, swapScreen, announce, now })
 	const { start: startChecking, fixing } = checking
 	const tippingOut = useTippingOut({ journal, aside, startChecking, announce })
-	// Words that change under the finger count too, as from another device.
-	const isCheckSettling = useJustAppeared(JSON.stringify([checking.cards, fixing.goal?.id]))
 
 	const doingNow = state.agreedId ? state.goals[state.agreedId] : undefined
 	const agreed = doingNow && !isNotForAList(doingNow, state) ? doingNow : undefined
@@ -115,7 +112,6 @@ function Goals() {
 		state,
 		(goal) => goal.card !== null && goal.status === 'split' && !isNotForAList(goal, state),
 	)[0]
-	const isAskSettling = useJustAppeared(mayBeFinished?.id)
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
 		() => quietProgress(events, state, startOfToday),
@@ -131,6 +127,12 @@ function Goals() {
 	const isTippingOut = isOpening || isEmpty || kept.screen === 'typing'
 	const isChecking = !isTippingOut && kept.screen === 'checking'
 	const isHome = !isTippingOut && !isChecking
+	// Words that change under the finger count too, as from another device.
+	const toPress = [
+		isHome && [agreed?.id, mayBeFinished?.id],
+		isChecking && [checking.cards, fixing.goal?.id],
+		changing.stillOut[0],
+	]
 
 	const start = (goalId: string) => changeScreen({ type: 'agree', goalId })
 	const addSomething = () => swapScreen(() => keep(() => ({ screen: 'typing' })))
@@ -175,6 +177,7 @@ function Goals() {
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>
+			<SecondTapGuard shown={isOpening ? null : JSON.stringify(toPress)} />
 			{aside.aside && (
 				<NotForAList
 					key={aside.aside.at}
@@ -228,7 +231,6 @@ function Goals() {
 								leaveWords={fixing.isGone ? 'Leave it out' : 'Back'}
 								onLeave={checking.leaveForm}
 								onForget={fixing.isGone ? undefined : checking.forget}
-								isSettling={isCheckSettling}
 							/>
 						) : (
 							<CheckThings
@@ -238,7 +240,6 @@ function Goals() {
 								isStarted={checking.isStarted}
 								news={checking.news}
 								notice={forgotten}
-								isSettling={isCheckSettling}
 								onYes={checking.yes}
 								onFix={checking.fix}
 								onLater={checking.later}
@@ -252,7 +253,6 @@ function Goals() {
 
 			{isHome && (
 				<>
-					{checking.hasJustFinished && <SecondTapGuard />}
 					{forgotten}
 					{saveProblem}
 					{leftOutBox}
@@ -309,7 +309,6 @@ function Goals() {
 						<IsThatAll
 							key={mayBeFinished.id}
 							name={shortName(mayBeFinished.title)}
-							isSettling={isAskSettling}
 							onAnswer={(isAll) => {
 								const wanted = isAll ? 'complete' : 'step'
 								const option = mayBeFinished.card?.options.find(

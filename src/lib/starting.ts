@@ -18,7 +18,7 @@ const SLOW_MS = 15_000
  * the button dims (styles.css) to show that it was pressed. If the rest doesn't come, a class has
  * StartTrouble.tsx say so. Nothing ever reloads by itself.
  */
-export const WHILE_STARTING = `(function(){function say(name){if(!window.nudgeHasStarted)document.documentElement.classList.add(name)}addEventListener('submit',function(event){if(window.nudgeHasStarted)return;event.preventDefault();window.nudgeIsDoneEarly=true;event.target.setAttribute('data-waiting','')},true);addEventListener('error',function(event){var from=event.target;if(from===window||from.tagName==='SCRIPT')say('failed-start')},true);setTimeout(function(){say('slow-start')},${SLOW_MS})})()`
+export const WHILE_STARTING = `(function(){function say(name){if(!window.nudgeHasStarted)document.documentElement.classList.add(name)}addEventListener('submit',function(event){if(window.nudgeHasStarted)return;event.preventDefault();if(event.target.querySelector('#new-thought'))window.nudgeIsDoneEarly=true;event.target.setAttribute('data-waiting','')},true);addEventListener('error',function(event){var from=event.target;if(from===window||from.tagName==='SCRIPT')say('failed-start')},true);setTimeout(function(){say('slow-start')},${SLOW_MS})})()`
 
 /** Whether they pressed "I'm done" before Nudge could do anything about it. */
 export function takeEarlyDone(): boolean {
@@ -27,11 +27,10 @@ export function takeEarlyDone(): boolean {
 	return isEarly
 }
 
-/** Once everything's here. The page itself has had its say about an early press by then. */
+/** Once everything's here. Parts of the page can still be starting, so an early press is left for them. */
 export const useStarted = () =>
 	useEffect(() => {
 		window.nudgeHasStarted = true
-		takeEarlyDone()
 		document.documentElement.classList.remove('slow-start', 'failed-start')
 		document.querySelector('form[data-waiting]')?.removeAttribute('data-waiting')
 	}, [])

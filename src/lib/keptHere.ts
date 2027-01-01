@@ -150,8 +150,8 @@ const write = (id: string, all: Kept, leftAt?: number) =>
 				undefined,
 			)
 
-/** `leftAt` is when this tab went, if it's going. */
-const store = (leftAt?: number) => tabId && write(tabId, storable(kept), leftAt)
+/** With the time, as it may be closing. The browser can say so before it says the page is hidden. */
+const store = () => tabId && write(tabId, storable(kept), Date.now())
 
 /** Takes back whatever was stored the last time this page was hidden. What's on the screen stays. */
 export const forgetStored = () => tabId && forget(tabId)
@@ -298,7 +298,7 @@ export function openKept() {
 	if (before) show({ ...before, thought: bothThoughts(before.thought, kept.thought) })
 	if (!tabId) startAsNew()
 
-	window.addEventListener('pagehide', () => store(Date.now()))
+	window.addEventListener('pagehide', store)
 	document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'hidden') store()
 	})

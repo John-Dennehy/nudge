@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useState } from 'react'
+import { type ComponentProps, type CSSProperties, type ReactNode, useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
 import { PaperCard } from '@/components/atoms/PaperCard'
@@ -32,8 +32,6 @@ interface Props {
 	news: string
 	/** Something else to say above it. */
 	notice?: ReactNode
-	/** True for a moment after it shows, so that the second tap of a double tap does nothing. */
-	isSettling: boolean
 	/** Says whether the rest was in view. */
 	onYes: (isMoreOpen: boolean) => void
 	onFix: () => void
@@ -46,8 +44,8 @@ const TILTS = [-3, 2, -1.5, 1.5, -2]
 
 const LONG_NAME = 60
 
-const Lines = ({ lines }: { lines: Line[] }) => (
-	<dl className="wrap-anywhere">
+const Lines = ({ lines, ...rest }: { lines: Line[] } & ComponentProps<'dl'>) => (
+	<dl className="wrap-anywhere" {...rest}>
 		{lines.map(({ label, words }) => (
 			<div key={label}>
 				<dt className="inline">{label}: </dt>
@@ -65,13 +63,13 @@ export function CheckCard({
 	isStarted,
 	news,
 	notice,
-	isSettling,
 	onYes,
 	onFix,
 	onLater,
 }: Props) {
 	const [isMoreOpen, setIsMoreOpen] = useState(false)
 	const { name, isUnsure, lines, more } = thing
+	const isLong = name.length > LONG_NAME
 	return (
 		<section aria-labelledby="check" className="one-screen">
 			<div data-part className="motion-safe:animate-rise">
@@ -87,18 +85,20 @@ export function CheckCard({
 			<div data-part>
 				<PaperCard
 					colour={COLOURS[place % COLOURS.length] ?? 'yellow'}
-					tilt={TILTS[place % TILTS.length] ?? 0}
+					// A tall one would lean off the side of a phone.
+					tilt={isLong || isMoreOpen ? 0 : (TILTS[place % TILTS.length] ?? 0)}
 					isUnsure={isUnsure}
 					className="space-y-4 text-card very-small:space-y-1.5"
 				>
 					<h2
-						className={`font-bold tracking-tight wrap-anywhere ${name.length > LONG_NAME ? 'text-note-title-long' : 'text-card-title'}`}
+						className={`font-bold tracking-tight wrap-anywhere ${isLong ? 'text-note-title-long' : 'text-card-title'}`}
 					>
 						{name}
 					</h2>
 					<Lines lines={lines} />
 					{isMoreOpen ? (
-						<Lines lines={more} />
+						// The link they pressed has gone, so the keyboard carries on from here.
+						<Lines lines={more} tabIndex={-1} ref={(rest) => rest?.focus()} />
 					) : (
 						<button
 							type="button"
@@ -110,11 +110,10 @@ export function CheckCard({
 					)}
 				</PaperCard>
 			</div>
-			{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
 			<div
 				data-part
 				style={{ '--place': 2 } as CSSProperties}
-				className={`mt-auto grid gap-3 very-small:grid-cols-2 very-small:gap-x-2 very-small:gap-y-0 motion-safe:animate-rise wide:mt-4 ${isSettling ? 'pointer-events-none' : ''}`}
+				className="mt-auto grid gap-3 very-small:grid-cols-2 very-small:gap-x-2 very-small:gap-y-0 motion-safe:animate-rise wide:mt-4"
 			>
 				<Button look="primary" className="btn-main" onClick={() => onYes(isMoreOpen)}>
 					{isUnsure ? 'Yes, that’s it' : 'Yes'}

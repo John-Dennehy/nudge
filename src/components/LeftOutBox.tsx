@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import { type LeftOut, notOnList } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
@@ -7,9 +6,7 @@ import { LABELS } from '@/core/goalForm'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
 import type { NudgeState } from '@/core/types'
-import { useJustAppeared } from '@/lib/useJustAppeared'
 import { NEWS } from './organisms/SaveProblem'
-import { SecondTapGuard } from './SecondTapGuard'
 
 interface Props {
 	leftOut: LeftOut[]
@@ -44,12 +41,6 @@ const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 /** Shows what someone typed that lost its place when two devices changed the same thing. */
 export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) {
 	const [left] = leftOut
-	const justAppeared = useJustAppeared(JSON.stringify(left))
-	const [isAnswered, setIsAnswered] = useState(false)
-	const answer = (how: (left: LeftOut) => void) => {
-		setIsAnswered(true)
-		if (left) how(left)
-	}
 	const missing = left ? notOnList(left, state) : []
 	const parts = PARTS.concat('kind').flatMap((part) => {
 		const words = left && missing.includes(part) && inWords(left.change, part, now)
@@ -66,41 +57,34 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.
 	return (
-		<>
-			{/* After the last one, the notes move up under the finger. This takes the second tap. */}
-			{!left && isAnswered && <SecondTapGuard />}
-			<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
-				<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
-					{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}
-				</p>
-				{left && (
-					<>
-						<dl className="max-w-3xl space-y-2 wrap-anywhere">
-							{parts.map(({ label, words, instead }) => (
-								<div key={label}>
-									<dt className="font-bold">{label}</dt>
-									<dd>
-										{words}
-										{instead && `. Now it’s ${instead}`}
-									</dd>
-								</div>
-							))}
-						</dl>
-						{/* Only taps and clicks wait: a key press here is never the end of a double tap. */}
-						<div
-							className={`flex flex-wrap items-center gap-x-4 ${justAppeared ? 'pointer-events-none' : ''}`}
-						>
-							<Button look="quiet" onClick={() => answer(onAddAgain)}>
-								{left.nowhere ? 'Add it again' : 'Use this instead'}
-							</Button>
-							<Button look="link" onClick={() => answer(onLeave)}>
-								Leave it out
-							</Button>
-							{leftOut.length > 1 && <p>{leftOut.length - 1} more after this</p>}
-						</div>
-					</>
-				)}
-			</div>
-		</>
+		<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
+			<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
+				{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}
+			</p>
+			{left && (
+				<>
+					<dl className="max-w-3xl space-y-2 wrap-anywhere">
+						{parts.map(({ label, words, instead }) => (
+							<div key={label}>
+								<dt className="font-bold">{label}</dt>
+								<dd>
+									{words}
+									{instead && `. Now it’s ${instead}`}
+								</dd>
+							</div>
+						))}
+					</dl>
+					<div className="flex flex-wrap items-center gap-x-4">
+						<Button look="quiet" onClick={() => onAddAgain(left)}>
+							{left.nowhere ? 'Add it again' : 'Use this instead'}
+						</Button>
+						<Button look="link" onClick={() => onLeave(left)}>
+							Leave it out
+						</Button>
+						{leftOut.length > 1 && <p>{leftOut.length - 1} more after this</p>}
+					</div>
+				</>
+			)}
+		</div>
 	)
 }

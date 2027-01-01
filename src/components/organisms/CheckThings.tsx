@@ -9,7 +9,6 @@ interface Props {
 	isStarted: boolean
 	news: string
 	notice?: ReactNode
-	isSettling: boolean
 	/** Says whether everything about it was in view. */
 	onYes: (isMoreOpen: boolean) => void
 	onFix: (goalId: string) => void

@@ -9,8 +9,6 @@ interface Props {
 	news: string
 	/** Something else to say above it. */
 	notice?: ReactNode
-	/** True for a moment after it shows, so that the second tap of a double tap does nothing. */
-	isSettling: boolean
 	onYes: () => void
 	/** Opens one of them, to put it right. */
 	onFix: (goalId: string) => void
@@ -21,16 +19,7 @@ interface Props {
  * The small, clear things, all on one screen with one yes. Ten of them one by one would be a chore,
  * when there's next to nothing to check. However many there are, the ways on stay in reach.
  */
-export function CheckTogether({
-	things,
-	isTheRest,
-	news,
-	notice,
-	isSettling,
-	onYes,
-	onFix,
-	onLater,
-}: Props) {
+export function CheckTogether({ things, isTheRest, news, notice, onYes, onFix, onLater }: Props) {
 	return (
 		<section aria-labelledby="check" className="one-screen">
 			<div data-part className="space-y-2 motion-safe:animate-rise">
@@ -44,10 +33,7 @@ export function CheckTogether({
 				{news}
 			</p>
 			{notice}
-			<ul
-				className={`motion-safe:animate-rise ${isSettling ? 'pointer-events-none' : ''}`}
-				style={{ '--place': 1 } as CSSProperties}
-			>
+			<ul className="motion-safe:animate-rise" style={{ '--place': 1 } as CSSProperties}>
 				{things.map(({ goalId, name, minutes }) => (
 					<li key={goalId} data-part className="border-b-2 border-edge last:border-0">
 						{/* Scrolls clear of the buttons at the foot when the keyboard gets here. */}
@@ -65,7 +51,7 @@ export function CheckTogether({
 			</ul>
 			<div
 				data-part
-				className={`mt-auto grid gap-1 bg-paper pt-3 tall-enough:sticky tall-enough:bottom-0 tall-enough:pb-3 wide:mt-4 ${isSettling ? 'pointer-events-none' : ''}`}
+				className="mt-auto grid gap-1 bg-paper pt-3 tall-enough:sticky tall-enough:bottom-0 tall-enough:pb-3 wide:mt-4"
 			>
 				<Button look="primary" className="btn-main" onClick={onYes}>
 					Yes, all of them

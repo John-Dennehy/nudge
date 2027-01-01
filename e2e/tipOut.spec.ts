@@ -501,6 +501,27 @@ test.describe('checking', () => {
 		await expect(page).toHaveURL(/progress/)
 	})
 
+	test('“I’m done” shows it was pressed before the reading starts', async ({ page }) => {
+		await page.goto('/')
+		await box(page).fill(Array.from({ length: 200 }, (_, i) => `call person ${i + 1}`).join('\n'))
+		// What's on the screen each time it's painted, until the next screen is there.
+		const painted = page.evaluate(
+			() =>
+				new Promise<string[]>((resolve) => {
+					const seen: string[] = []
+					const look = () => {
+						const button = document.querySelector('form button[type="submit"]')
+						if (!button) return resolve(seen)
+						seen.push(button.textContent ?? '')
+						requestAnimationFrame(look)
+					}
+					look()
+				}),
+		)
+		await done(page).click()
+		expect(await painted).toContain('Just reading it…')
+	})
+
 	test('after the last one, Back is out of Nudge as ever', async ({ page }) => {
 		await page.goto('/progress')
 		await page.getByRole('link', { name: 'Today' }).click()
@@ -588,6 +609,47 @@ test.describe('checking', () => {
 		await press('Yes')
 		await expect(fancy(page)).toBeFocused()
 	})
+})
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const)
+	test(`things ${reducedMotion === 'reduce' ? 'don’t move when asked not to' : 'move from one screen to the next'}`, async ({
+		page,
+	}) => {
+		await page.emulateMedia({ reducedMotion })
+		await page.goto('/')
+		const moved = page.evaluate(async () => {
+			let longest = 0
+			for (const end = Date.now() + 2500; Date.now() < end; ) {
+				for (const { effect } of document.getAnimations())
+					longest = Math.max(longest, Number(effect?.getComputedTiming().duration))
+				await new Promise(requestAnimationFrame)
+			}
+			return longest
+		})
+		await tipOut(page, 'call mum\nbathroom')
+		await yes(page).click()
+		await expect(named(page, 'Call mum')).toBeVisible()
+		if (reducedMotion === 'reduce') expect(await moved).toBeLessThan(1)
+		else expect(await moved).toBeGreaterThan(100)
+	})
+
+test('a half-written note is given back when what it was about goes', async ({ page, context }) => {
+	await page.goto('/')
+	await add(page, 'bathroom')
+	await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
+	await page.getByRole('button', { name: 'Failed' }).click()
+	await page.getByLabel('Anything to remember for next time?').fill('The sink was full')
+	await saved(page)
+	const other = await context.newPage()
+	await other.goto('/')
+	await list(other)
+		.getByRole('button', { name: /^Bathroom/ })
+		.click()
+	await list(other)
+		.getByRole('button', { name: /^Remove “Bathroom/ })
+		.click()
+	await saved(other)
+	await expect(page.getByTestId('left-out')).toContainText('The sink was full')
 })
 
 for (const [name, width, height, isBigText] of [
