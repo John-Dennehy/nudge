@@ -28,7 +28,6 @@ Saying something failed led to a form: was it a reasonable goal, did you feel ov
 ### One thing above the notes
 
 There's only ever one, so that the question and the first note are on a phone's first screen. In this order (`src/core/aboveNotes.ts`):
-
 1. Words that couldn't be saved. Nothing ever hides this.
 2. Words that lost their place when two devices crossed.
 3. News of what happened elsewhere.
