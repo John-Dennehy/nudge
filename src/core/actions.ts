@@ -1,7 +1,7 @@
 /**
  * Every word Nudge takes as the start of something to do. This is the only list: it's how "call mum
  * and book the dentist" is split in two, and how "booked" is traced back to "book". To teach Nudge
- * how long an action takes, or how to begin it, add to smallTasks.ts as well.
+ * how long an action takes, add to smallTasks.ts as well, and for how to begin it, to taskHelp.ts.
  */
 const ACTIONS = [
 	// Talking to people: "ring the vet"
