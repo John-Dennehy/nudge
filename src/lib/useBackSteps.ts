@@ -80,7 +80,10 @@ export function useBackSteps(onArrive: (at: Step) => void) {
 		},
 		/** Drops all of these steps, so that Back from home is out of Nudge, as ever. */
 		leave: () => {
-			if (depth() > 0) history.go(-depth())
+			if (depth() === 0) return
+			// A step that isn't in the browser's history yet would make this go one too far, out of Nudge.
+			history.flush()
+			history.go(-depth())
 		},
 	}
 }

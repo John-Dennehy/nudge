@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
+import { add } from './tipOut'
 
 /** Text at 200%, as set in the browser. */
 async function doubleText(page: Page) {
@@ -106,3 +107,19 @@ for (const width of [320, 340, 355, 390]) {
 		expect(await pokingOut()).toEqual([])
 	})
 }
+
+test('with text at 200% on a small phone, what failed never pushes the first note off the screen', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 640 })
+	await doubleText(page)
+	await page.clock.setSystemTime(Date.now() - 2 * 24 * 60 * 60_000)
+	await page.goto('/')
+	await add(page, 'ring the garage today\ntidy the desk')
+	const note = page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first()
+	await expect(note).toBeVisible()
+	await page.clock.setSystemTime(Date.now())
+	await page.reload()
+	await expect(page.getByTestId('failed-line')).toContainText('“Ring the garage” failed.')
+	await expect(note).toBeInViewport({ ratio: 0.5 })
+})

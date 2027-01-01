@@ -462,16 +462,6 @@ test.describe('the one thing above the notes', () => {
 			said(page, '“Ring the garage” is back. Its day had gone by, so Nudge has guessed a new one.'),
 		).toBeVisible()
 	})
-
-	test('leaves the first note in view with text at 200% on a small phone', async ({ page }) => {
-		await page.setViewportSize({ width: 320, height: 640 })
-		const browser = await page.context().newCDPSession(page)
-		await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
-		await open(page, 'ring the garage today\ntidy the desk', 2)
-		await openAgain(page)
-		await expect(failedLine(page)).toContainText('“Ring the garage” failed.')
-		await expect(notes(page).first()).toBeInViewport({ ratio: 0.5 })
-	})
 })
 
 for (const [width, height] of [
