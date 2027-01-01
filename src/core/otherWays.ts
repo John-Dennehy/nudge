@@ -101,12 +101,15 @@ function knownWays(plain: string): WayOn[] | null {
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
+/** Longer than this is never one of the phrases, and only slow to look through. */
+const LONGEST_PHRASE = 200
+
 /** Every way Nudge knows, the most different first. None for anything it doesn't know. */
 export function otherWays(title: string): OtherWay[] {
 	const name = withoutStart(title)
 		.trim()
 		.replace(/[\s.!?]+$/, '')
-	if (toneOfWords(name) !== 'usual') return []
+	if (name.length > LONGEST_PHRASE || toneOfWords(name) !== 'usual') return []
 	const ways: OtherWay[] = []
 	const to = reaching(name)
 	if (to?.how === 'call' && canBeMessaged(to.name) && READS_ON.test(to.rest)) {
@@ -143,6 +146,7 @@ export function otherWays(title: string): OtherWay[] {
 export function canBeInPart(title: string): boolean | null {
 	const name = withoutStart(title)
 	if (toneOfWords(name) !== 'usual') return false
+	if (name.length > LONGEST_PHRASE) return null
 	if (otherWays(name).some(({ isPart }) => isPart)) return true
 	const isKnown = knownWays(name) !== null || knownTask(name)?.isOneGo || helpFor(name) !== null
 	return isKnown ? false : null

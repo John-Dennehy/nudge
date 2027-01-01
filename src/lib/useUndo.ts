@@ -7,7 +7,8 @@ import { openSteps, replay } from '@/core/journal'
 import { type GoneWith, goneWith } from '@/core/slip'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { howItFailed, whyNotUndone } from '@/core/undo'
-import { type JustDid, type Kept, keep, keptNow, type Undid } from './keptHere'
+import { type JustDid, type Kept, keep, keptNow } from './keptHere'
+import { withNotesBack } from './notesBack'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
 
@@ -24,21 +25,6 @@ export interface Slip {
 	what: GoneWith
 	/** With others that went the same way. */
 	isSeveral: boolean
-}
-
-/** What they'd typed about something goes back with it, unless it's saved there already. */
-function withNotesBack(
-	all: Kept['lookingBack'],
-	lost: readonly Undid[],
-	{ goals }: NudgeState,
-): Kept['lookingBack'] {
-	const back = { ...all }
-	for (const { was, now } of lost) {
-		const note = back[now]?.reflection.note?.trim()
-		delete back[now]
-		if (note && !goals[was]?.reflection?.note?.includes(note)) back[was] = { reflection: { note } }
-	}
-	return back
 }
 
 /** What became of an undo. */

@@ -13,6 +13,12 @@ describe('the one thing above the notes', () => {
 	it('is always words that couldn’t be saved, whatever else there is', () =>
 		expect(mostImportant(only(...ABOVE_NOTES))).toBe('notSaved'))
 
+	it('is words that lost their place once they know something won’t save, as those are nowhere else', () => {
+		expect(mostImportant(only('notSaved', 'leftOut'), true)).toBe('leftOut')
+		expect(mostImportant(only('notSaved', 'leftOut'), false)).toBe('notSaved')
+		expect(mostImportant(only('notSaved', 'failed'), true)).toBe('notSaved')
+	})
+
 	it('puts what failed after anything they’re in the middle of', () =>
 		expect(mostImportant(only('failed', 'stillWanted', 'middleOf'))).toBe('middleOf'))
 })

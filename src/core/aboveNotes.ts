@@ -23,5 +23,11 @@ export const ABOVE_NOTES = [
 
 export type Above = (typeof ABOVE_NOTES)[number]
 
-export const mostImportant = (is: Record<Above, boolean>): Above | null =>
-	ABOVE_NOTES.find((each) => is[each]) ?? null
+/**
+ * Once they've understood that something won't save, that's one quiet line, and it never hides words
+ * that are nowhere else. They show together, which is the only time there are two.
+ */
+export function mostImportant(is: Record<Above, boolean>, isTroubleOld = false): Above | null {
+	if (is.notSaved && is.leftOut && isTroubleOld) return 'leftOut'
+	return ABOVE_NOTES.find((each) => is[each]) ?? null
+}
