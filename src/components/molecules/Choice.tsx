@@ -14,13 +14,13 @@ export function Choice<T extends string>({
 }) {
 	const name = useId()
 	return (
-		<fieldset className="space-y-2">
+		<fieldset className="@container min-w-0 space-y-2">
 			<legend className="font-bold">{label}</legend>
 			<div className="flex flex-wrap gap-2">
 				{options.map(([v, text]) => (
 					<label
 						key={v}
-						className="btn-quiet cursor-pointer has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent"
+						className="btn-quiet max-w-full cursor-pointer @max-[14rem]:px-3 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent"
 					>
 						<input
 							type="radio"

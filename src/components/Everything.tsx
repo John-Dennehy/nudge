@@ -32,28 +32,31 @@ export function Everything({ state, now, ...actions }: Props) {
 	const row = (goal: Goal) => <Row goal={goal} now={now} {...actions} />
 
 	return (
-		<section aria-labelledby={FULL_LIST_ID} className="panel p-5">
-			<h2 id={FULL_LIST_ID} tabIndex={-1} className="scroll-mt-4 text-xl font-bold">
-				Everything ({open.length})
-			</h2>
-			<p className="mt-2 text-sm text-muted">
-				Tap anything to change it. “Maybe” means the day is only Nudge’s guess.
-			</p>
-			<ul className="mt-4 space-y-2">
-				{top.map((goal) => (
-					<li key={goal.id}>
-						{row(goal)}
-						{children(goal.id).length > 0 && (
-							<ul className="mt-2 ml-1 space-y-2 border-l-2 border-edge pl-1 sm:ml-5 sm:pl-4">
-								{children(goal.id).map((step) => (
-									<li key={step.id}>{row(step)}</li>
-								))}
-							</ul>
-						)}
-					</li>
-				))}
-			</ul>
-		</section>
+		// The edges give way when text is so large that the words need the room.
+		<div className="@container">
+			<section aria-labelledby={FULL_LIST_ID} className="panel p-5 @max-[14rem]:px-2">
+				<h2 id={FULL_LIST_ID} tabIndex={-1} className="scroll-mt-4 text-xl font-bold">
+					Everything ({open.length})
+				</h2>
+				<p className="mt-2 text-sm text-muted">
+					Tap anything to change it. “Maybe” means the day is only Nudge’s guess.
+				</p>
+				<ul className="mt-4 space-y-2">
+					{top.map((goal) => (
+						<li key={goal.id}>
+							{row(goal)}
+							{children(goal.id).length > 0 && (
+								<ul className="mt-2 ml-1 space-y-2 border-l-2 border-edge pl-1 sm:ml-5 sm:pl-4">
+									{children(goal.id).map((step) => (
+										<li key={step.id}>{row(step)}</li>
+									))}
+								</ul>
+							)}
+						</li>
+					))}
+				</ul>
+			</section>
+		</div>
 	)
 }
 
@@ -88,7 +91,7 @@ function Row({
 	const asksAgain = isBigger && isTimeToLookAgain(goal, now)
 
 	return (
-		<div className="rounded-2xl bg-paper px-4 py-3">
+		<div className="rounded-2xl bg-paper px-4 py-3 @max-[14rem]:px-0">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="min-w-0">
 					<button

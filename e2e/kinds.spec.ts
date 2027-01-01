@@ -111,6 +111,20 @@ test('a day Nudge guessed says maybe, and is never one of "more due today"', asy
 	await expect(notes(page)).not.toContainText(/due/i)
 })
 
+for (const width of [320, 390]) {
+	test(`with text at 200%, changing a goal fits at ${width} wide`, async ({ page }) => {
+		const browser = await page.context().newCDPSession(page)
+		await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+		await page.setViewportSize({ width, height: 780 })
+		await add(page, 'get fit')
+		await list(page).getByRole('button', { name: 'Get fit', exact: true }).click()
+		await expect(form(page)).toBeVisible()
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			width,
+		)
+	})
+}
+
 for (const width of [320, 390, 1366]) {
 	for (const colorScheme of ['light', 'dark'] as const) {
 		test(`changing each kind fits and is accessible at ${width} wide in ${colorScheme}`, async ({

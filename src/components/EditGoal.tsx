@@ -14,7 +14,8 @@ interface Props {
 	onCancel: () => void
 }
 
-const FIELD = 'min-h-11 w-full rounded-2xl border border-edge bg-surface px-4'
+const FIELD =
+	'min-h-11 w-full min-w-0 rounded-2xl border border-edge bg-surface px-4 @max-[14rem]:px-2'
 
 /** The most letters a part of a goal usually has. */
 const USUAL_LONGEST = 200
@@ -134,7 +135,7 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 	return (
 		<form
 			onSubmit={save}
-			className="mt-3 grid items-end gap-3 sm:grid-cols-2"
+			className="mt-3 grid grid-cols-1 items-end gap-3 wrap-anywhere sm:grid-cols-2"
 			aria-label={`Change this goal: “${shortName(goal.title)}”`}
 		>
 			{/* A step belongs to something bigger, so it's always a quick one. */}
@@ -173,7 +174,7 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 					{problem}
 				</p>
 			)}
-			<div className="flex gap-2 sm:col-span-2">
+			<div className="flex flex-wrap gap-2 sm:col-span-2">
 				<button type="submit" className="btn-primary">
 					Save
 				</button>
