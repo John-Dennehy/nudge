@@ -420,7 +420,10 @@ test.describe('undo', () => {
 	test('made offline too late says so, and keeps what the other device did', async ({
 		page,
 		browser,
+		browserName,
 	}) => {
+		// What links two devices is a secure cookie, and WebKit only keeps those over https.
+		test.skip(browserName === 'webkit', 'devices can’t be linked on localhost')
 		await open(page, 'call mum\ntidy the desk')
 		const other = await anotherDevice(page, browser)
 		await aMoment(page)
