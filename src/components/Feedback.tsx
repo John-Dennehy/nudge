@@ -1,14 +1,10 @@
 import { useId, useState } from 'react'
-import { Button } from '@/components/atoms/Button'
 import { Choice } from '@/components/molecules/Choice'
 import type { Goal, Reflection } from '@/core/types'
 
 interface Props {
 	goal: Goal
 	waiting: number
-	/** How many others' days went by at the same time as this one's. */
-	wentBy: number
-	onPutBackAll: () => void
 	/** The step Nudge has already picked instead, when this one was for something bigger. */
 	anotherWayIn: string | null
 	/** True when Nudge has stopped bringing up steps for a while. */
@@ -26,15 +22,7 @@ const CAUSE: Record<string, string> = {
  * Reflecting is optional: Nudge learns from the pattern either way. These questions add detail
  * when there's time for them.
  */
-export function Feedback({
-	goal,
-	waiting,
-	wentBy,
-	onPutBackAll,
-	anotherWayIn,
-	isResting,
-	onSave,
-}: Props) {
+export function Feedback({ goal, waiting, anotherWayIn, isResting, onSave }: Props) {
 	const failed = goal.status === 'failed'
 	const [reflection, setReflection] = useState<Reflection>({})
 	const [wantsRetry, setWantsRetry] = useState(true)
@@ -131,14 +119,6 @@ export function Feedback({
 				<button type="button" className="btn-ghost" onClick={() => onSave({}, retry)}>
 					Skip the questions
 				</button>
-				{wentBy > 0 && (
-					<p className="self-center">
-						{wentBy === 1 ? 'Another day' : `${wentBy} other days`} went by too. That’s fine.{' '}
-						<Button look="link" onClick={onPutBackAll}>
-							Put {wentBy === 1 ? 'it' : 'them'} back on my list
-						</Button>
-					</p>
-				)}
 				{waiting > 0 && <p className="self-center text-sm text-muted">{waiting} more after this</p>}
 			</div>
 		</section>

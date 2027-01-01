@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeDue, describeMinutes, findDue, parseMinutes } from '../dates'
+import { describeDue, describeMinutes, findDue, looksLikeADay, parseMinutes } from '../dates'
 import { NOW } from './helpers'
 
 const day = (d: Date) => [d.getDate(), d.getHours(), d.getMinutes()]
@@ -103,3 +103,18 @@ describe('minutes', () => {
 		expect(describeDue(new Date(2026, 11, 24, 23, 59), NOW)).toBe('Thursday 24 December 2026')
 	})
 })
+
+it.each(['Score 7/10 on the quiz', 'get 4/5 in maths', 'scored 7/10', '7/10 on the quiz'])(
+	'takes a score for a score, not a day: %s',
+	(words) => {
+		expect(findDue(words, NOW)).toBeNull()
+		expect(looksLikeADay(words)).toBe(false)
+	},
+)
+
+it.each(['dentist 7/10', 'dentist on 7/10', 'get the car back by 4/5'])(
+	'still takes a day for a day: %s',
+	(words) => {
+		expect(findDue(words, NOW)).not.toBeNull()
+	},
+)

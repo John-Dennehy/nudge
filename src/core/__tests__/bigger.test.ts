@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import { isTimeToLookAgain, whereItStands } from '../guess'
-import { apply, listGoals, replay } from '../journal'
+import { apply, listGoals, openSteps, replay } from '../journal'
 import { kindOf } from '../kinds'
 import { missesToShow } from '../misses'
 import { curateNudges, moreDueSoon, readyGoals } from '../nudges'
@@ -228,6 +228,46 @@ describe('something left alone', () => {
 			s.run({ type: 'reflect', goalId: id, reflection: {}, retry: false })
 		expect(missesToShow(s.state()).toLookAt).toEqual([])
 	})
+
+	it('offers everything that went by until it’s put back or let go, however many visits later', () => {
+		const s = session()
+		s.dump('call the plumber\nbuy milk\npay the gas bill in 3 days\nget fit\nsort the garage')
+		const names = () =>
+			missesToShow(s.state())
+				.wentBy.map(({ title }) => title)
+				.sort()
+		openOn(s, [2])
+		const first = names()
+		openOn(s, [4, 6])
+		expect(first.length).toBeGreaterThan(0)
+		expect(names()).toEqual(['Buy milk', 'Call the plumber', 'Pay the gas bill'])
+
+		// Looking back on the latest one doesn't take the offer away.
+		for (const { id } of missesToShow(s.state()).toLookAt)
+			s.run({ type: 'reflect', goalId: id, reflection: {}, retry: false })
+		expect(names()).toHaveLength(3)
+
+		const [one, ...others] = missesToShow(s.state()).wentBy
+		s.run({ type: 'reflect', goalId: one?.id ?? '', reflection: {}, retry: true })
+		for (const { id } of others)
+			s.run({ type: 'reflect', goalId: id, reflection: {}, retry: false })
+		expect(names()).toEqual([])
+		expect(readyGoals(s.state()).map(({ retryOf }) => retryOf)).toContain(one?.id)
+	})
+
+	it('starts again in the last few days before a day they gave, and not for a guessed one', () => {
+		const s = session()
+		s.dump('sort out my passport in 20 days\nsort the garage')
+		openOn(s, [5, 12, 16])
+		expect(openSteps(s.state().goals, s.goal('Sort out my passport').id)).toEqual([])
+		openOn(s, [18])
+		const step = s.stepOf('Sort out my passport')
+		// It can be missed again without going quiet, as the day is nearly here.
+		s.run({ type: 'finish', goalId: step.id, outcome: 'failed' })
+		openOn(s, [19])
+		expect(s.stepOf('Sort out my passport').status).toBe('ready')
+		expect(openSteps(s.state().goals, s.goal('Sort the garage').id)).toEqual([])
+	})
 })
 
 describe('a long-term goal', () => {
@@ -238,10 +278,11 @@ describe('a long-term goal', () => {
 			s.setNow(at(days))
 			s.run({ type: 'expire' })
 		}
-		for (const title of ['Get fit', 'Learn Spanish by Christmas']) {
+		for (const title of ['Get fit', 'Learn Spanish by Christmas'])
 			expect(s.goal(title).status).toBe('split')
-			expect(missesOf(s, title)).toHaveLength(2)
-		}
+		expect(missesOf(s, 'Get fit')).toHaveLength(2)
+		// One more came up just before Christmas, as that's a day they gave.
+		expect(missesOf(s, 'Learn Spanish by Christmas')).toHaveLength(3)
 	})
 
 	it('is done when the person says so, and its open step goes with it', () => {

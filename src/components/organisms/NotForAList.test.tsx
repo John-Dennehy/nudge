@@ -1,13 +1,16 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { NotForAList } from './NotForAList'
 
 afterEach(cleanup)
 
-const show = (about: Parameters<typeof NotForAList>[0]['about'], keptTheRest = false) => {
-	const did = { onClose: vi.fn(), onNotMeant: vi.fn() }
-	render(<NotForAList about={about} keptTheRest={keptTheRest} {...did} />)
+type Props = ComponentProps<typeof NotForAList>
+const show = (about: Props['about'], more: Partial<Props> = {}) => {
+	const did = { onClose: vi.fn(), onNotMeant: vi.fn(), onPutBack: vi.fn() }
+	const rest = { keptTheRest: false, hasOthers: false, isAgain: false, ...did, ...more }
+	render(<NotForAList about={about} {...rest} />)
 	return { ...did, panel: screen.getByRole('region') }
 }
 const links = () => screen.getAllByRole('link').map((link) => link.getAttribute('href'))
@@ -38,11 +41,29 @@ it('is quieter for grief', () => {
 })
 
 it('says when everything else was kept, never asks anything, and lets them say it was wrong', async () => {
-	const { panel, onClose, onNotMeant } = show(['danger'], true)
+	const { panel, onClose, onNotMeant } = show(['danger'], { keptTheRest: true })
 	expect(panel).toHaveTextContent('Everything else you wrote is on your list.')
 	expect(panel).not.toHaveTextContent('?')
 	await userEvent.click(screen.getByRole('button', { name: 'That’s not what I meant' }))
 	expect(onNotMeant).toHaveBeenCalledOnce()
 	await userEvent.click(screen.getByRole('button', { name: 'Close this' }))
 	expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('never says everything was kept when it wasn’t, and gives the others back', async () => {
+	const { panel, onPutBack } = show(['danger'], { keptTheRest: true, hasOthers: true })
+	expect(panel).toHaveTextContent('I’ve left a few other things off too.')
+	expect(panel).not.toHaveTextContent('Everything else')
+	await userEvent.click(screen.getByRole('button', { name: 'Put those back in the box' }))
+	expect(onPutBack).toHaveBeenCalledOnce()
+	expect(panel).toHaveFocus()
+	expect(screen.getByRole('status')).toHaveTextContent('back in the box')
+})
+
+it('suggests other words the second time, rather than going round again', async () => {
+	const { panel, onNotMeant } = show(['danger'], { isAgain: true })
+	expect(panel).toHaveTextContent('Try putting it another way.')
+	expect(screen.queryByRole('button', { name: 'That’s not what I meant' })).toBeNull()
+	await userEvent.click(screen.getByRole('button', { name: 'Change the words' }))
+	expect(onNotMeant).toHaveBeenCalledOnce()
 })

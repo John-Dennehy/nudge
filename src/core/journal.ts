@@ -42,6 +42,7 @@ function createGoal(
 		guesses: goal.guesses ?? null,
 		pace: goal.pace ?? null,
 		ideas: goal.ideas ?? [],
+		isOrdinary: goal.isOrdinary ?? false,
 		card: goal.card,
 		source,
 		createdAt: at,
@@ -259,6 +260,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				smart,
 				guesses: withoutGuesses(goal.guesses, given),
 				...(event.title ? { title: event.title } : {}),
+				...(event.isOrdinary ? { isOrdinary: true } : {}),
 				...(nowReady ? { status: 'ready', card: null } : {}),
 			})
 			break
@@ -278,6 +280,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				),
 				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
+				...(event.isOrdinary ? { isOrdinary: true } : {}),
 				...(event.pace ? { pace: event.pace } : {}),
 			})
 			break

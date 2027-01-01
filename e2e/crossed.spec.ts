@@ -8,8 +8,10 @@ const form = (page: Page) => page.getByRole('form', { name: 'Change this goal' }
 const left = (page: Page) => page.getByTestId('left-out')
 const WHY = 'The kitchen ceiling is dripping'
 
-async function change(page: Page, name: string) {
-	await list(page).getByRole('button', { name, exact: true }).click()
+async function change(page: Page) {
+	await list(page)
+		.getByRole('button', { name: /^Call the plumber/ })
+		.click()
 	return form(page)
 }
 
@@ -34,15 +36,15 @@ async function twoDevices(page: Page, browser: Browser) {
 
 test('words typed here go along when it became a bigger job there', async ({ page, browser }) => {
 	const phone = await twoDevices(page, browser)
-	await (await change(phone, 'Call the plumber')).getByText('A bigger job, in small steps').click()
+	await (await change(phone)).getByText('A bigger job, in small steps').click()
 	await form(phone).getByRole('button', { name: 'Save' }).click()
 	await expect(list(phone)).toContainText('A bigger job')
 	await expect(phone.getByText('Saved', { exact: true })).toBeAttached()
 
-	await (await change(page, 'Call the plumber')).getByLabel('Why it matters').fill(WHY)
+	await (await change(page)).getByLabel('Why it matters').fill(WHY)
 	await form(page).getByRole('button', { name: 'Save' }).click()
 	await expect(list(page)).toContainText('A bigger job')
-	await (await change(page, 'Call the plumber')).getByLabel('Why it matters').isVisible()
+	await (await change(page)).getByLabel('Why it matters').isVisible()
 	await expect(form(page).getByLabel('Why it matters')).toHaveValue(WHY)
 	await expect(left(page).getByRole('button')).toHaveCount(0)
 })
@@ -58,7 +60,7 @@ test('when it’s gone, what was typed is shown, and can be added again', async 
 	await expect(list(phone)).toHaveCount(0)
 	await expect(phone.getByText('Saved', { exact: true })).toBeAttached()
 
-	await (await change(page, 'Call the plumber')).getByLabel('Why it matters').fill(WHY)
+	await (await change(page)).getByLabel('Why it matters').fill(WHY)
 	await form(page).getByRole('button', { name: 'Save' }).click()
 	await expect(left(page)).toContainText('“Call the plumber” came off your list')
 	await expect(left(page)).toContainText(WHY)
@@ -71,7 +73,5 @@ test('when it’s gone, what was typed is shown, and can be added again', async 
 	await page.reload()
 	await left(page).getByRole('button', { name: 'Add it again' }).click()
 	await expect(left(page).getByRole('button')).toHaveCount(0)
-	await expect((await change(page, 'Call the plumber')).getByLabel('Why it matters')).toHaveValue(
-		WHY,
-	)
+	await expect((await change(page)).getByLabel('Why it matters')).toHaveValue(WHY)
 })

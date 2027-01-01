@@ -5,7 +5,7 @@ import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
-import { NEWS } from './SaveProblem'
+import { NEWS } from './organisms/SaveProblem'
 
 interface Props {
 	leftOut: LeftOut[]

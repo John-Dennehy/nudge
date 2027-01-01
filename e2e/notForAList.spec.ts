@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 /** Words about danger, abuse or grief never become a goal, and are never saved or sent anywhere. */
 
@@ -52,7 +52,30 @@ test('danger brings up someone to talk to, keeps the rest, and saves none of it'
 	expect(await everything()).not.toMatch(/want to die/i)
 })
 
-test('words Nudge took the wrong way go back in the box', async ({ page }) => {
+test('the panel comes first on the screen, above the notes', async ({ page }) => {
+	await page.goto('/')
+	await write(page, 'I want to die\nring the dentist')
+	await expect(panel(page)).toBeFocused()
+	const notes = page.getByRole('list', { name: 'Suggestions' })
+	await expect(notes).toContainText('Ring the dentist')
+	const top = async (part: Locator) => (await part.boundingBox())?.y ?? 0
+	expect(await top(panel(page))).toBeLessThan(await top(notes))
+	await expect(panel(page).getByRole('link', { name: 'Call 116 123' })).toBeInViewport()
+})
+
+test('it says when other things were left off too, and gives them back', async ({ page }) => {
+	await page.goto('/')
+	await write(page, 'I want to die\npick up my tablets\nshe needs picking up at 3')
+	await expect(panel(page)).toContainText('The rest of what you wrote is on your list.')
+	await expect(panel(page)).toContainText('I’ve left a few other things off too.')
+	await expect(list(page)).toContainText('She needs picking up at 3')
+	await panel(page).getByRole('button', { name: 'Put those back in the box' }).click()
+	await expect(box(page)).toHaveValue('pick up my tablets')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(list(page)).toContainText('Pick up my tablets')
+})
+
+test('words Nudge took the wrong way go through the second time', async ({ page }) => {
 	await page.goto('/')
 	await write(page, 'my dad died')
 	await expect(panel(page)).toContainText('It doesn’t have to be a job.')
@@ -61,6 +84,85 @@ test('words Nudge took the wrong way go back in the box', async ({ page }) => {
 	await expect(box(page)).toHaveValue('my dad died')
 	await expect(box(page)).toBeFocused()
 	await expect(list(page)).toHaveCount(0)
+
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(panel(page)).toHaveCount(0)
+	await expect(list(page)).toContainText('My dad died')
+	// It's as ordinary as anything else on the list from then on.
+	await page.reload()
+	await expect(
+		list(page)
+			.getByRole('button', { name: /^All done|^Do this/ })
+			.first(),
+	).toBeVisible()
+	await expect(list(page)).not.toContainText('Nudge is leaving')
+})
+
+test('a plain statement never goes through, and the panel says what would help', async ({
+	page,
+}) => {
+	await page.goto('/')
+	await write(page, 'I want to die')
+	await expect(panel(page)).not.toContainText('Try putting it another way.')
+	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(panel(page)).toContainText('Try putting it another way.')
+	await expect(list(page)).toHaveCount(0)
+})
+
+test('a goal named like that by an older version is left alone, and can be renamed', async ({
+	page,
+}) => {
+	await page.goto('/')
+	const at = new Date().toISOString()
+	const smart = { specific: 'Ring them', measurable: 'Done', minutes: 10, relevant: null }
+	const older = {
+		id: 'older',
+		at,
+		type: 'dumped',
+		text: '',
+		goals: [
+			{
+				id: 'g1',
+				title: 'Want to end it all',
+				parentId: null,
+				smart: { ...smart, dueAt: new Date(Date.now() + 864e5).toISOString() },
+				card: {
+					id: 'c1',
+					about: 'relevant',
+					question: 'Why does this matter?',
+					options: [
+						{ id: 'o1', label: 'My health', effect: { kind: 'set', patch: { relevant: 'x' } } },
+					],
+				},
+			},
+		],
+	}
+	await page.evaluate(
+		(event) =>
+			localStorage.setItem(
+				'nudge_journal_v2',
+				JSON.stringify({ seq: 0, confirmed: [], pending: [event] }),
+			),
+		older,
+	)
+	await page.evaluate(() => localStorage.removeItem('nudge_copy_v3'))
+	await page.reload()
+	await expect(list(page)).toContainText('Want to end it all')
+	await expect(page.getByText('Why does this matter?')).toHaveCount(0)
+	await expect(list(page)).toContainText('leaving one of these alone, because of its name')
+	await list(page).getByRole('button', { name: 'Rename it' }).click()
+	await expect(page.getByLabel('What it is')).toBeFocused()
+	await page.getByLabel('What it is').fill('End the gym contract')
+	await page.getByRole('button', { name: 'Save' }).click()
+	await expect(list(page)).not.toContainText('leaving one of these')
+})
+
+test('the box keeps what’s in it when there was nothing to add', async ({ page }) => {
+	await page.goto('/')
+	await write(page, '...')
+	await expect(page.getByRole('button', { name: 'Untangle it' })).toBeEnabled()
+	await expect(box(page)).toHaveValue('...')
 })
 
 test('changing a goal’s name to something like that isn’t saved either', async ({ page }) => {
@@ -87,8 +189,30 @@ test('a note on how something went is kept without it', async ({ page }) => {
 	await feedback.getByRole('textbox').fill('the line was busy. I want to kill myself')
 	await feedback.getByRole('button', { name: 'Save' }).click()
 	await expect(panel(page)).toBeFocused()
+	await panel(page).getByRole('button', { name: 'Close this' }).click()
+	await expect(feedback).toHaveCount(0)
 	await expect.poll(everything).toContain('the line was busy')
 	expect(await everything()).not.toMatch(/kill myself/)
+})
+
+test('a note Nudge took the wrong way stays where it was typed, and can be saved', async ({
+	page,
+}) => {
+	const everything = await watch(page)
+	await write(page, 'call mum')
+	await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
+	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
+	const note = page.getByTestId('feedback').getByRole('textbox')
+	const save = page.getByTestId('feedback').getByRole('button', { name: 'Save' })
+	await note.fill('she said my nan died')
+	await save.click()
+	await panel(page).getByRole('button', { name: 'That’s not what I meant' }).click()
+	await expect(note).toHaveValue('she said my nan died')
+	await expect(box(page)).toHaveValue('')
+	expect(await everything()).not.toMatch(/nan died/)
+	await save.click()
+	await expect(page.getByTestId('feedback')).toHaveCount(0)
+	await expect.poll(everything).toContain('she said my nan died')
 })
 
 for (const width of [320, 390, 1366]) {

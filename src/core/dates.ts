@@ -86,6 +86,10 @@ const dayNumber = (said: string) =>
 
 const TOMORROW = 'tomorrow|tomorow|tommorow|tommorrow|tmrw|tmw|tomoz'
 
+/** "Score 7/10", "got 4/5 in maths", "7/10 on the quiz". */
+const A_SCORE =
+	'(?<=\\b(?:scor(?:e|ed|ing)|rat(?:e|ed|ing)|got|get|give|gave)(?: \\w+)? )\\d+\\/(?:5|10)\\b|\\d+\\/10 on (?:the|my|a)\\b'
+
 const LEAD = '(?:by|before|on|for|due|until|from|in|at)\\s+(?:the\\s+)?'
 const MUST_LEAD = '(?:by|before|on|for|due|until)\\s+(?:the\\s+)?'
 const MONTH = `(?:${MONTHS.map((m) => (m.length > 4 ? `${m.slice(0, 3)}${m === 'september' ? 't?' : ''}(?:${m.slice(3)})?` : m)).join('|')})`
@@ -168,9 +172,10 @@ const RULES: Rule[] = [
 		read: ([, named = ''], now) => endOfDay(now, /^to?mo?[mr]|^tmw/i.test(named) ? 1 : 0),
 	},
 	{
-		// "18/1", "by 1/2/27", day first as in the UK. By itself, "1/2" is more likely to be a half.
+		// "18/1", "by 1/2/27", day first as in the UK. By itself, "1/2" is more likely to be a half,
+		// and "score 7/10 on the quiz" is a score.
 		pattern: phrase(
-			`(?:(${LEAD})|(?!1\\/[234]|2\\/3|3\\/4|24\\/7))(\\d{1,2})\\/(\\d{1,2})(?:\\/((?:20)?\\d\\d))?(?! (?:of|a|cup)\\b)`,
+			`(?:(${LEAD})|(?!1\\/[234]|2\\/3|3\\/4|24\\/7|${A_SCORE}))(\\d{1,2})\\/(\\d{1,2})(?:\\/((?:20)?\\d\\d))?(?! (?:of|a|cup)\\b)`,
 		),
 		read: ([, , day = '', month = '', year], now) =>
 			realDay(Number(day), Number(month) - 1, year, now),

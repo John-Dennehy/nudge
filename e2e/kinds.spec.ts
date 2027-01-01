@@ -113,13 +113,60 @@ test('a few days away is never a pile of failures', async ({ page }) => {
 	const feedback = page.getByTestId('feedback')
 	await expect(feedback).toHaveCount(1)
 	await expect(feedback).not.toContainText('more after this')
-	await feedback.getByRole('button', { name: /^Put (them|it) back on my list$/ }).click()
-	await expect(feedback).not.toContainText('went by too')
+	const wentBy = page.getByTestId('went-by')
+	await expect(wentBy).toContainText('didn’t happen in time. That’s fine.')
+	// The offer outlasts the one that's looked at, and the visit.
 	await feedback.getByRole('button', { name: 'Skip the questions' }).click()
 	await expect(feedback).toHaveCount(0)
+	await page.reload()
+	await wentBy.getByRole('button', { name: /^Put (them|it) back on my list$/ }).click()
+	await expect(wentBy).toHaveCount(0)
 	// The ones that went by, the one just looked at, and a new step for getting fit.
 	await expect(notes(page).getByRole('listitem').first()).toBeVisible()
 	for (const who of ['all mum', 'ext Jo', 'mail Sam']) await expect(list(page)).toContainText(who)
+})
+
+test('what went by is offered on every visit until it’s let go', async ({ page }) => {
+	const now = Date.now()
+	const day = 24 * 60 * 60 * 1000
+	await page.clock.setSystemTime(now - 8 * day)
+	await add(
+		page,
+		'call the plumber\nbuy milk\npay the gas bill in 3 days\nget fit\nsort the garage',
+	)
+	const wentBy = page.getByTestId('went-by')
+	for (const ago of [6, 4, 2]) {
+		await page.clock.setSystemTime(now - ago * day)
+		await page.reload()
+		await expect(wentBy).toBeVisible()
+	}
+	await expect(wentBy).toContainText('“Call the plumber”')
+	await expect(wentBy).toContainText('“Buy milk”')
+	await expect(wentBy).toContainText('“Pay the gas bill”')
+	await wentBy.getByRole('button', { name: 'Let them go' }).click()
+	await expect(wentBy).toHaveCount(0)
+	await page.reload()
+	await expect(list(page)).toBeVisible()
+	await expect(wentBy).toHaveCount(0)
+})
+
+test('something resting is mentioned, and comes back before a day they gave', async ({ page }) => {
+	const now = Date.now()
+	const day = 24 * 60 * 60 * 1000
+	await page.clock.setSystemTime(now)
+	await add(page, 'sort out my passport in 20 days')
+	for (const later of [5, 10, 15]) {
+		await page.clock.setSystemTime(now + later * day)
+		await page.reload()
+		await expect(list(page)).toBeVisible()
+	}
+	const nothing = page.getByRole('region', { name: 'Nothing to pick just now.' })
+	await expect(nothing).toContainText('“Sort out my passport” is having a rest.')
+
+	await page.clock.setSystemTime(now + 19.5 * day)
+	await page.reload()
+	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
+	await expect(nothing).toHaveCount(0)
 })
 
 test('a miss fails the step, never the goal, and another way in is ready', async ({ page }) => {

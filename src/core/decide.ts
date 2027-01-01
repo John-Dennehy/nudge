@@ -1,12 +1,21 @@
 import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
 import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
-import { distressIn, isNotForAList } from './distress'
+import { isForNoList, isNotForAList } from './distress'
 import { guessLookAgain, guessParts } from './guess'
 import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
 import { isGuess, kindOf } from './kinds'
 import { JUST_START } from './olderSteps'
-import { type Bigger, firstStep, isResting, makeStep, missesInARow, nextStep, suits } from './steps'
+import {
+	type Bigger,
+	firstStep,
+	isNearlyDue,
+	isResting,
+	makeStep,
+	missesInARow,
+	nextStep,
+	suits,
+} from './steps'
 import type {
 	EditPatch,
 	Goal,
@@ -48,6 +57,8 @@ export interface Change {
 	patch: EditPatch
 	kind?: GoalKind
 	pace?: string
+	/** The person says the new name is nothing worrying, whatever it sounds like (ADR 11). */
+	isOrdinary?: true
 }
 
 export interface DecideContext {
@@ -86,6 +97,7 @@ export function draftToGoals(
 		card: null,
 		kind: draft.kind,
 		guesses,
+		...(draft.isOrdinary ? { isOrdinary: true } : {}),
 	}
 	if (draft.kind === 'task') return [goal]
 	const [suggested, ...ideas] = draft.steps
@@ -139,6 +151,7 @@ export function retryFor(goal: Goal, reflection: Reflection, ctx: CardContext): 
 			minutes: 'fair',
 			dueAt: 'unsure',
 		},
+		...(goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
 }
 
@@ -159,7 +172,7 @@ function followUp(state: NudgeState, step: Goal, ended: Ended, ctx: DecideContex
 	const missed = step.startedAt ? 'ran-out-of-time' : 'never-started'
 	const ending: Goal = { ...step, status: ended, cause: ended === 'failed' ? missed : null }
 	const after = { ...state, goals: { ...state.goals, [step.id]: ending } }
-	if (openSteps(after.goals, parent.id).length || isResting(parent.id, after)) return []
+	if (openSteps(after.goals, parent.id).length || isResting(parent.id, after, ctx.now)) return []
 	return bringUpNext(after, parent, ended === 'succeeded', ctx)
 }
 
@@ -260,7 +273,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'import': {
 			// The screen sets these aside first. This is for any that the AI put into other words, and for
 			// a list from the first version of Nudge.
-			const drafts = command.drafts.filter(({ title }) => !distressIn(title))
+			const drafts = command.drafts.filter(
+				({ title, isOrdinary }) => !isForNoList(title, isOrdinary),
+			)
 			if (!drafts.length) return no('There was nothing to untangle there.')
 			const goals = draftsToGoals(drafts, state, ctx)
 			return {
@@ -370,6 +385,16 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				}
 				events.push(...result.events)
 			}
+			// One that was resting starts again when a day the person gave comes near.
+			const isWaiting = (goal: Goal) =>
+				goal.status === 'split' &&
+				!goal.card &&
+				isNearlyDue(goal, ctx.now) &&
+				!openSteps(current.goals, goal.id).length
+			for (const goal of listGoals(current, isWaiting)) {
+				const result = check(current, bringUpNext(current, goal, false, ctx))
+				if (result.ok) events.push(...result.events)
+			}
 			return { ok: true, events }
 		}
 
@@ -379,7 +404,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			// A bigger thing has another way in by now, and two at once would be a lot. Or it's resting.
 			const hasAnotherWayIn =
 				goal.parentId !== null &&
-				(openSteps(state.goals, goal.parentId).length > 0 || isResting(goal.parentId, state))
+				(openSteps(state.goals, goal.parentId).length > 0 ||
+					isResting(goal.parentId, state, ctx.now))
 			const retry =
 				command.retry && goal.status === 'failed' && !hasAnotherWayIn
 					? retryFor(goal, command.reflection, ctx)
@@ -454,15 +480,13 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				const reshaped = event(reshape(goal, change, ctx))
 				return check(state, [reshaped, ...(kind ? betterStep(state, reshaped, goal.id, ctx) : [])])
 			}
-			return check(state, [
-				event({ type: 'edited', goalId: goal.id, ...(title ? { title } : {}), patch }),
-			])
+			return check(state, [event({ type: 'edited', goalId: goal.id, ...newName(change), patch })])
 		}
 	}
 }
 
 /** Only what's really different from before. */
-function whatChanged(goal: Goal, { title, patch, kind, pace }: Change): Change {
+function whatChanged(goal: Goal, { title, patch, kind, pace, isOrdinary }: Change): Change {
 	const changed = Object.fromEntries(
 		Object.entries(patch).filter(([part, value]) => goal.smart[part as keyof EditPatch] !== value),
 	) as EditPatch
@@ -472,22 +496,23 @@ function whatChanged(goal: Goal, { title, patch, kind, pace }: Change): Change {
 	if (isRenamed && newTitle && goal.smart.specific === goal.title && !changed.specific)
 		changed.specific = newTitle
 	return {
-		...(isRenamed ? { title: newTitle } : {}),
+		...(isRenamed ? { title: newTitle, ...(isOrdinary ? { isOrdinary } : {}) } : {}),
 		...(kind && kind !== kindOf(goal) ? { kind } : {}),
 		...(pace?.trim() && pace.trim() !== goal.pace ? { pace: pace.trim() } : {}),
 		patch: changed,
 	}
 }
 
+/** The new name, if it has one, for the event that records it. */
+const newName = ({ title, isOrdinary }: Change) =>
+	title ? { title, ...(isOrdinary ? { isOrdinary } : {}) } : {}
+
 /** A change to something bigger. Between a job and a long-term goal, only what was guessed moves. */
-function reshape(
-	goal: Goal,
-	{ title = goal.title, patch, kind = kindOf(goal), pace }: Change,
-	{ now, calibration }: DecideContext,
-): EventBody {
+function reshape(goal: Goal, asked: Change, { now, calibration }: DecideContext): EventBody {
+	const { title = goal.title, patch, kind = kindOf(goal), pace } = asked
 	const given = [...Object.keys(patch), ...(pace ? ['pace'] : [])]
 	const change = { type: 'reshaped' as const, goalId: goal.id }
-	const renamed = title === goal.title ? {} : { title }
+	const renamed = newName(asked)
 	if (kind === 'task' || kind === kindOf(goal)) {
 		const guesses = withoutGuesses(goal.guesses, given) ?? {}
 		return { ...change, ...renamed, ...(pace ? { pace } : {}), patch, guesses }
@@ -525,7 +550,8 @@ function whatIsTheirs(goal: Goal): Partial<Smart> {
 }
 
 /** The same thing, started afresh as a different kind, with what the person said kept. */
-function asAnotherKind(goal: Goal, { title, patch }: Change, kind: GoalKind, now: Date): Draft {
+function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): Draft {
+	const { title, patch } = change
 	const { dueAt, ...theirs } = whatIsTheirs(goal)
 	const stillAhead = dueAt && Date.parse(dueAt) > now.getTime() ? { dueAt } : {}
 	const { specific: _, minutes, ...changed } = patch
@@ -541,6 +567,7 @@ function asAnotherKind(goal: Goal, { title, patch }: Change, kind: GoalKind, now
 		said: kind === 'task' && minutes ? { ...said, minutes } : said,
 		hunches: older,
 		steps: [],
+		...(change.isOrdinary || goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
 }
 

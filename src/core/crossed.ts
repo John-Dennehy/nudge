@@ -1,5 +1,5 @@
 import { type Change, type Command, type DecideContext, decide } from './decide'
-import { distressIn } from './distress'
+import { saysPlainly } from './distress'
 import { apply, listGoals } from './journal'
 import { isGuess, kindOf } from './kinds'
 import { PART_OF } from './steps'
@@ -66,7 +66,13 @@ const asChange = (goal: Goal, parts: readonly Typed[]): Change => {
 	const { title, kind, pace, ...patch } = Object.fromEntries(
 		parts.map((part) => [part, partOf(goal, part) ?? undefined]),
 	)
-	return { ...(title && { title }), ...(kind && { kind }), ...(pace && { pace }), patch } as Change
+	const isOrdinary = goal.isOrdinary && { isOrdinary: true }
+	return {
+		...(title && { title, ...isOrdinary }),
+		...(kind && { kind }),
+		...(pace && { pace }),
+		patch,
+	} as Change
 }
 
 const NOTHING: Change = { patch: {} }
@@ -135,7 +141,7 @@ export function mendCrossing(
 	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined) => {
 		// The first thing to do is often only its name again.
 		const told = parts.filter((part) => part !== 'specific' || goal.smart.specific !== goal.title)
-		if (!told.length || distressIn(goal.title)) return
+		if (!told.length || saysPlainly(goal.title)) return
 		const isStillThere = now !== undefined && isOpen(now)
 		// As another kind of thing, which is part of what's being told, it may have room after all.
 		const as = told.includes('kind') ? goal : now
@@ -171,7 +177,7 @@ export function mendCrossing(
 			const words = partOf(goal, part)
 			// Older steps don't say what was guessed, so a new one counts as all Nudge's own.
 			const isNew = was ? partOf(was, part) !== words : goal.guesses !== null
-			return isNew && (!now || partOf(now, part) !== words) && !distressIn(String(words))
+			return isNew && (!now || partOf(now, part) !== words) && !saysPlainly(String(words))
 		})
 		if (now && isOpen(now)) {
 			// Nobody else has said anything else there.
@@ -250,6 +256,7 @@ export function mendCrossing(
 					card: null,
 					...(as.kind ? { kind: as.kind } : {}),
 					...(as.guesses ? { guesses: as.guesses } : {}),
+					...(as.isOrdinary ? { isOrdinary: true } : {}),
 				},
 				outcome,
 				auto: goal.auto,
@@ -288,6 +295,8 @@ export function addAgain({ goalId, title, change, nowhere }: LeftOut, now: Date)
 		said: { ...patch, ...(isAhead ? { dueAt } : {}) },
 		hunches: {},
 		steps: [],
+		// It was on the list before, so the person has been asked about it already.
+		isOrdinary: true,
 	}
 	return { type: 'dump', text: '', drafts: [draft] }
 }

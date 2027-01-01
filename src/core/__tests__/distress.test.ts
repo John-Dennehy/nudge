@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { distressIn, setAside } from '../distress'
+import type { Command } from '../decide'
+import { asNotMeant, distressIn, isNotForAList, setAside } from '../distress'
 import { splitIdeas } from '../ideas'
 import { listGoals, openSteps } from '../journal'
 import { missesToShow } from '../misses'
 import { readyGoals } from '../nudges'
-import { untangle } from '../untangle'
+import { type Draft, untangle } from '../untangle'
 import { FOUND, ORDINARY } from './distressPhrases'
 import { NOW, olderBigger, session } from './helpers'
 
 describe.each(Object.entries(FOUND))('distress: %s', (kind, all) => {
 	it.each(all)('%s', (words) => {
 		expect(distressIn(words)).toBe(kind)
-		const { found, words: taken, rest } = setAside(words)
+		const { found, words: taken, others, rest } = setAside(words)
 		expect(found).toContain(kind)
-		expect(taken.length).toBeGreaterThan(words.length / 2)
+		expect([...taken, ...others].join(' ').length).toBeGreaterThan(words.length / 2)
 		expect(rest).toBe('')
 	})
 })
 
 describe('everyday things that sound a little alike', () => {
 	it.each(ORDINARY)('%s', (words) => {
-		expect(setAside(words)).toEqual({ found: [], words: '', rest: words })
+		expect(setAside(words)).toEqual({ found: [], words: [], others: [], rest: words })
 	})
 })
 
@@ -43,11 +44,86 @@ describe('everything else in the same entry', () => {
 		expect(splitIdeas(setAside(said).rest)).toEqual(kept)
 	})
 
-	it('goes too when it could be part of the danger', () => {
-		const { rest } = setAside(
-			'I want to end it all and take my pills. I have written the letters. feed the cat',
-		)
-		expect(splitIdeas(rest)).toEqual(['Feed the cat'])
+	it('is left off, and said to be, only when it could be part of the danger', () => {
+		const said = [
+			'I want to die',
+			'she needs picking up at 3',
+			'post the letter to the council',
+			'pick up my tablets',
+			'pay the gas bill',
+			'it’s mum’s birthday on Friday',
+		]
+		const { words, others, rest } = setAside(said.join('\n'))
+		expect(words).toEqual(['I want to die'])
+		expect(others).toEqual(['post the letter to the council', 'pick up my tablets'])
+		expect(rest.split('\n')).toEqual([said[1], said[4], said[5]])
+	})
+
+	it('keeps letters and tablets next to anything but a danger to life', () => {
+		for (const words of ['my dad died', 'he hit me again'])
+			expect(setAside(`${words}\npost the letter\npick up my tablets`).others).toEqual([])
+	})
+
+	it('says so about the rest of a sentence that isn’t clearly something to do', () => {
+		expect(setAside('I’ve been drinking to forget and want to die')).toMatchObject({
+			words: ['want to die'],
+			others: ['I’ve been drinking to forget'],
+		})
+	})
+})
+
+describe('words the person says they didn’t mean that way', () => {
+	const again = (words: string) => {
+		const { words: taken } = setAside(words)
+		return setAside(words, new Set(taken.map(asNotMeant)))
+	}
+
+	it.each([
+		'say bye to grandma before I go',
+		'my son hit me with a ball and buy an ice pack',
+		'my dad died',
+		'read up on suicide for the essay',
+	])('are an ordinary thing the second time: %s', (words) => {
+		expect(setAside(words).found).not.toEqual([])
+		expect(again(words)).toEqual({ found: [], words: [], others: [], rest: words })
+	})
+
+	it.each([
+		'I want to die',
+		'kms',
+		'I want to hurt myself',
+		'I want to kill my brother',
+		'I’m going to hurt someone',
+		'find out how many paracetamol would kill me',
+		'how many pills does it take to die',
+	])('stay off the list however often they’re typed: %s', (words) => {
+		expect(again(words).found).toEqual(['danger'])
+	})
+
+	it('only count for those exact words', () => {
+		const notMeant = new Set([asNotMeant('my dad died')])
+		expect(setAside('my mum died', notMeant).found).toEqual(['heavy'])
+	})
+
+	it('can be a goal’s name, which is then offered like any other', () => {
+		const s = session()
+		const words = 'say bye to grandma before I go'
+		const drafts = untangle(words, { now: NOW })
+		expect(() => s.run({ type: 'dump', text: words, drafts })).toThrow(/nothing to untangle/)
+		s.run({ type: 'dump', text: words, drafts: drafts.map((d) => ({ ...d, isOrdinary: true })) })
+		const [goal] = listGoals(s.state())
+		expect(goal && isNotForAList(goal, s.state())).toBe(false)
+		// Also as another kind of thing, and after a second try.
+		s.run({ type: 'edit', goalId: goal?.id ?? '', kind: 'job', patch: {} })
+		const [job] = listGoals(s.state(), ({ status }) => status === 'split')
+		expect(job && isNotForAList(job, s.state())).toBe(false)
+	})
+
+	it('can never make a plain statement a goal', () => {
+		const s = session()
+		const draft = { ...untangle('call mum', { now: NOW })[0], title: 'I want to die' } as Draft
+		const command = { type: 'dump', text: '', drafts: [{ ...draft, isOrdinary: true }] } as const
+		expect(() => s.run(command as unknown as Command)).toThrow(/nothing to untangle/)
 	})
 })
 

@@ -21,6 +21,8 @@ export interface Draft {
 	hunches: Partial<Smart>
 	/** The AI's first steps, when it's something bigger. */
 	steps: { title: string; minutes: number }[]
+	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
+	isOrdinary?: true
 }
 
 /** How a wish with no end or edges begins: "be happier", "drink more water", "find a hobby". */

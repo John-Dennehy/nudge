@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 
 interface Props {
@@ -6,8 +6,13 @@ interface Props {
 	about: readonly ('danger' | 'abuse' | 'heavy')[]
 	/** True when they wrote other things too, which are on the list as normal. */
 	keptTheRest: boolean
+	/** True when Nudge left off other things as well, to be safe. */
+	hasOthers: boolean
+	onPutBack: () => void
+	/** They've said before that these words meant something else, but Nudge can't tell what. */
+	isAgain: boolean
 	onClose: () => void
-	/** Nudge got it wrong, so the person gets their words back to put another way. */
+	/** Nudge got it wrong, so the person gets their words back, and they go through the next time. */
 	onNotMeant: () => void
 }
 
@@ -23,10 +28,19 @@ const OTHER_ABUSE_HELPLINES =
  * For words that aren't a job. It stays until it's closed. It never asks, argues or says what
  * someone must be feeling. It takes the keyboard focus, which is what has screen readers read it.
  */
-export function NotForAList({ about, keptTheRest, onClose, onNotMeant }: Props) {
+export function NotForAList({
+	about,
+	keptTheRest,
+	hasOthers,
+	onPutBack,
+	isAgain,
+	onClose,
+	onNotMeant,
+}: Props) {
 	const id = useId()
 	const panel = useRef<HTMLElement>(null)
 	useEffect(() => panel.current?.focus(), [])
+	const [arePutBack, setArePutBack] = useState(false)
 
 	const isAbuse = about.includes('abuse')
 	const isDanger = about.includes('danger')
@@ -102,15 +116,35 @@ export function NotForAList({ about, keptTheRest, onClose, onNotMeant }: Props) 
 					)}
 					<p className="text-muted">
 						What you typed about it hasn’t been saved or sent anywhere.
-						{keptTheRest && ' Everything else you wrote is on your list.'}
+						{keptTheRest &&
+							(hasOthers || arePutBack
+								? ' The rest of what you wrote is on your list.'
+								: ' Everything else you wrote is on your list.')}
+						{hasOthers && ' I’ve left a few other things off too.'}
 					</p>
+					{isAgain && <p className="text-lg">Try putting it another way.</p>}
 				</div>
+				{hasOthers && (
+					<Button
+						look="link"
+						onClick={() => {
+							setArePutBack(true)
+							onPutBack()
+							panel.current?.focus()
+						}}
+					>
+						Put those back in the box
+					</Button>
+				)}
+				<p role="status" className={arePutBack ? 'text-muted' : 'sr-only'}>
+					{arePutBack && 'Those are back in the box where you typed them.'}
+				</p>
 				<div className="flex flex-wrap gap-x-4 gap-y-2">
 					<Button look="quiet" onClick={onClose}>
 						Close this
 					</Button>
 					<Button look="link" onClick={onNotMeant}>
-						That’s not what I meant
+						{isAgain ? 'Change the words' : 'That’s not what I meant'}
 					</Button>
 				</div>
 			</section>

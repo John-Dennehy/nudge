@@ -32,9 +32,16 @@ interface Props {
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
 export function Everything({ state, now, ...actions }: Props) {
-	const open = listGoals(state, (g) => ['shaping', 'ready', 'split', 'agreed'].includes(g.status))
+	const [renaming, setRenaming] = useState<string | null>(null)
+	const open = listGoals(
+		state,
+		(g) =>
+			['shaping', 'ready', 'split', 'agreed'].includes(g.status) &&
+			!(g.parentId && isNotForAList(g, state)),
+	)
 	if (!open.length) return null
-	const children = (id: string) => open.filter((g) => g.parentId === id && !isNotForAList(g, state))
+	const children = (id: string) => open.filter((g) => g.parentId === id)
+	const leftAlone = open.filter((g) => isNotForAList(g, state))
 	const top = open.filter(
 		(g) => !g.parentId || !state.goals[g.parentId] || state.goals[g.parentId]?.status === 'removed',
 	)
@@ -42,8 +49,10 @@ export function Everything({ state, now, ...actions }: Props) {
 		<Row
 			goal={goal}
 			now={now}
-			isQuiet={isNotForAList(goal, state)}
-			isPaused={isResting(goal.id, state)}
+			isQuiet={leftAlone.includes(goal)}
+			isRenaming={renaming === goal.id}
+			onRenamed={() => setRenaming(null)}
+			isPaused={isResting(goal.id, state, now)}
 			{...actions}
 		/>
 	)
@@ -58,6 +67,20 @@ export function Everything({ state, now, ...actions }: Props) {
 				<p className="mt-2 text-sm text-muted">
 					Tap anything to change it. “Maybe” means the day is only Nudge’s guess.
 				</p>
+				{leftAlone[0] && (
+					<p className="mt-2 text-sm text-muted">
+						Nudge is leaving{' '}
+						{leftAlone.length === 1 ? 'one of these' : `${leftAlone.length} of these`} alone,
+						because of {leftAlone.length === 1 ? 'its name' : 'their names'}.{' '}
+						<button
+							type="button"
+							className="btn-link text-sm"
+							onClick={() => setRenaming(leftAlone[0]?.id ?? null)}
+						>
+							Rename it
+						</button>
+					</p>
+				)}
 				<ul className="mt-4 space-y-2">
 					{top.map((goal) => (
 						<li key={goal.id}>
@@ -97,6 +120,8 @@ function Row({
 	now,
 	isQuiet,
 	isPaused,
+	isRenaming,
+	onRenamed,
 	onPick,
 	onRemove,
 	onEdit,
@@ -108,8 +133,16 @@ function Row({
 	isQuiet: boolean
 	/** Its steps have stopped for a while, as the last few were never started. */
 	isPaused: boolean
+	/** Open to change its name, from the line above the list. */
+	isRenaming: boolean
+	onRenamed: () => void
 } & Omit<Props, 'state'>) {
-	const [editing, setEditing] = useState(false)
+	const [isOpen, setIsOpen] = useState(false)
+	const editing = isOpen || isRenaming
+	const setEditing = (opens: boolean) => {
+		setIsOpen(opens)
+		onRenamed()
+	}
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)
 	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
@@ -126,7 +159,7 @@ function Row({
 						id={nameId(goal.id)}
 						className="max-w-full text-left font-bold underline-offset-4 wrap-anywhere hover:underline"
 						aria-expanded={editing}
-						onClick={() => setEditing((e) => !e)}
+						onClick={() => setEditing(!editing)}
 					>
 						{line}
 					</button>
@@ -181,6 +214,7 @@ function Row({
 			{editing && (
 				<EditGoal
 					goal={goal}
+					startsInName={isRenaming}
 					onSave={(change) => {
 						const problem = onEdit(goal.id, change)
 						if (problem === null) setEditing(false)

@@ -53,6 +53,8 @@ export interface Goal {
 	pace: string | null
 	/** Steps the AI suggested that haven't come up yet. */
 	ideas: { title: string; minutes: number }[]
+	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
+	isOrdinary: boolean
 	/** The question Nudge is waiting on, if any. */
 	card: ClarificationCard | null
 	source: GoalSource

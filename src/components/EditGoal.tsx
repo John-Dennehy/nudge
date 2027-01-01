@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 import { Choice } from '@/components/molecules/Choice'
 import { fromDateInput, toDateInput } from '@/core/dates'
 import type { Change } from '@/core/decide'
@@ -9,6 +9,8 @@ import type { EditPatch, Goal, GoalKind, Part } from '@/core/types'
 
 interface Props {
 	goal: Goal
+	/** Puts the keyboard straight in the name. */
+	startsInName: boolean
 	/** Saves a change and returns a problem to show, or null when it worked. */
 	onSave: (change: Change) => string | null
 	onCancel: () => void
@@ -58,8 +60,11 @@ const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }
 const KIND_CHOICES = Object.entries(KIND_NAMES) as [GoalKind, string][]
 
 /** Every part of a goal, pre-filled with Nudge's guesses, to change any of them. */
-export function EditGoal({ goal, onSave, onCancel }: Props) {
+export function EditGoal({ goal, startsInName, onSave, onCancel }: Props) {
 	const id = useId()
+	useEffect(() => {
+		if (startsInName) document.getElementById(`${id}-title`)?.focus()
+	}, [id, startsInName])
 	const { smart } = goal
 	const was: Record<Field, string> = {
 		title: goal.title,

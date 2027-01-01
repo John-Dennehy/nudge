@@ -111,12 +111,22 @@ export function missesInARow(parentId: string, state: NudgeState): number {
 /** After this many steps in a row that were never even started, Nudge stops bringing up more. */
 const IGNORED_ENOUGH = 2
 
+const LAST_FEW_DAYS = 3 * 24 * 60 * 60 * 1000
+
+/** Whether these are the last few days before a day the person gave. */
+export function isNearlyDue(goal: Goal, now: Date, within = LAST_FEW_DAYS): boolean {
+	const left = goal.smart.dueAt ? Date.parse(goal.smart.dueAt) - now.getTime() : 0
+	return !isGuess(goal, 'dueAt') && left > 0 && left <= within
+}
+
 /**
  * Whether Nudge has stopped bringing up steps for something, as the last few were never started.
  * It waits until the day it asks "Still want this?", so that being away isn't a pile of misses.
+ * Or until the last few days before a day the person gave, as that's when it matters.
  */
-export function isResting(parentId: string, state: NudgeState): boolean {
-	if (openSteps(state.goals, parentId).length) return false
+export function isResting(parentId: string, state: NudgeState, now: Date): boolean {
+	const parent = state.goals[parentId]
+	if (openSteps(state.goals, parentId).length || (parent && isNearlyDue(parent, now))) return false
 	const latest = stepsOf(parentId, state)
 		.filter(({ status }) => status === 'succeeded' || status === 'failed')
 		.slice(-IGNORED_ENOUGH)

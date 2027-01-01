@@ -5,7 +5,7 @@ import type { Goal, NudgeState } from './types'
 /**
  * What's finished and hasn't been looked back on, newest first. When several days went by on their
  * own, only the latest is brought up: coming back to Nudge should never mean a pile of failures.
- * The others are in `wentBy`, to be put back all at once or left alone.
+ * The others are in `wentBy`, however many visits ago that was, until they're put back or let go.
  */
 export function missesToShow(state: NudgeState): { toLookAt: Goal[]; wentBy: Goal[] } {
 	const parents = new Set(Object.values(state.goals).map(({ parentId }) => parentId))
@@ -26,9 +26,6 @@ export function missesToShow(state: NudgeState): { toLookAt: Goal[]; wentBy: Goa
 	return {
 		toLookAt: finished.filter((goal) => isLeft(goal) && (!goal.auto || goal === latest)),
 		// A step of something bigger comes round again by itself.
-		wentBy: byThemselves.filter(
-			(goal) =>
-				isLeft(goal) && goal !== latest && !goal.parentId && goal.finishedAt === latest?.finishedAt,
-		),
+		wentBy: byThemselves.filter((goal) => isLeft(goal) && goal !== latest && !goal.parentId),
 	}
 }

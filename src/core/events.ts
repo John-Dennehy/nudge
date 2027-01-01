@@ -93,6 +93,8 @@ export const newGoalSchema = z.object({
 		.array(z.object({ title: text, minutes }))
 		.max(3)
 		.optional(),
+	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
+	isOrdinary: z.literal(true).optional(),
 })
 
 export const reflectionSchema = z.object({
@@ -176,6 +178,7 @@ export const eventSchema = z.discriminatedUnion('type', [
 		type: z.literal('edited'),
 		goalId: id,
 		title: text.optional(),
+		isOrdinary: z.literal(true).optional(),
 		patch: editPatchSchema,
 	}),
 	/**
@@ -188,6 +191,7 @@ export const eventSchema = z.discriminatedUnion('type', [
 		goalId: id,
 		kind: z.enum(['job', 'goal']).optional(),
 		title: text.optional(),
+		isOrdinary: z.literal(true).optional(),
 		patch: smartPatchSchema,
 		pace: text.optional(),
 		/** Everything that's still a guess after this. */
