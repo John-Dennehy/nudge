@@ -25,9 +25,13 @@ Everything was kept as the same kind of goal. "Get fit" became a 15-minute task 
 
 **A next step comes by itself** after one is done, missed or removed. After a miss it's a different and smaller one, with a little more room. If the last step Nudge knows of could have finished a job, it checks: "Is that all of it?"
 
-**Ignored things go quiet.** After two steps in a row that were never started, no more come until the "still want this?" day, or until the person asks for one. When several days went by at once, only the latest is brought up, with one tap to put the others back.
+**Ignored things go quiet.** After two steps in a row that were never started, no more come until the "still want this?" day, until the last few days before a date the person gave, or until the person asks for one.
+
+**Missed things are offered back.** Only the latest is brought up. One line names the others, or counts them if there are more than three, and stays until they're put back or let go.
 
 **A day Nudge can't read is flagged.** "By 31 Feb" stays in the name and shows as "day not clear". It gets a week, so it can't fail over a day nobody gave.
+
+**Two devices can change the same thing at once.** Nothing typed, and no result, goes missing without a word. `src/core/crossed.ts` puts back what still fits. The rest is shown in a box, with a way to add it again.
 
 **Only the person ends a bigger job or a long-term goal.** A missed step never fails it, and neither does its date: Nudge asks "Still want this?" instead.
 
@@ -38,9 +42,14 @@ No database change. Everything new is an optional addition to the journal:
 - `auto` on `asked` and `answered`: Nudge answered its own question to bring up a next step
 - `replaces` on `dumped`: something became another kind of thing, and keeps its place
 - `ifOpen` and `replacedBy` on `removed`: Nudge tidied it away itself, so a result from another device stays, and nothing goes unless what replaces it is there
-- one new event, `reshaped`: a change to a bigger job or goal, as the older version refuses `edited` for those
+- `isOrdinary` on a goal or a change to its name: the person said those words meant something ordinary ([ADR 11](0011-not-for-a-list.md))
+- two new events, which the older version skips:
+  - `reshaped`: a change to a bigger job or goal, as the older version refuses `edited` for those
+  - `kept`: a result whose goal had gone by the time it was saved
 
 **Every journal this version writes must also replay on the version before.** A tab still open on that version shows an empty list if one event doesn't fit. `src/core/__tests__/before75/` keeps a copy of its rules, and every journey in the tests is replayed on them too. That copy can go once no such tab can be open.
+
+A tab still on the older version drops its own change when it doesn't fit, without saying so. Only its own code could stop that, so it lasts until the tab is reloaded.
 
 An older tab doesn't see what it doesn't know: a changed kind, pace or name of something bigger shows there once it's reloaded.
 

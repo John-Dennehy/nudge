@@ -23,7 +23,9 @@ src/
 │   ├── events.ts         The journal's event types, as zod schemas
 │   ├── journal.ts        apply() and replay(): the rules every change must follow
 │   ├── decide.ts         Commands → events: ids, next steps, changes of kind, deadlines
+│   ├── crossed.ts        Puts back, or shows, what two devices changed at the same time
 │   ├── distress.ts       Finds words that aren't for a list, before anything else sees them
+│   ├── distressWords.ts  The phrases it looks for, one on each line
 │   ├── actions.ts        The one list of words that start something to do
 │   ├── ideas.ts          Hears each separate thing in a brain dump, with its day and reason
 │   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is
@@ -44,7 +46,7 @@ src/
 └── routes/               The goals (/), Progress
 ```
 
-Everything is stored as an append-only journal of events. The browser and the server run the same `apply()` function, so the server can check every change; the browser shows changes instantly, caches them, and catches up if another device saved first.
+Everything is stored as an append-only journal of events. The browser and the server run the same `apply()` function, so the server can check every change; the browser shows changes instantly, caches them, and catches up if another device saved first. If two devices changed the same thing, nothing typed and no result goes missing without a word (ADR 10).
 
 ### The plain-English rule, enforced
 

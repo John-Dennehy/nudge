@@ -56,6 +56,7 @@ _Avoid_: Kanban columns, backlog ranking, an energy check before showing anythin
 
 **Failed**:
 A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when their date passes, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
+If several were missed, only the latest is brought up, and one calm line offers the others back.
 _Avoid_: Shelved, dropped, abandoned, softened labels that hide it
 
 **Reflection**:

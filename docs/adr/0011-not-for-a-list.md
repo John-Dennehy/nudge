@@ -16,10 +16,12 @@ Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/is
 | Someone hurting or controlling them   | No goal. The National Domestic Abuse Helpline and 999, with a link to the other UK nations' numbers. |
 | Grief, or feeling very low            | No goal. "It doesn't have to be a job", with Samaritans more quietly.                                |
 - **Those words aren't saved, logged or sent.** They're gone once the panel closes. Everything else in the same entry is kept as normal.
-- **Next to a danger to life, some ordinary words go too:** tablets, a knife, a letter. They could be part of it.
-- **It's a list of phrases, so it gets things wrong both ways.** "That's not what I meant" gives the words back to put another way. When it can't tell whether someone is in danger, it shows the panel.
+- **Next to a danger to life, a few other things are left off too:** tablets, a knife, a letter. They could be part of it. The panel says so, and can put them back in the box.
+- **It's a list of phrases, so it gets things wrong both ways.** "That's not what I meant" gives the words back, and the same words then go through as an ordinary thing.
+- **Plain statements don't go through the second time:** wanting to die, harming themselves or someone else, or how much of something would kill. The panel comes back with "Try putting it another way."
+- **The panel comes first on the screen,** above the notes.
 - **It also covers** a goal's name and other parts, notes on how something went, and lists brought over from the first version.
-- **Goals saved before this** stay on the list with only "Remove". They're never offered, asked about or said to have failed.
+- **Goals saved before this** stay on the list with only "Remove". They're never offered, asked about, shown as "Doing now" or said to have failed. One line in the full list says Nudge is leaving one alone because of its name, with a way to rename it.
 
 ## Consequences
 
