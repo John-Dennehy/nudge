@@ -1,8 +1,8 @@
 import type { DecideContext, EventBody } from './decide'
+import { callIt } from './distress'
 import { guessDue } from './guess'
 import { apply, isOpen, listGoals } from './journal'
 import { kindOf, minutesOf } from './kinds'
-import { shortName } from './shortName'
 import { makeStep } from './steps'
 import type { Goal, NewGoal, NudgeEvent, NudgeState } from './types'
 
@@ -36,7 +36,7 @@ export function undo(
 	const parent = main.parentId ? state.goals[main.parentId] : undefined
 	const isParentDone = main.parentId !== null && parent?.status !== 'split'
 	if (isParentDone || ![...wentToo, ...(swappedFor ? [swappedFor] : [])].every(isAsLeft))
-		return { message: changedSince(main) }
+		return { message: changedSince(main, state) }
 
 	const at = ctx.now.toISOString()
 	const event = (body: EventBody) => ({ id: ctx.newId(), at, ...body }) as NudgeEvent
@@ -109,8 +109,8 @@ export function undo(
 }
 
 /** What to say when an undo would take someone's newer change with it. */
-export const changedSince = ({ title }: Pick<Goal, 'title'>) =>
-	`“${shortName(title)}” has changed on another device or tab since, so Nudge left it as it is.`
+export const changedSince = (goal: Goal, state: NudgeState) =>
+	`${callIt(goal, state)} has changed on another device or tab since, so Nudge left it as it is.`
 
 function afterAll(before: NudgeState, did: readonly NudgeEvent[]): NudgeState {
 	return did.reduce((state, event) => {

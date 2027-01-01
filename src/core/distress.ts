@@ -13,6 +13,7 @@ import {
 	TIMES_AFTER_A_LEAD,
 } from './distressWords'
 import { cleanIdea, splitIdeas, thoughtsIn } from './ideas'
+import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
 /**
@@ -259,6 +260,10 @@ export function isNotForAList(goal: Goal, { goals }: NudgeState): boolean {
 	known.set(named, is)
 	return is
 }
+
+/** Its name in a sentence, unless that's a worrying one. Nudge never says those back. */
+export const callIt = (goal: Goal, state: NudgeState) =>
+	isNotForAList(goal, state) ? 'That' : `“${shortName(goal.title)}”`
 
 /** Whether a goal can't be called this. `isOrdinary` is when the person says it's nothing like that. */
 const isForNoList = (title: string, isOrdinary = false) =>

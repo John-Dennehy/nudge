@@ -20,8 +20,8 @@ interface Props {
 	/** True when there are others to swap these for. */
 	canDealAgain: boolean
 	onDealAgain: () => void
-	onStart: (id: string) => void
-	/** What a picked note grows into, once it has started. */
+	onStart: (id: string, colour: NoteColour) => void
+	/** The heading a picked note's words move to, once it has started. */
 	startsInId: string
 	/** True once a note has given its one small nudge. */
 	hasNudged: boolean
@@ -69,7 +69,7 @@ export function ScatteredNotes({
 
 	const start = (id: string, place: number) => {
 		const leave = leaveBoard(board.current, place)
-		onStart(id)
+		onStart(id, colourAt(place, notes.length))
 		leave(document.getElementById(startsInId))
 	}
 	const dealAgain = () => {

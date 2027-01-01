@@ -1,44 +1,32 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
-import { Button } from '@/components/atoms/Button'
-import { Everything, FULL_LIST_ID, focusOnName } from '@/components/Everything'
-import { Feedback } from '@/components/Feedback'
+import { CheckingScreen } from '@/components/CheckingScreen'
+import { DoingScreens } from '@/components/DoingScreens'
+import { focusOnName } from '@/components/Everything'
+import { Home } from '@/components/Home'
 import { LeftOutBox } from '@/components/LeftOutBox'
 import { InHeader } from '@/components/molecules/HeaderSlot'
 import { SavingNote } from '@/components/molecules/SavingNote'
 import { StartTrouble } from '@/components/molecules/StartTrouble'
-import { CheckThings } from '@/components/organisms/CheckThings'
-import { Forgotten } from '@/components/organisms/Forgotten'
-import { GoalForm } from '@/components/organisms/GoalForm'
-import { IsThatAll } from '@/components/organisms/IsThatAll'
 import { NotForAList } from '@/components/organisms/NotForAList'
-import { NothingToPick } from '@/components/organisms/NothingToPick'
 import { SaveProblem } from '@/components/organisms/SaveProblem'
-import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { TipOut } from '@/components/organisms/TipOut'
-import { WentBy } from '@/components/organisms/WentBy'
-import { QuietProgress } from '@/components/QuietProgress'
 import { SecondTapGuard } from '@/components/SecondTapGuard'
 import { useSwapScreen } from '@/components/useSwapScreen'
 import type { Command } from '@/core/decide'
-import { isNotForAList } from '@/core/distress'
-import { listGoals, openSteps } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
-import { shortName } from '@/core/shortName'
-import { isNearlyDue, isResting } from '@/core/steps'
-import type { Goal, NudgeState } from '@/core/types'
 import { useAside } from '@/lib/useAside'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
+import { useDoing } from '@/lib/useDoing'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useKept } from '@/lib/useKept'
 import { useLookingBack } from '@/lib/useLookingBack'
 import { useNotesToPick } from '@/lib/useNotesToPick'
 import { useNotSaved } from '@/lib/useNotSaved'
-import { useNudgeOnce } from '@/lib/useNudgeOnce'
 import { useTippingOut } from '@/lib/useTippingOut'
+import { useUndo } from '@/lib/useUndo'
 
 export const Route = createFileRoute('/')({ component: Goals })
 
@@ -57,13 +45,6 @@ function privacy(ai: boolean | null) {
 		: 'Untangled right here, by Nudge’s own rules. Nothing is sent to an AI.'
 }
 
-/** The step that has taken the place of one that was missed, if it was for something bigger. */
-function anotherWayIn({ parentId }: Goal, { goals }: NudgeState) {
-	return (parentId && openSteps(goals, parentId)[0]?.title) || null
-}
-
-const A_DAY = 24 * 60 * 60 * 1000
-
 function useNow(everyMs = 60_000) {
 	const [now, setNow] = useState(() => new Date())
 	useEffect(() => {
@@ -74,84 +55,87 @@ function useNow(everyMs = 60_000) {
 }
 
 /**
- * One of three screens: the box for new thoughts, what Nudge understood from them, or home, with
- * something to pick and the full list. Only home ever has more than one thing going on.
+ * One screen at a time: the box for new thoughts, what Nudge understood from them, what's being done
+ * and what comes after, or home, with something to pick and the full list.
  */
 function Goals() {
-	const journal = useJournal()
-	const { state, events, calibration, dispatch, status, ai } = journal
-	const { notSaved, understood } = useNotSaved(journal.couldNotSave, state)
+	const stored = useJournal()
+	const { state, events, calibration, status, ai } = stored
+	const { notSaved, understood } = useNotSaved(stored.couldNotSave, state)
 	const kept = useKept()
-	const [announcement, setAnnouncement] = useState('')
+	const [announcement, announce] = useState('')
+	/** Said on the screen itself, until they do something else. */
+	const [news, setNews] = useState('')
 	const [opened, setOpened] = useState(false)
-	const { hasNudged, nudged } = useNudgeOnce()
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
-	const { notes, moreDue, canDealAgain, dealAgain } = useNotesToPick(state, calibration, now)
+	const undoing = useUndo(stored, now, setNews)
+	const change = undoing.dispatch
+	const dispatch = useCallback(
+		(command: Command) => {
+			setNews('')
+			return change(command)
+		},
+		[change],
+	)
+	const journal = { ...stored, dispatch }
 	const { swapScreen, goToTop } = useSwapScreen(page)
 
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
 	const changeScreen = (command: Command) => {
-		checking.letGo()
 		const result = flushSync(() => dispatch(command))
 		if (result.ok) goToTop()
 	}
-	const announce = setAnnouncement
-	const aside = useAside(journal.notBroughtOver, goToTop)
-	const changing = useChangingGoals({ journal, aside, announce })
-	const lookingBack = useLookingBack({ journal, aside, changeScreen })
-	const { isSetAside } = aside
-	const checking = useChecking({ journal, changing, isSetAside, swapScreen, announce, now })
-	const { start: startChecking, leaveBox, fixing } = checking
-	const tippingOut = useTippingOut({ journal, aside, startChecking, leaveBox, announce })
-
-	const doingNow = state.agreedId ? state.goals[state.agreedId] : undefined
-	const agreed = doingNow && !isNotForAList(doingNow, state) ? doingNow : undefined
-	const mayBeFinished = listGoals(
-		state,
-		(goal) => goal.card !== null && goal.status === 'split' && !isNotForAList(goal, state),
-	)[0]
+	// Out here, so that it still knows which notes they've passed over when they're back from one.
+	const picking = useNotesToPick(state, calibration, now)
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
-	const progress = useMemo(
+	const { today } = useMemo(
 		() => quietProgress(events, state, startOfToday),
 		[events, state, startOfToday],
 	)
 	const isEmpty = state.order.length === 0
-	const bigger = listGoals(state, (g) => g.status === 'split' && !isNotForAList(g, state))
-	const isAnyDueSoon = bigger.some((goal) => isNearlyDue(goal, now, A_DAY))
-
 	// Only before the first list shows. If another tab swaps the list later, nothing starts again.
 	const isOpening = status === 'loading' && isEmpty && !opened
 	if (!isOpening && !opened) setOpened(true)
+
+	const aside = useAside(stored.notBroughtOver, goToTop)
+	const { isSetAside } = aside
+	const changing = useChangingGoals({ journal, aside, announce })
+	const lookingBack = useLookingBack({ journal, aside, changeScreen, startOfToday })
+	const checking = useChecking({
+		...{ journal, undoing, changing, isSetAside, swapScreen, announce, now },
+	})
+	const doing = useDoing({
+		...{ journal, undoing, isOpening, swapScreen, goToTop, announce, focusOnName },
+		tell: setNews,
+	})
+	const { start: startChecking, leaveBox, fixing } = checking
+	const tippingOut = useTippingOut({ journal, aside, startChecking, leaveBox, announce })
+
 	const isTippingOut = isOpening || isEmpty || kept.screen === 'typing'
 	const isChecking = !isTippingOut && kept.screen === 'checking'
-	const isHome = !isTippingOut && !isChecking
+	const isDoing = !isTippingOut && !isChecking && doing.screen !== null
+	const isHome = !isTippingOut && !isChecking && !isDoing
 	// Words that change under the finger count too, as from another device.
 	const toPress = [
-		isHome && [agreed?.id, mayBeFinished?.id],
+		[isTippingOut, kept.screen],
+		isDoing && [doing.screen, kept.about],
+		isHome && [doing.doing?.id, lookingBack.goal?.id],
 		isChecking && [checking.cards, fixing.goal?.id],
+		undoing.slip?.goalId,
 		changing.stillOut[0],
 	]
-
-	const start = (goalId: string) => changeScreen({ type: 'agree', goalId })
-	/** Puts back everything that went by, or lets it go. Either way, it isn't brought up again. */
-	const lookBackOnAll = (retry: boolean) => {
-		for (const { id } of lookingBack.wentBy)
-			dispatch({ type: 'reflect', goalId: id, reflection: {}, retry })
-		document.getElementById(FULL_LIST_ID)?.focus({ preventScroll: true })
-	}
 
 	const saveProblem = (
 		<SaveProblem
 			isOffline={status === 'offline'}
 			notSaved={notSaved}
-			isBrief={agreed !== undefined}
+			isBrief={isDoing}
 			isTrying={status === 'saving'}
 			onTryAgain={journal.tryAgain}
 			onUnderstood={understood}
 		/>
 	)
-	const forgotten = <Forgotten name={checking.forgotten} onUndo={checking.undoForget} />
 	const leftOutBox = (
 		<LeftOutBox
 			leftOut={changing.stillOut}
@@ -213,174 +197,29 @@ function Goals() {
 			{/* With no list there's no home to show these on. */}
 			{isTippingOut && isEmpty && !isOpening && leftOutBox}
 
-			{isChecking && (
-				<>
-					<div>
-						{fixing.goal && fixing.view ? (
-							<GoalForm
-								key={fixing.goal.id}
-								name={`Put this right: “${shortName(fixing.goal.title)}”`}
-								heading="What should it be?"
-								{...fixing.view}
-								onAnswer={fixing.answer}
-								onKind={fixing.pickKind}
-								saveWords={fixing.isGone ? 'Add it again' : 'That’s better'}
-								onSave={checking.fixed}
-								leaveWords={fixing.isGone ? 'Leave it out' : 'Back'}
-								onLeave={checking.leaveForm}
-								startsWith={checking.problem}
-								onForget={fixing.isGone ? undefined : checking.forget}
-							/>
-						) : (
-							<CheckThings
-								things={checking.cards}
-								place={checking.place}
-								isLast={checking.isLast}
-								isMoreAfter={checking.isMoreAfter}
-								news={checking.news}
-								notice={forgotten}
-								onYes={checking.yes}
-								onFix={checking.fix}
-								onLater={checking.later}
-							/>
-						)}
-					</div>
-					{/* Underneath, so that it never moves what's being checked. */}
-					{saveProblem}
-				</>
+			{isChecking && <CheckingScreen checking={checking} saveProblem={saveProblem} />}
+			{isDoing && (
+				<DoingScreens
+					doing={doing}
+					state={state}
+					doneToday={today.done}
+					news={news}
+					canUndo={undoing.slip !== null}
+					saveProblem={saveProblem}
+				/>
 			)}
-
 			{isHome && (
-				<>
-					{forgotten}
-					{saveProblem}
-					{leftOutBox}
-					{/* Before any questions: it's what a tap on a note leads to. */}
-					{agreed && (
-						<AgreedTask
-							key={agreed.id}
-							goal={agreed}
-							state={state}
-							now={now}
-							onDone={() =>
-								changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'succeeded' })
-							}
-							onFailed={() =>
-								changeScreen({ type: 'finish', goalId: agreed.id, outcome: 'failed' })
-							}
-							onPutBack={() => changeScreen({ type: 'putBack', goalId: agreed.id })}
-						/>
-					)}
-
-					{lookingBack.goal && (
-						<Feedback
-							key={lookingBack.goal.id}
-							goal={lookingBack.goal}
-							waiting={lookingBack.waiting}
-							anotherWayIn={anotherWayIn(lookingBack.goal, state)}
-							isResting={
-								lookingBack.goal.parentId !== null &&
-								isResting(lookingBack.goal.parentId, state, now)
-							}
-							{...lookingBack.answers}
-							onAnswer={lookingBack.answer}
-							onSave={lookingBack.save}
-						/>
-					)}
-
-					<WentBy
-						names={lookingBack.wentBy.map(({ title }) => shortName(title))}
-						onPutBack={() => {
-							lookBackOnAll(true)
-							announce(
-								lookingBack.wentBy.length === 1
-									? 'It’s back on your list.'
-									: 'They’re back on your list.',
-							)
-						}}
-						onLetGo={() => {
-							lookBackOnAll(false)
-							announce('That’s fine. They’re on Progress if you ever want to look.')
-						}}
-					/>
-
-					{mayBeFinished && (
-						<IsThatAll
-							key={mayBeFinished.id}
-							name={shortName(mayBeFinished.title)}
-							onAnswer={(isAll) => {
-								const wanted = isAll ? 'complete' : 'step'
-								const option = mayBeFinished.card?.options.find(
-									({ effect }) => effect.kind === wanted,
-								)
-								if (!option) return
-								changeScreen({ type: 'answer', goalId: mayBeFinished.id, optionId: option.id })
-							}}
-						/>
-					)}
-
-					{!agreed && notes.length === 0 && !isAnyDueSoon && (
-						<NothingToPick
-							resting={bigger
-								.filter(({ id }) => isResting(id, state, now))
-								.map(({ title }) => shortName(title))}
-							fullListHref={`#${FULL_LIST_ID}`}
-						/>
-					)}
-					{!agreed && notes.length > 0 ? (
-						<ScatteredNotes
-							notes={notes}
-							moreDue={moreDue}
-							canDealAgain={canDealAgain}
-							onDealAgain={() => {
-								dealAgain()
-								announce('No problem. How about these?')
-							}}
-							onStart={start}
-							startsInId={DOING_NOW_ID}
-							hasNudged={hasNudged}
-							onNudged={nudged}
-							fullListHref={`#${FULL_LIST_ID}`}
-							addWords={addWords(kept.thought)}
-							onAdd={checking.openBox}
-						/>
-					) : (
-						<p>
-							<Button look="quiet" onClick={checking.openBox}>
-								{addWords(kept.thought)}
-							</Button>
-						</p>
-					)}
-
-					<QuietProgress today={progress.today} />
-
-					<Everything
-						state={state}
-						now={now}
-						onPick={start}
-						onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
-						onEdit={(goalId, change) => {
-							const changed = changing.change(goalId, change)
-							if (!changed.ok) return changed.problem
-							setTimeout(() => focusOnName(changed.goalId))
-							return null
-						}}
-						onCheck={checking.startAgain}
-						onComplete={(goalId) => {
-							dispatch({ type: 'complete', goalId })
-							announce(`Done: ${state.goals[goalId]?.title}`)
-							document.getElementById(FULL_LIST_ID)?.focus()
-						}}
-						onKeepWanting={(goalId) => {
-							flushSync(() => dispatch({ type: 'keepWanting', goalId }))
-							announce('Kept. Nudge will ask again another time.')
-							focusOnName(goalId)
-						}}
-					/>
-				</>
+				<Home
+					{...{ journal, doing, undoing, checking, changing, lookingBack, picking }}
+					{...{ now, today, news, announce, goToTop }}
+					notices={
+						<>
+							{saveProblem}
+							{leftOutBox}
+						</>
+					}
+				/>
 			)}
 		</div>
 	)
 }
-
-const addWords = (thought: string) => (thought.trim() ? 'Carry on typing' : 'Add something')

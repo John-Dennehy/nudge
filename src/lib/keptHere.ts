@@ -1,3 +1,4 @@
+import type { NoteColour } from '@/components/atoms/NoteSurface'
 import {
 	couldBecomeDistress,
 	isNotMeant,
@@ -40,13 +41,35 @@ export interface LookingBack {
 	wantsRetry: boolean
 }
 
+/** The last thing they did that could have been a slip (ADR 13). Ids only: the list has the names. */
+export interface JustDid {
+	goalId: string
+	/** The changes it made, in order. */
+	did: string[]
+	at: number
+	/** What was half typed about it then. */
+	forms: Kept['forms']
+}
+
+/** What's on the screen in place of the notes. */
+export type Screen = 'typing' | 'checking' | DoingScreen | null
+
+/** From starting something to stopping for now. */
+export type DoingScreen = 'doing' | 'done' | 'enough' | 'isThatAll'
+
 export interface Kept {
 	/** What's in the box for new thoughts. */
 	thought: string
 	/** True while Nudge reads that. It's never stored, as a reload stops it. */
 	isReading: boolean
-	/** What's on the screen in place of the notes. */
-	screen: 'typing' | 'checking' | null
+	screen: Screen
+	/** What they're doing or have just done, or the bigger thing they're asked about. */
+	about: string | null
+	/** Of the note it was on. */
+	colour: NoteColour
+	justDid: JustDid | null
+	/** An undo that isn't saved yet: what it was, and what it came back as. */
+	undid: { was: string; now: string } | null
 	checking: Checking | null
 	/** Open forms, by the first id of what they're for. */
 	forms: Record<string, Form | undefined>
@@ -59,6 +82,10 @@ export const NOTHING_KEPT: Kept = {
 	thought: '',
 	isReading: false,
 	screen: null,
+	about: null,
+	colour: 'yellow',
+	justDid: null,
+	undid: null,
 	checking: null,
 	forms: {},
 	lookingBack: {},
@@ -77,6 +104,9 @@ const CLAIM_WAIT_MS = 1000
 /** Another tab that went less than this long ago may only be reloading. */
 const RELOAD_MS = 1500
 
+const MOMENTS = new Set<Screen>(['done', 'enough', 'isThatAll'])
+const A_MOMENT_MS = 60 * 60_000
+
 let kept = NOTHING_KEPT
 let tabId = ''
 let isOpen = false
@@ -91,9 +121,11 @@ function attempt<T>(work: () => T, otherwise: T): T {
 	}
 }
 
-const isEmpty = ({ thought, screen, forms, lookingBack }: Kept) =>
+const isEmpty = ({ thought, screen, justDid, undid, forms, lookingBack }: Kept) =>
 	!thought.trim() &&
 	!screen &&
+	!justDid &&
+	!undid &&
 	!Object.values(forms).some(Boolean) &&
 	!Object.values(lookingBack).some(Boolean)
 
@@ -112,13 +144,16 @@ export function storable(all: Kept): Kept {
 	const notMeant = new Set(all.notMeant)
 	const fine = (words = '') => withoutRiskyEnd(setAside(words, notMeant).rest, notMeant)
 	const isFine = (words = '') => fine(words) === words
-	const forms = Object.entries(all.forms).flatMap(([id, form]) => {
-		if (!form) return []
-		const typed = Object.fromEntries(
-			Object.entries(form.typed).filter(([, words]) => isFine(words)),
-		)
-		return [[id, { ...form, typed }] as const]
-	})
+	const fineForms = (all: Kept['forms']) =>
+		Object.entries(all).flatMap(([id, form]) => {
+			if (!form) return []
+			const typed = Object.fromEntries(
+				Object.entries(form.typed).filter(([, words]) => isFine(words)),
+			)
+			return [[id, { ...form, typed }] as const]
+		})
+	const forms = fineForms(all.forms)
+	const formsThen = fineForms(all.justDid?.forms ?? {})
 	const lookingBack = Object.entries(all.lookingBack).flatMap(([id, looking]) => {
 		if (!looking) return []
 		const { note, ...reflection } = looking.reflection
@@ -132,9 +167,10 @@ export function storable(all: Kept): Kept {
 		isReading: false,
 		thought: fine(all.thought),
 		forms: Object.fromEntries(forms),
+		justDid: all.justDid && { ...all.justDid, forms: Object.fromEntries(formsThen) },
 		lookingBack: Object.fromEntries(lookingBack),
 	}
-	const words = JSON.stringify([keeping.thought, forms, lookingBack])
+	const words = JSON.stringify([keeping.thought, forms, formsThen, lookingBack])
 	return {
 		...keeping,
 		notMeant: all.notMeant.filter(
@@ -226,6 +262,8 @@ export function takeIn(mine: Kept, theirs: Kept): { mine: Kept; left: Kept } {
 			// Only back to where they were if they were in the middle of saying something.
 			screen: mine.screen ?? (wasPuttingRight ? 'checking' : screen),
 			checking: mine.checking ?? (wasPuttingRight ? theirs.checking : null),
+			justDid: mine.justDid ?? theirs.justDid,
+			undid: mine.undid ?? theirs.undid,
 			...(isLeft
 				? {}
 				: {
@@ -234,7 +272,9 @@ export function takeIn(mine: Kept, theirs: Kept): { mine: Kept; left: Kept } {
 					}),
 			notMeant: [...new Set([...mine.notMeant, ...theirs.notMeant])],
 		},
-		left: isLeft ? { ...theirs, forms, thought: '', screen: null, checking: null } : NOTHING_KEPT,
+		left: isLeft
+			? { ...NOTHING_KEPT, forms, lookingBack: theirs.lookingBack, notMeant: theirs.notMeant }
+			: NOTHING_KEPT,
 	}
 }
 
@@ -295,9 +335,18 @@ export function openKept() {
 	if (isOpen) return
 	isOpen = true
 	tabId = attempt(() => sessionStorage.getItem(TAB_KEY), null) ?? ''
-	const before = tabId && readStored(tabId)?.all
-	// Someone can start typing before this runs.
-	if (before) show({ ...before, thought: bothThoughts(before.thought, kept.thought) })
+	const stored = tabId ? readStored(tabId) : null
+	if (stored) {
+		const { all, leftAt } = stored
+		// "Done." is for a moment, not for tomorrow morning.
+		const isOver = MOMENTS.has(all.screen) && Date.now() - leftAt > A_MOMENT_MS
+		show({
+			...all,
+			screen: isOver ? null : all.screen,
+			// Someone can start typing before this runs.
+			thought: bothThoughts(all.thought, kept.thought),
+		})
+	}
 	if (!tabId) startAsNew()
 
 	window.addEventListener('pagehide', store)
@@ -323,7 +372,10 @@ export function forgetAnswers() {
 		forms: {},
 		lookingBack: {},
 		checking: null,
-		screen: screen === 'checking' ? null : screen,
+		justDid: null,
+		undid: null,
+		about: null,
+		screen: screen === 'typing' ? screen : null,
 	}))
 }
 

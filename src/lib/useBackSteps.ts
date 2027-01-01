@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import type { DoingScreen } from './keptHere'
 
 /** Which screen of checking a step in the browser's history is for. */
 export interface CheckingAt {
@@ -7,18 +8,28 @@ export interface CheckingAt {
 	fixing: string | null
 }
 
-/** Where a step in the browser's history leads: the box for new thoughts, a screen of checking, or home. */
-export type Step = 'typing' | CheckingAt | null
+/** From starting something to stopping for now, and what it's about. */
+export interface DoingAt {
+	doing: DoingScreen
+	goalId: string | null
+}
+
+type Somewhere = 'typing' | CheckingAt | DoingAt
+/** Where a step in the browser's history leads: one of those, or home. */
+export type Step = Somewhere | null
+
+export const isDoingAt = (step: Step): step is DoingAt =>
+	step !== null && step !== 'typing' && 'doing' in step
 
 declare module '@tanstack/react-router' {
 	interface HistoryState {
 		/** `depth` is how many steps back home is. */
-		nudge?: { step: 'typing' | CheckingAt; depth: number }
+		nudge?: { step: Somewhere; depth: number }
 	}
 }
 
 /**
- * Gives the box for new thoughts and each screen of checking a step of their own in the browser's
+ * Gives every screen but home a step of its own in the browser's
  * history, so that the phone's Back button goes to the one before rather than out of Nudge.
  */
 export function useBackSteps(onArrive: (at: Step) => void) {
@@ -40,10 +51,11 @@ export function useBackSteps(onArrive: (at: Step) => void) {
 	const depth = () => here()?.depth ?? 0
 	const at = (): CheckingAt | null => {
 		const step = here()?.step
-		return step && step !== 'typing' ? step : null
+		return step && step !== 'typing' && !isDoingAt(step) ? step : null
 	}
-	const replace = (step: CheckingAt) => history.replace('/', { nudge: { step, depth: depth() } })
-	const push = (step: 'typing' | CheckingAt) => {
+	const replace = (step: CheckingAt | DoingAt) =>
+		history.replace('/', { nudge: { step, depth: depth() } })
+	const push = (step: Somewhere) => {
 		// Otherwise it's rolled into whatever came just before, as one step.
 		history.flush()
 		history.push('/', { nudge: { step, depth: depth() + 1 } })
@@ -54,6 +66,8 @@ export function useBackSteps(onArrive: (at: Step) => void) {
 		at,
 		push,
 		replace,
+		/** The next screen of doing takes the place of the one before, so that Back is always home. */
+		showDoing: (step: DoingAt) => (isDoingAt(here()?.step ?? null) ? replace(step) : push(step)),
 		/** The first screen of checking takes the place of the box, so that Back from it is home. */
 		start: (step: CheckingAt) => (here()?.step === 'typing' ? replace(step) : push(step)),
 		/**
