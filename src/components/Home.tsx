@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useDeferredValue } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/atoms/Button'
 import { callIt, isNotForAList } from '@/core/distress'
@@ -65,6 +65,8 @@ export function Home(props: Props) {
 	const mayBeAll = bigger.find(({ card }) => card !== null)
 	const addWords = thought.trim() ? 'Carry on typing' : 'Add something'
 	const { slip } = undoing
+	/** A long list takes a while to draw, and it's the notes they've come back to. */
+	const isListIn = useDeferredValue(true, false)
 	const isFromChecking = checking.slip !== null
 	const isInTheList = !isFromChecking && (slip?.what === 'removed' || slip?.what === 'becameATask')
 	const { mayAskAbout } = lookingBack
@@ -189,27 +191,31 @@ export function Home(props: Props) {
 
 			<QuietProgress today={props.today} />
 
-			<Everything
-				state={state}
-				now={now}
-				onPick={doing.start}
-				onRemove={(goalId) => undoing.undoably(goalId, () => dispatch({ type: 'remove', goalId }))}
-				onEdit={(goalId, change) => {
-					const changed = undoing.undoably(goalId, () => changing.change(goalId, change))
-					if (!changed.ok) return changed.problem
-					setTimeout(() => focusOnName(changed.goalId))
-					return null
-				}}
-				onCheck={checking.startAgain}
-				onComplete={doing.complete}
-				onKeepWanting={(goalId) => {
-					flushSync(() => dispatch({ type: 'keepWanting', goalId }))
-					announce('Kept. Nudge will ask again another time.')
-					focusOnName(goalId)
-				}}
-				slip={isInTheList ? slip : null}
-				onUndo={doing.undo}
-			/>
+			{isListIn && (
+				<Everything
+					state={state}
+					now={now}
+					onPick={doing.start}
+					onRemove={(goalId) =>
+						undoing.undoably(goalId, () => dispatch({ type: 'remove', goalId }))
+					}
+					onEdit={(goalId, change) => {
+						const changed = undoing.undoably(goalId, () => changing.change(goalId, change))
+						if (!changed.ok) return changed.problem
+						setTimeout(() => focusOnName(changed.goalId))
+						return null
+					}}
+					onCheck={checking.startAgain}
+					onComplete={doing.complete}
+					onKeepWanting={(goalId) => {
+						flushSync(() => dispatch({ type: 'keepWanting', goalId }))
+						announce('Kept. Nudge will ask again another time.')
+						focusOnName(goalId)
+					}}
+					slip={isInTheList ? slip : null}
+					onUndo={doing.undo}
+				/>
+			)}
 		</>
 	)
 }

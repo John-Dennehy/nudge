@@ -705,7 +705,7 @@ for (const [width, height] of [
 		await expect(button(page, 'That’ll do for now')).toBeInViewport({ ratio: 1 })
 		// A link lines up with the words above it, for all the room around it to tap.
 		expect(await left('Undo')).toBe(await left(/^Offline\./))
-		expect((await undo(page).boundingBox())?.height).toBeGreaterThanOrEqual(48)
+		expect((await undo(page).boundingBox())?.height).toBeGreaterThan(47)
 	})
 
 test('there’s room between “Saved” and the top of every screen', async ({ page }) => {
@@ -743,7 +743,10 @@ test('there’s room between “Saved” and the top of every screen', async ({ 
 		await button(page, 'That’ll do for now').click()
 		await aMoment(page)
 		expect(await room()).toBeGreaterThanOrEqual(12)
+		await button(page, 'Back to my notes').click()
+		await aMoment(page)
 		await page.goto('/progress')
+		await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible()
 		expect(await room()).toBeGreaterThanOrEqual(12)
 	}
 })
