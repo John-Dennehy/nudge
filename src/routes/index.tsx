@@ -237,6 +237,7 @@ function Goals() {
 								things={checking.cards}
 								place={checking.place}
 								isLast={checking.isLast}
+								isMoreAfter={checking.isMoreAfter}
 								isStarted={checking.isStarted}
 								news={checking.news}
 								notice={forgotten}

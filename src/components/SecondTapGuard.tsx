@@ -15,6 +15,8 @@ interface Props {
  */
 export function SecondTapGuard({ shown }: Props) {
 	const [settled, setSettled] = useState(shown)
+	// At once, so that it's never late for whatever shows next, or turns up halfway through a tap.
+	if (settled === null && shown !== null) setSettled(shown)
 	useEffect(() => {
 		const timer = setTimeout(() => setSettled(shown), SECOND_TAP_MS)
 		return () => clearTimeout(timer)

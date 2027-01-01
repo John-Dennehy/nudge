@@ -26,6 +26,8 @@ interface Props {
 	place: number
 	/** There were others, and this is the last. */
 	isLast: boolean
+	/** There are more after this. */
+	isMoreAfter: boolean
 	/** They went back from changing it, and what they typed is still there. */
 	isStarted: boolean
 	/** What changed while they were looking, if anything did. */
@@ -60,6 +62,7 @@ export function CheckCard({
 	thing,
 	place,
 	isLast,
+	isMoreAfter,
 	isStarted,
 	news,
 	notice,
@@ -122,7 +125,7 @@ export function CheckCard({
 					{isStarted ? 'Carry on changing it' : 'Not quite'}
 				</Button>
 				<Button look="link" className="text-card very-small:col-span-2" onClick={onLater}>
-					{isLast ? 'Leave it for later' : 'Leave the rest for later'}
+					{isMoreAfter ? 'Leave the rest for later' : 'Leave it for later'}
 				</Button>
 			</div>
 		</section>

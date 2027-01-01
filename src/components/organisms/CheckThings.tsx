@@ -6,6 +6,7 @@ interface Props {
 	things: ThingToCheck[]
 	place: number
 	isLast: boolean
+	isMoreAfter: boolean
 	isStarted: boolean
 	news: string
 	notice?: ReactNode
@@ -16,7 +17,16 @@ interface Props {
 }
 
 /** What Nudge understood: one thing on a card, or the small, clear ones together. */
-export function CheckThings({ things, place, isLast, isStarted, onYes, onFix, ...rest }: Props) {
+export function CheckThings({
+	things,
+	place,
+	isLast,
+	isMoreAfter,
+	isStarted,
+	onYes,
+	onFix,
+	...rest
+}: Props) {
 	const [thing, ...others] = things
 	if (!thing) return null
 	if (others.length)
@@ -35,6 +45,7 @@ export function CheckThings({ things, place, isLast, isStarted, onYes, onFix, ..
 			thing={thing}
 			place={place}
 			isLast={isLast}
+			isMoreAfter={isMoreAfter}
 			isStarted={isStarted}
 			onYes={onYes}
 			onFix={() => onFix(thing.goalId)}

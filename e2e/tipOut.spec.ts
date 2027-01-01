@@ -438,6 +438,7 @@ test.describe('checking', () => {
 	}) => {
 		await page.goto('/')
 		await tipOut(page, 'call mum')
+		await expect(page.getByRole('button', { name: 'Leave it for later' })).toBeVisible()
 		await notQuite(page).click()
 		await expect(page.getByRole('textbox')).toHaveCount(1)
 		await expect(page.getByRole('radio', { name: '5 min', exact: true })).toBeChecked()

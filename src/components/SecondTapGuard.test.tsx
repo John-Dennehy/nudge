@@ -22,7 +22,7 @@ it('never holds up the first tap after the page opens', () => {
 	const { container, rerender } = render(<SecondTapGuard shown={null} />)
 	rerender(<SecondTapGuard shown="a list" />)
 	expect(container).toBeEmptyDOMElement()
-	aMoment()
+	// What comes next may be only moments later.
 	rerender(<SecondTapGuard shown="another" />)
 	expect(container).not.toBeEmptyDOMElement()
 })

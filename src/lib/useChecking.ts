@@ -143,6 +143,7 @@ export function useChecking(options: Options) {
 		place: screen?.place ?? 0,
 		/** There were others, and this is the last. */
 		isLast: !isMoreAfter && (checking?.screens.length ?? 0) > 1,
+		isMoreAfter: Boolean(isMoreAfter),
 		cards,
 		/** They went back from the form with something typed in it. */
 		isStarted: screen?.goals.length === 1 && screen.goals.some(fixing.isStarted),
