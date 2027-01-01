@@ -1,5 +1,6 @@
 import type { Calibration } from './calibration'
 import { describeDue, describeMinutes } from './dates'
+import { isNotForAList } from './distress'
 import { listGoals } from './journal'
 import { isGuess, kindOf, parentOf } from './kinds'
 import { startWithCapital, wayInLine, wordsForEach } from './noteWords'
@@ -129,7 +130,7 @@ export function passOver(
 
 /** What can be offered now: quick tasks and steps, never a bigger job or a long-term goal. */
 export const readyGoals = (state: NudgeState) =>
-	listGoals(state, (g) => g.status === 'ready' && kindOf(g) === 'task')
+	listGoals(state, (g) => g.status === 'ready' && kindOf(g) === 'task' && !isNotForAList(g, state))
 
 export function curateNudges(
 	state: NudgeState,

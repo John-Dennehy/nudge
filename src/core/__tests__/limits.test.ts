@@ -54,6 +54,7 @@ describe('limits', () => {
 		let latest = listGoals(s.state()).at(-1)
 		// Trying again puts "Just start:" in front of the last try.
 		for (let i = 0; i < 20 && latest; i++) {
+			s.run({ type: 'agree', goalId: latest.id })
 			s.run({ type: 'finish', goalId: latest.id, outcome: 'failed' })
 			s.run({ type: 'reflect', goalId: latest.id, reflection: {}, retry: true })
 			latest = listGoals(s.state()).at(-1)

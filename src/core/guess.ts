@@ -1,5 +1,6 @@
 import type { Calibration } from './calibration'
 import { describeDue, describeMinutes, endOfDay, shortMinutes } from './dates'
+import { dayInName, hasUnreadDay } from './ideas'
 import { isGuess, KIND_NAMES, kindOf } from './kinds'
 import { ideasFor } from './playbooks'
 import { ANY_TASK, knownTask } from './smallTasks'
@@ -23,6 +24,8 @@ const DAYS_FOR_A_JOB = 14
 /** A whole bigger job. Nudge can't really tell, so it's always marked unsure. */
 const MINUTES_FOR_A_JOB = 120
 const SHORTEST = 2
+/** With a day Nudge can't read, this is enough room for the person to see it and put it right. */
+const DAYS_IF_UNREAD = 7
 
 /** A due date for a small goal with none: today if it's short, tomorrow otherwise. */
 export function guessDue(minutes: number, now: Date, calibration: Calibration): string {
@@ -108,18 +111,32 @@ export function guessParts(draft: Draft, now: Date, calibration: Calibration): P
 			measurable: fill('measurable', [doneWhen, isTimed ? 'fair' : trust]),
 			minutes,
 			relevant: fill('relevant', [WHY.task, 'unsure']),
-			dueAt: fill('dueAt', [guessDue(minutes, now, calibration), 'unsure']),
+			dueAt: fill('dueAt', [
+				dayInName(title, now)?.toISOString() ??
+					(hasUnreadDay(title, now)
+						? endOfDay(now, DAYS_IF_UNREAD).toISOString()
+						: guessDue(minutes, now, calibration)),
+				'unsure',
+			]),
 		},
 		pace: null,
 		guesses,
 	}
 }
 
+/** They gave a day, but Nudge couldn't read it, so it mustn't look as if the guess is theirs. */
+export const isDayUnclear = (goal: Pick<Goal, 'title' | 'smart' | 'guesses'>, now: Date) =>
+	isGuess(goal, 'dueAt') && hasUnreadDay(goal.title, now)
+
 /** "by Friday", or "maybe today" when the day is only Nudge's guess. */
-export function describeWhen(goal: Pick<Goal, 'smart' | 'guesses'>, now: Date): string | null {
+export function describeWhen(
+	goal: Pick<Goal, 'title' | 'smart' | 'guesses'>,
+	now: Date,
+): string | null {
 	const { dueAt } = goal.smart
 	if (!dueAt) return null
 	const day = describeDue(dueAt, now)
+	if (isDayUnclear(goal, now)) return 'day not clear'
 	return isGuess(goal, 'dueAt') ? `maybe ${day}` : day
 }
 

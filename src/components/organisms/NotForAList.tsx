@@ -1,0 +1,119 @@
+import { useEffect, useId, useRef } from 'react'
+import { Button } from '@/components/atoms/Button'
+
+interface Props {
+	/** What it sounded like: a danger to their life, someone hurting them, or grief and feeling low. */
+	about: readonly ('danger' | 'abuse' | 'heavy')[]
+	/** True when they wrote other things too, which are on the list as normal. */
+	keptTheRest: boolean
+	onClose: () => void
+	/** Nudge got it wrong, so the person gets their words back to put another way. */
+	onNotMeant: () => void
+}
+
+/** Free, 24 hours a day, every day. Checked on each one's own site on 1 January 2027. */
+const SAMARITANS = { say: '116 123', href: 'tel:116123' }
+const SHOUT = { say: 'Text SHOUT to 85258', href: 'sms:85258?&body=SHOUT' }
+/** Run by Refuge, for England. GOV.UK lists the other nations' numbers, and the one for men. */
+const DOMESTIC_ABUSE = { say: '0808 2000 247', href: 'tel:08082000247' }
+const OTHER_ABUSE_HELPLINES =
+	'https://www.gov.uk/guidance/domestic-abuse-how-to-get-help#get-help-and-support'
+
+/**
+ * For words that aren't a job. It stays until it's closed. It never asks, argues or says what
+ * someone must be feeling. It takes the keyboard focus, which is what has screen readers read it.
+ */
+export function NotForAList({ about, keptTheRest, onClose, onNotMeant }: Props) {
+	const id = useId()
+	const panel = useRef<HTMLElement>(null)
+	useEffect(() => panel.current?.focus(), [])
+
+	const isAbuse = about.includes('abuse')
+	const isDanger = about.includes('danger')
+	const isUrgent = isAbuse || isDanger
+	return (
+		// The edges give way when text is so large that the phone numbers need the room.
+		<div className="@container">
+			<section
+				ref={panel}
+				tabIndex={-1}
+				aria-labelledby={`${id}-title`}
+				aria-describedby={`${id}-words`}
+				className="panel scroll-mt-4 space-y-4 p-5 wrap-anywhere @max-[14rem]:px-2 @max-[14rem]:**:data-call:px-1 sm:p-6"
+			>
+				<h2 id={`${id}-title`} className="text-2xl font-bold">
+					{isUrgent
+						? 'That sounds really hard, and it’s not one for a list.'
+						: 'That’s a lot to carry. It doesn’t have to be a job.'}
+				</h2>
+				<div id={`${id}-words`} className="space-y-4">
+					{isUrgent && <p className="text-lg">You don’t have to carry it by yourself.</p>}
+					{isAbuse && (
+						<div className="space-y-2">
+							<p className="text-lg">
+								The National Domestic Abuse Helpline will listen, free, day or night.
+							</p>
+							<Button look="quiet" asChild>
+								<a data-call href={DOMESTIC_ABUSE.href}>
+									Call {DOMESTIC_ABUSE.say}
+								</a>
+							</Button>
+							<p>
+								That one is for England.{' '}
+								<a className="underline" href={OTHER_ABUSE_HELPLINES}>
+									Numbers for Scotland, Wales and Northern Ireland, and for men
+								</a>
+							</p>
+						</div>
+					)}
+					{isDanger && (
+						<div className="space-y-2">
+							<p className="text-lg">Samaritans will listen, free, day or night.</p>
+							<div className="flex flex-wrap gap-2">
+								<Button look="quiet" asChild>
+									<a data-call href={SAMARITANS.href}>
+										Call {SAMARITANS.say}
+									</a>
+								</Button>
+								<Button look="quiet" asChild>
+									<a data-call href={SHOUT.href}>
+										{SHOUT.say}
+									</a>
+								</Button>
+							</div>
+						</div>
+					)}
+					{isUrgent ? (
+						<p className="text-lg">
+							If you might be in danger now,{' '}
+							<a className="font-bold underline" href="tel:999">
+								call 999
+							</a>
+							.
+						</p>
+					) : (
+						<p className="text-muted">
+							If you’d like to talk, Samaritans will listen, free, day or night:{' '}
+							<a className="underline" href={SAMARITANS.href}>
+								call {SAMARITANS.say}
+							</a>
+							.
+						</p>
+					)}
+					<p className="text-muted">
+						What you typed about it hasn’t been saved or sent anywhere.
+						{keptTheRest && ' Everything else you wrote is on your list.'}
+					</p>
+				</div>
+				<div className="flex flex-wrap gap-x-4 gap-y-2">
+					<Button look="quiet" onClick={onClose}>
+						Close this
+					</Button>
+					<Button look="link" onClick={onNotMeant}>
+						That’s not what I meant
+					</Button>
+				</div>
+			</section>
+		</div>
+	)
+}

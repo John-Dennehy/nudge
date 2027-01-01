@@ -193,7 +193,15 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** Everything that's still a guess after this. */
 		guesses: guessesSchema,
 	}),
-	z.object({ ...base, type: z.literal('removed'), goalId: id }),
+	z.object({
+		...base,
+		type: z.literal('removed'),
+		goalId: id,
+		/** Nudge took it off itself, so if another device finished it first, the result stays. */
+		ifOpen: z.literal(true).optional(),
+		/** The goal that took its place, for a change of kind. Without that one, this one stays. */
+		replacedBy: id.optional(),
+	}),
 ])
 
 export type NudgeEvent = z.infer<typeof eventSchema>

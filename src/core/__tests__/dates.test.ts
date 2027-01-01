@@ -42,6 +42,17 @@ describe('findDue', () => {
 		['by the 20th', [2025, 10, 20]],
 		['by the 3rd', [2025, 11, 3]],
 		['on Nov 30th', [2025, 10, 30]],
+		['18/1', [2026, 0, 18]],
+		['by 1/2', [2026, 1, 1]],
+		['by 1/2/27', [2027, 1, 1]],
+		['by the twelfth', [2025, 10, 12]],
+		['on the twenty-first of May', [2026, 4, 21]],
+		['due end of Jan', [2026, 0, 31]],
+		['end of Jan', [2026, 0, 31]],
+		['in a fortnight', [2025, 10, 19]],
+		['tmrw', [2025, 10, 6]],
+		['this Sat', [2025, 10, 8]],
+		['a week on Friday', [2025, 10, 14]],
 	]
 	it.each(FAR)('reads “%s”', (words, [year, month, date]) => {
 		expect(findDue(words, NOW)?.dueAt).toEqual(new Date(year, month, date, 23, 59))
@@ -55,10 +66,17 @@ describe('findDue', () => {
 		)
 	})
 
-	it.each(['Buy sun cream', 'Fix the sat nav', 'March up and down', 'I may go', 'Spring clean'])(
-		'hears no day in “%s”',
-		(words) => expect(findDue(words, NOW)).toBeNull(),
-	)
+	it.each([
+		...['Buy sun cream', 'Fix the sat nav', 'March up and down', 'I may go', 'Spring clean'],
+		...[
+			'Add 1/2 a cup',
+			'Open 24/7',
+			'By 31 Feb',
+			'By 29 Feb',
+			'By 31/2',
+			'Paint on the second floor',
+		],
+	])('hears no day in “%s”', (words) => expect(findDue(words, NOW)).toBeNull())
 
 	it('returns the phrase so it can be taken out of the title', () => {
 		expect(findDue('Send the invoice by Friday', NOW)?.phrase).toBe('by Friday')

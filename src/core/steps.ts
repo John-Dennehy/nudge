@@ -2,7 +2,7 @@ import type { Calibration } from './calibration'
 import { endOfDay } from './dates'
 import { sizeFor } from './guess'
 import { hearMinutes } from './ideas'
-import { listGoals } from './journal'
+import { listGoals, openSteps } from './journal'
 import { isGuess, kindOf } from './kinds'
 import { doneWhenFor, ideasFor, needsAName } from './playbooks'
 import { knownTask } from './smallTasks'
@@ -103,6 +103,21 @@ export function missesInARow(parentId: string, state: NudgeState): number {
 	)
 	const sinceLastDone = finished.reverse().findIndex(({ status }) => status === 'succeeded')
 	return sinceLastDone < 0 ? finished.length : sinceLastDone
+}
+
+/** After this many steps in a row that were never even started, Nudge stops bringing up more. */
+const IGNORED_ENOUGH = 2
+
+/**
+ * Whether Nudge has stopped bringing up steps for something, as the last few were never started.
+ * It waits until the day it asks "Still want this?", so that being away isn't a pile of misses.
+ */
+export function isResting(parentId: string, state: NudgeState): boolean {
+	if (openSteps(state.goals, parentId).length) return false
+	const latest = stepsOf(parentId, state)
+		.filter(({ status }) => status === 'succeeded' || status === 'failed')
+		.slice(-IGNORED_ENOUGH)
+	return latest.length === IGNORED_ENOUGH && latest.every(({ cause }) => cause === 'never-started')
 }
 
 /** What Nudge could offer next: the AI's own ideas first, then the built-in ones. */

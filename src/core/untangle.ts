@@ -1,4 +1,5 @@
-import { type Heard, hearMinutes, hearWhen, hearWhy, splitIdeas, startsWithVerb } from './ideas'
+import { startsWithVerb } from './actions'
+import { type Heard, hearMinutes, hearWhen, hearWhy, splitIdeas } from './ideas'
 import { isBiggerThanItLooks, soundsLikeAGoal, soundsLikeAJob } from './playbooks'
 import { knownTask } from './smallTasks'
 import type { GoalKind, Smart } from './types'

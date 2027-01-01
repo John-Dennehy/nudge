@@ -46,6 +46,10 @@ _Avoid_: Confidence score, completion percentage
 The one goal being worked on now. Shown with its five parts and its due date as a date, never as a countdown.
 _Avoid_: In progress list, active sprint, WIP column
 
+**Not for a List**:
+Words about danger, abuse or grief. They never become a goal and are never kept. Nudge says who the person can talk to instead (ADR 11).
+_Avoid_: crisis mode, risk, detection, trigger
+
 **Focus Cards**:
 The few goals on the main screen (5 on a computer, 3 on a phone, 2 on a very small screen), from a tiny quick win to the frog (the important thing being avoided). Anything due within a day comes first. Each says what it's about, how long it takes, and in one short line the way in, when it's due, or why it's there. The full list sits below them (ADR 9).
 _Avoid_: Kanban columns, backlog ranking, an energy check before showing anything

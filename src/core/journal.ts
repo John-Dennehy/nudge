@@ -68,8 +68,11 @@ const OPEN: readonly GoalStatus[] = ['shaping', 'ready', 'agreed']
 export const openSteps = (goals: NudgeState['goals'], parentId: string): Goal[] =>
 	Object.values(goals).filter((g) => g.parentId === parentId && OPEN.includes(g.status))
 
+const isStillOpen = ({ status }: Goal) => OPEN.includes(status) || status === 'split'
+
 /** Every goal a change is about, counting one that it takes the place of. */
 export function goalsIn(event: NudgeEvent): string[] {
+	if (event.type === 'removed' && event.replacedBy) return [event.goalId, event.replacedBy]
 	if (!('goals' in event)) return [event.goalId]
 	const replaced = event.type === 'dumped' && event.replaces ? [event.replaces] : []
 	return [...event.goals.map(({ id }) => id), ...replaced]
@@ -113,8 +116,9 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (problem) return fail(problem)
 			const replaced = event.type === 'dumped' && event.replaces ? goals[event.replaces] : null
 			if (event.type === 'dumped' && event.replaces) {
-				if (!replaced || ![...OPEN, 'split'].includes(replaced.status))
-					return fail('The goal to replace is not open')
+				// If another device finished the old one first, both stay: one as a result, one still to do.
+				if (!replaced || replaced.status === 'removed')
+					return fail('The goal to replace is not there')
 				// It's the same thing by another name, so it keeps its place and its age.
 				const arrived = order.splice(-event.goals.length)
 				order.splice(order.indexOf(replaced.id), 0, ...arrived)
@@ -271,6 +275,9 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'removed': {
 			const goal = goals[event.goalId]
 			if (!goal || goal.status === 'removed') return fail('Unknown goal')
+			if (event.ifOpen && !isStillOpen(goal)) return fail('It has finished since')
+			if (event.replacedBy && !goals[event.replacedBy])
+				return fail('What takes its place is not there')
 			const removeTree = (id: string) => {
 				update(id, { status: 'removed', card: null })
 				if (agreedId === id) agreedId = null

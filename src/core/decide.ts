@@ -1,11 +1,12 @@
 import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
 import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
+import { distressIn, isNotForAList } from './distress'
 import { guessLookAgain, guessParts } from './guess'
 import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
 import { isGuess, kindOf } from './kinds'
 import { JUST_START } from './olderSteps'
-import { type Bigger, firstStep, makeStep, missesInARow, nextStep, suits } from './steps'
+import { type Bigger, firstStep, isResting, makeStep, missesInARow, nextStep, suits } from './steps'
 import type {
 	EditPatch,
 	Goal,
@@ -155,17 +156,29 @@ type Ended = 'succeeded' | 'failed' | 'removed'
 function followUp(state: NudgeState, step: Goal, ended: Ended, ctx: DecideContext): NudgeEvent[] {
 	const parent = step.parentId ? state.goals[step.parentId] : undefined
 	if (parent?.status !== 'split') return []
-	const after = { ...state, goals: { ...state.goals, [step.id]: { ...step, status: ended } } }
-	if (openSteps(after.goals, parent.id).length) return []
+	const missed = step.startedAt ? 'ran-out-of-time' : 'never-started'
+	const ending: Goal = { ...step, status: ended, cause: ended === 'failed' ? missed : null }
+	const after = { ...state, goals: { ...state.goals, [step.id]: ending } }
+	if (openSteps(after.goals, parent.id).length || isResting(parent.id, after)) return []
+	return bringUpNext(after, parent, ended === 'succeeded', ctx)
+}
 
+/** Picks the next step of something bigger and puts it on the list. `state` has none open for it. */
+function bringUpNext(
+	state: NudgeState,
+	parent: Goal,
+	didItWork: boolean,
+	ctx: DecideContext,
+): NudgeEvent[] {
+	if (isNotForAList(parent, state)) return []
 	const about = { goalId: parent.id, at: ctx.now.toISOString() }
-	const next = nextStep(parent, after, ended === 'succeeded')
+	const next = nextStep(parent, state, didItWork)
 	if (!next) {
 		const card = isThatAllCard(parent.title, ctx)
 		return [{ id: ctx.newId(), type: 'asked', card, auto: true, ...about }]
 	}
 	const card = chosenStepCard(parent.title, next, ctx)
-	const missesBefore = missesInARow(parent.id, after)
+	const missesBefore = missesInARow(parent.id, state)
 	return [
 		{ id: ctx.newId(), type: 'asked', card, auto: true, ...about },
 		{
@@ -202,6 +215,7 @@ function betterStep(
 		at: ctx.now.toISOString(),
 		type: 'removed',
 		goalId: step.id,
+		ifOpen: true,
 	}
 	return [removed, ...followUp(result.state, step, 'removed', ctx)]
 }
@@ -244,8 +258,11 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 	switch (command.type) {
 		case 'dump':
 		case 'import': {
-			if (!command.drafts.length) return no('There was nothing to untangle there.')
-			const goals = draftsToGoals(command.drafts, state, ctx)
+			// The screen sets these aside first. This is for any that the AI put into other words, and for
+			// a list from the first version of Nudge.
+			const drafts = command.drafts.filter(({ title }) => !distressIn(title))
+			if (!drafts.length) return no('There was nothing to untangle there.')
+			const goals = draftsToGoals(drafts, state, ctx)
 			return {
 				ok: true,
 				events: [
@@ -329,7 +346,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				(g) =>
 					['shaping', 'ready', 'agreed'].includes(g.status) &&
 					g.smart.dueAt !== null &&
-					Date.parse(g.smart.dueAt) <= ctx.now.getTime(),
+					Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
+					!isNotForAList(g, state),
 			)
 			for (const goal of overdue) {
 				const fresh = current.goals[goal.id]
@@ -358,9 +376,10 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'reflect': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
-			// A bigger thing has another way in by now, and two at once would be a lot.
+			// A bigger thing has another way in by now, and two at once would be a lot. Or it's resting.
 			const hasAnotherWayIn =
-				goal.parentId !== null && openSteps(state.goals, goal.parentId).length > 0
+				goal.parentId !== null &&
+				(openSteps(state.goals, goal.parentId).length > 0 || isResting(goal.parentId, state))
 			const retry =
 				command.retry && goal.status === 'failed' && !hasAnotherWayIn
 					? retryFor(goal, command.reflection, ctx)
@@ -385,7 +404,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			const card = isThatAllCard(goal.title, ctx)
 			const thatsAll = card.options.find(({ effect }) => effect.kind === 'complete')
 			return check(state, [
-				...openSteps(state.goals, goal.id).map(({ id }) => event({ type: 'removed', goalId: id })),
+				...openSteps(state.goals, goal.id).map(({ id }) =>
+					event({ type: 'removed', goalId: id, ifOpen: true }),
+				),
 				event({ type: 'asked', goalId: goal.id, card, auto: true }),
 				event({
 					type: 'answered',
@@ -403,13 +424,12 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
 			const dueAt = guessLookAgain(kindOf(goal), ctx.now, ctx.calibration)
+			const needsAStep =
+				goal.status === 'split' && !goal.card && !openSteps(state.goals, goal.id).length
+			const kept = { ...goal, guesses: { ...goal.guesses, dueAt: 'unsure' as const } }
 			return check(state, [
-				event({
-					type: 'reshaped',
-					goalId: goal.id,
-					patch: { dueAt },
-					guesses: { ...goal.guesses, dueAt: 'unsure' },
-				}),
+				event({ type: 'reshaped', goalId: goal.id, patch: { dueAt }, guesses: kept.guesses }),
+				...(needsAStep ? bringUpNext(state, kept, false, ctx) : []),
 			])
 		}
 
@@ -427,7 +447,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				const goals = draftsToGoals([asAnotherKind(goal, change, kind, ctx.now)], state, ctx)
 				return check(state, [
 					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
-					event({ type: 'removed', goalId: goal.id }),
+					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
 				])
 			}
 			if (isSplit) {

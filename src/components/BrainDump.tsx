@@ -4,14 +4,16 @@ import { type FormEvent, useState } from 'react'
 export const NEW_THOUGHT_ID = 'new-thought'
 
 interface Props {
+	/** What's in the box. It's kept outside so that words can be put back in it. */
+	text: string
+	onType: (text: string) => void
 	onDump: (text: string) => Promise<void>
 	ai: boolean
 	/** Shown big and first when the list is empty. */
 	first: boolean
 }
 
-export function BrainDump({ onDump, ai, first }: Props) {
-	const [text, setText] = useState('')
+export function BrainDump({ text, onType, onDump, ai, first }: Props) {
 	const [busy, setBusy] = useState(false)
 
 	const submit = async (e?: FormEvent) => {
@@ -20,7 +22,6 @@ export function BrainDump({ onDump, ai, first }: Props) {
 		setBusy(true)
 		try {
 			await onDump(text.trim())
-			setText('')
 		} finally {
 			setBusy(false)
 		}
@@ -37,7 +38,7 @@ export function BrainDump({ onDump, ai, first }: Props) {
 			<textarea
 				id={NEW_THOUGHT_ID}
 				value={text}
-				onChange={(e) => setText(e.target.value)}
+				onChange={(e) => onType(e.target.value)}
 				onKeyDown={(e) => {
 					if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit()
 				}}

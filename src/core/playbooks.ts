@@ -656,6 +656,20 @@ const JOBS: Playbook[] = [
 	},
 	{
 		kind: 'job',
+		// "look for a new flat", "flat hunting"
+		matches:
+			/^(?:find|look for|look at|get|rent|buy|view|search for) (?:a|another|somewhere) (?:\w+ ){0,2}(?:flat|house|bungalow|place to live)\b(?! ?(?:plant|phone|warming|party|sitter))|\b(?:flat|house)[- ]hunt(?:ing)?\b|^(?:a )?new (?:flat|house)$/i,
+		sign: 'I have the keys',
+		steps: () => [
+			step('Write down three things it must have', 5, 'Three are written down'),
+			step('Write down the most I can pay each month', 5, 'The number is written down'),
+			step('Save one advert I like', 10, 'One is saved'),
+			step('Ask to see one place', 10, 'I’ve asked'),
+		],
+		again: () => [step('Look through today’s new adverts', 10, 'I’ve seen what’s new')],
+	},
+	{
+		kind: 'job',
 		matches: /\b(?:tax|taxes)\b/i,
 		sign: 'It’s sent, and I know what I owe',
 		steps: (title) => [
@@ -781,7 +795,7 @@ const JOBS: Playbook[] = [
 	{
 		kind: 'job',
 		matches:
-			/\b(?:damp|mould|leak(?:ing|y)?|boiler|roof|gutters?|broken|radiators?|heating|drains?|cracked|noise|not working|stopped working|repairs?)\b/i,
+			/\b(?:damp|mould|leak(?:ing|y|s)?|drip(?:ping|py|s)?|taps?|boiler|roof|gutters?|broken|radiators?|heating|drains?|cracked|noise|not working|stopped working|repairs?)\b/i,
 		sign: 'It’s fixed, and it has stayed fixed',
 		steps: () => [
 			step('Take a photo of the problem', 2, 'There’s a photo on my phone'),
@@ -839,7 +853,8 @@ const JOBS: Playbook[] = [
 	{
 		kind: 'job',
 		matches:
-			/\b(?:clean|tidy|cleaning|tidying|house|flat|kitchen|bathroom|bedroom|room|fridge|oven|a tip|a mess)\b/i,
+			// A room by itself, or something about tidying. "Measure the kitchen" is neither.
+			/\b(?:clean|tidy|cleaning|tidying|a tip|a mess|messy)\b|^(?:(?:sort|sort out|do|clear|blitz) )?(?:the |my |our )?(?:whole )?(?:house|flat|kitchen|bathroom|bedroom|living room|spare room|room|fridge|oven)$/i,
 		sign: 'It looks clear when I walk in',
 		steps: () => [
 			CLEAR_A_SURFACE,

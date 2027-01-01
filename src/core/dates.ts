@@ -57,11 +57,40 @@ const NUMBER_WORDS: Record<string, number> = {
 	twelve: 12,
 }
 
+/** "the twelfth", "the 20th", "the twenty-first". */
+const TENS = [
+	'',
+	'first',
+	'second',
+	'third',
+	'fourth',
+	'fifth',
+	'sixth',
+	'seventh',
+	'eighth',
+	'ninth',
+]
+const ORDINALS = [
+	...TENS,
+	...['tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth'],
+	...['seventeenth', 'eighteenth', 'nineteenth', 'twentieth'],
+	...TENS.slice(1).map((ones) => `twenty[- ]${ones}`),
+	...['thirtieth', 'thirty[- ]first'],
+]
+const ORDINAL = `(?:\\d{1,2}(?:st|nd|rd|th)|${ORDINALS.slice(1).reverse().join('|')})`
+/** "On the second floor" and "for the first time" aren't days. */
+const NOT_A_DAY =
+	'(?! (?:floor|time|page|street|birthday|go|half|year|week|class|chapter|one|attempt)\\b)'
+const dayNumber = (said: string) =>
+	Number.parseInt(said, 10) || ORDINALS.findIndex((word) => new RegExp(`^${word}$`, 'i').test(said))
+
+const TOMORROW = 'tomorrow|tomorow|tommorow|tommorrow|tmrw|tmw|tomoz'
+
 const LEAD = '(?:by|before|on|for|due|until|from|in|at)\\s+(?:the\\s+)?'
 const MUST_LEAD = '(?:by|before|on|for|due|until)\\s+(?:the\\s+)?'
 const MONTH = `(?:${MONTHS.map((m) => (m.length > 4 ? `${m.slice(0, 3)}${m === 'september' ? 't?' : ''}(?:${m.slice(3)})?` : m)).join('|')})`
 const WEEKDAY = '(?:sun|mon|tues|wednes|thurs|fri|satur)day'
-const SHORT_WEEKDAY = '(?:mon|tues?|weds?|thur?s?|fri|sat|sun)'
+const SHORT_WEEKDAY = '(?:mon|tues?|weds?|thur?s?|fri|sat|sun)(?! (?:nav|cream|hat|lounger)s?\\b)'
 const COUNT = `\\d{1,2}|${Object.keys(NUMBER_WORDS)
 	.sort((a, b) => b.length - a.length)
 	.join('|')}`
@@ -84,6 +113,17 @@ const lastDayOf = (year: number, month: number) => endOfDay(new Date(year, month
 function nextTime(month: number, day: number, now: Date): Date {
 	const thisYear = endOfDay(new Date(now.getFullYear(), month, day))
 	return thisYear > now ? thisYear : endOfDay(new Date(now.getFullYear() + 1, month, day))
+}
+
+/**
+ * A day and a month, this year or next if no year was given. Null for the 31st of February, which
+ * would otherwise quietly become the 3rd of March.
+ */
+function realDay(day: number, month: number, year: string | undefined, now: Date): Date | null {
+	const due = year
+		? endOfDay(new Date(2000 + (Number(year) % 100), month, day))
+		: nextTime(month, day, now)
+	return due.getDate() === day && due.getMonth() === month ? due : null
 }
 
 const monthIndex = (word: string) =>
@@ -123,26 +163,32 @@ function readSeason(season: string, isWhole: boolean, now: Date): Date {
 const RULES: Rule[] = [
 	{
 		pattern: phrase(
-			`(?:${LEAD})?(today|tonight|tomorrow|this (?:morning|afternoon|evening))${PART_OF_DAY}`,
+			`(?:${LEAD})?(today|tonight|${TOMORROW}|this (?:morning|afternoon|evening))${PART_OF_DAY}`,
 		),
-		read: ([, named = ''], now) => endOfDay(now, named.toLowerCase() === 'tomorrow' ? 1 : 0),
+		read: ([, named = ''], now) => endOfDay(now, /^to?mo?[mr]|^tmw/i.test(named) ? 1 : 0),
 	},
 	{
-		// "31 January", "the 3rd of May", "14/3", "the 20th".
+		// "18/1", "by 1/2/27", day first as in the UK. By itself, "1/2" is more likely to be a half.
 		pattern: phrase(
-			`(?:${LEAD})?(?:the\\s+)?(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})|(${MONTH})\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)(?:\\s+(20\\d\\d))?`,
+			`(?:(${LEAD})|(?!1\\/[234]|2\\/3|3\\/4|24\\/7))(\\d{1,2})\\/(\\d{1,2})(?:\\/((?:20)?\\d\\d))?(?! (?:of|a|cup)\\b)`,
+		),
+		read: ([, , day = '', month = '', year], now) =>
+			realDay(Number(day), Number(month) - 1, year, now),
+	},
+	{
+		// "31 January", "the 3rd of May", "the twelfth of June".
+		pattern: phrase(
+			`(?:${LEAD})?(?:the\\s+)?(?:(${ORDINAL}|\\d{1,2})\\s+(?:of\\s+)?(${MONTH})|(${MONTH})\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)(?:\\s+(20\\d\\d))?`,
 		),
 		read: ([, dayFirst, monthAfter, monthFirst, dayAfter, year], now) => {
-			const day = Number(dayFirst ?? dayAfter)
-			const month = monthIndex(monthAfter ?? monthFirst ?? '')
-			if (day < 1 || day > 31) return null
-			return year ? endOfDay(new Date(Number(year), month, day)) : nextTime(month, day, now)
+			const day = dayNumber(dayFirst ?? dayAfter ?? '')
+			return realDay(day, monthIndex(monthAfter ?? monthFirst ?? ''), year, now)
 		},
 	},
 	{
-		pattern: phrase(`(?:by|before|on|for|due|until|from)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)`),
-		read: ([, day], now) => {
-			const wanted = Number(day)
+		pattern: phrase(`(?:by|before|on|for|due|until|from)\\s+(?:the\\s+)?(${ORDINAL})${NOT_A_DAY}`),
+		read: ([, day = ''], now) => {
+			const wanted = dayNumber(day)
 			for (let ahead = 0; ahead < 3 && wanted <= 31; ahead++) {
 				const due = endOfDay(new Date(now.getFullYear(), now.getMonth() + ahead, wanted))
 				if (due.getDate() === wanted && due > now) return due
@@ -169,29 +215,35 @@ const RULES: Rule[] = [
 	},
 	{
 		pattern: phrase(
-			`(?:with)?in (?:about |the next )?(${COUNT}) (day|week|month|year)s?(?:'|’)?(?: time)?`,
+			`(?:with)?in (?:about |the next )?(${COUNT}) (day|week|fortnight|month|year)s?(?:'|’)?(?: time)?`,
 		),
 		read: ([, count = '', unit = ''], now) => {
 			const amount = NUMBER_WORDS[count.toLowerCase()] ?? Number(count)
 			const span = unit.toLowerCase()
-			if (span === 'day' || span === 'week')
-				return endOfDay(now, span === 'week' ? amount * 7 : amount)
+			const days = { day: 1, week: 7, fortnight: 14 }[span]
+			if (days) return endOfDay(now, amount * days)
 			const months = now.getMonth() + (span === 'year' ? amount * 12 : amount)
 			const last = new Date(now.getFullYear(), months + 1, 0).getDate()
 			return endOfDay(new Date(now.getFullYear(), months, Math.min(now.getDate(), last)))
 		},
 	},
 	{
-		// Short forms need a word such as "by" in front: "sun cream" and "sat nav" aren't days.
+		// "a week on Friday"
+		pattern: phrase(`(?:a )?week on (${WEEKDAY})`),
+		read: ([, day = ''], now) => endOfDay(nextWeekday(day, false, now), 7),
+	},
+	{
+		// Short forms need a word such as "by" or "this" in front: "sun cream" and "sat nav" aren't days.
 		pattern: phrase(
-			`(?:(?:${LEAD})?(this |next )?(${WEEKDAY})|${MUST_LEAD}(this |next )?(${SHORT_WEEKDAY}))${PART_OF_DAY}`,
+			`(?:(?:${LEAD})?(this |next )?(${WEEKDAY})|(?:${MUST_LEAD}|(?=this |next ))(this |next )?(${SHORT_WEEKDAY}))${PART_OF_DAY}`,
 		),
 		read: ([, which, day, whichShort, shortDay], now) =>
 			nextWeekday(day ?? shortDay ?? '', /next/i.test(which ?? whichShort ?? ''), now),
 	},
 	{
 		pattern: phrase(
-			`(by|before|in|until)\\s+(?:the\\s+)?((?:end|start|beginning|middle) of\\s+)?(${MONTH})(?:\\s+(20\\d\\d))?`,
+			// "due end of Jan" and "end of Jan" need no other word, but "march" and "may" by themselves do.
+			`(?=(?:by|before|in|until|due|end|start|beginning|middle)\\b)(?:(by|before|in|until|due)\\s+)?(?:the\\s+)?((?:end|start|beginning|middle) of\\s+)?(${MONTH})(?:\\s+(20\\d\\d))?`,
 		),
 		lasting: true,
 		read: ([, lead = '', part = '', month = '', year], now) => {
@@ -273,6 +325,14 @@ export function findDue(text: string, now: Date): Due | null {
 	}
 	return null
 }
+
+/** What a day looks like, whether or not it's one Nudge can make sense of: "by 31 Feb", "the 45th". */
+const LOOKS_LIKE_A_DAY = new RegExp(
+	`\\b(?:\\d{1,2}(?:st|nd|rd|th)? (?:of )?${MONTH}|(?:by|before|due|on) (?:the )?${ORDINAL}${NOT_A_DAY}|(?:by|before|due|on) \\d{1,2}[/.]\\d{1,2})\\b`,
+	'i',
+)
+
+export const looksLikeADay = (text: string) => LOOKS_LIKE_A_DAY.test(text)
 
 /** "today", "tomorrow", "Friday", "Friday 14 November". */
 export function describeDue(dueAt: string | Date, now: Date): string {

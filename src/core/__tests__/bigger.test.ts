@@ -3,6 +3,7 @@ import { calibrate } from '../calibration'
 import { isTimeToLookAgain, whereItStands } from '../guess'
 import { apply, listGoals, replay } from '../journal'
 import { kindOf } from '../kinds'
+import { missesToShow } from '../misses'
 import { curateNudges, moreDueSoon, readyGoals } from '../nudges'
 import { quietProgress } from '../progress'
 import type { Goal } from '../types'
@@ -18,6 +19,9 @@ const finish = (s: Session, goal: Goal, outcome: 'succeeded' | 'failed') =>
 
 const change = (s: Session, title: string, what: object) =>
 	s.run({ type: 'edit', goalId: s.goal(title).id, patch: {}, ...what })
+
+const missesOf = (s: Session, title: string) =>
+	listGoals(s.state(), (g) => g.parentId === s.goal(title).id && g.status === 'failed')
 
 describe('what goes on a note', () => {
 	it('is only ever a quick task or a step', () => {
@@ -72,6 +76,7 @@ describe('the next step', () => {
 			if (!bigger) throw new Error('Nothing heard')
 			for (const outcome of ['failed', 'succeeded', 'failed', 'failed', 'succeeded'] as const) {
 				const step = s.stepOf(bigger.title)
+				s.run({ type: 'agree', goalId: step.id })
 				finish(s, step, outcome)
 				expect(s.goal(bigger.title)).toMatchObject({ status: 'split', card: null })
 				expect(s.stepOf(bigger.title).title).not.toBe(step.title)
@@ -152,6 +157,79 @@ describe('the next step', () => {
 	})
 })
 
+describe('a word about the house', () => {
+	it.each([
+		['the kitchen tap is dripping', 'Take a photo of the problem'],
+		['look for a new flat', 'Write down three things it must have'],
+		['the kitchen is a tip', 'Put on a song and clear one surface'],
+	])('only means tidying when it’s about tidying: %s', (text, first) => {
+		const s = session()
+		s.dump(text)
+		expect(readyGoals(s.state()).map(({ title }) => title)).toEqual([first])
+	})
+})
+
+describe('something left alone', () => {
+	/** Opens Nudge on each of these days. */
+	const openOn = (s: Session, days: number[]) => {
+		for (const day of days) {
+			s.setNow(at(day))
+			s.run({ type: 'expire' })
+		}
+	}
+
+	it('brings up no more steps once two in a row were never started', () => {
+		const s = session()
+		s.dump('get fit')
+		openOn(s, [5, 12, 15, 20, 27])
+		expect(missesOf(s, 'Get fit')).toHaveLength(2)
+		expect(readyGoals(s.state())).toEqual([])
+	})
+
+	it('carries on when a step was at least started', () => {
+		const s = session()
+		s.dump('get fit')
+		for (const day of [5, 12, 20]) {
+			s.run({ type: 'agree', goalId: s.stepOf('Get fit').id })
+			openOn(s, [day])
+		}
+		expect(s.stepOf('Get fit').status).toBe('ready')
+	})
+
+	it('gets a step again when it’s still wanted', () => {
+		const s = session()
+		s.dump('get fit')
+		openOn(s, [5, 12, 29])
+		expect(isTimeToLookAgain(s.goal('Get fit'), at(29))).toBe(true)
+		s.run({ type: 'keepWanting', goalId: s.goal('Get fit').id })
+		expect(s.stepOf('Get fit').status).toBe('ready')
+		expect(isTimeToLookAgain(s.goal('Get fit'), at(29))).toBe(false)
+	})
+
+	it('doesn’t come back through “try again” either', () => {
+		const s = session()
+		s.dump('get fit')
+		openOn(s, [5, 12])
+		const missed = missesOf(s, 'Get fit').at(-1)
+		s.run({ type: 'reflect', goalId: missed?.id ?? '', reflection: {}, retry: true })
+		expect(readyGoals(s.state())).toEqual([])
+	})
+
+	it('never comes to more than one miss to look at, with the rest to put back or leave', () => {
+		const s = session()
+		s.dump('call mum\ntext Jo\nring the bank\nemail Sam\nget fit\nsort the garage')
+		openOn(s, [30])
+		const { toLookAt, wentBy } = missesToShow(s.state())
+		expect(toLookAt).toHaveLength(1)
+		expect(wentBy.map(({ title }) => title)).toEqual(
+			expect.arrayContaining(['Call mum', 'Text Jo']),
+		)
+		for (const { id } of toLookAt)
+			s.run({ type: 'reflect', goalId: id, reflection: {}, retry: false })
+		expect(missesToShow(s.state()).toLookAt).toEqual([])
+	})
+})
+
 describe('a long-term goal', () => {
 	it('never fails, and never ends by itself, however long it’s left', () => {
 		const s = session()
@@ -162,7 +240,7 @@ describe('a long-term goal', () => {
 		}
 		for (const title of ['Get fit', 'Learn Spanish by Christmas']) {
 			expect(s.goal(title).status).toBe('split')
-			expect(s.stepOf(title).status).toBe('ready')
+			expect(missesOf(s, title)).toHaveLength(2)
 		}
 	})
 

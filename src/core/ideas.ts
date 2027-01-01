@@ -1,4 +1,5 @@
-import { findDue } from './dates'
+import { ANY_ACTION, actionFrom, startsWithVerb } from './actions'
+import { findDue, looksLikeADay } from './dates'
 
 /**
  * Hears the separate things in a brain dump, typed or spoken: lists, sentences, and rambles held
@@ -6,37 +7,113 @@ import { findDue } from './dates'
  * words with nothing to do in them.
  */
 
-/** Words that usually start an action. Used to split "call mum and book the dentist". */
-const VERBS =
-	'apply|arrange|ask|assemble|bake|back up|book|bring|buy|call|cancel|change|charge|chase|check|choose|clean|clear|collect|cook|cut|deal with|declutter|decide|decorate|descale|do|donate|draft|drive|drop|dust|email|empty|feed|file|fill in|fill out|find|finish|fix|fold|get|give|go|hang|hoover|host|invite|iron|learn|look|make|measure|meet|mend|message|mop|move|order|organi[sz]e|pack|paint|pay|phone|pick|plan|post|practi[cs]e|prep|prepare|print|put|read|redo|register|remind|renew|repair|replace|reply|research|return|review|revise|ring|save|schedule|see|sell|send|set up|shower|sign|sort|speak to|start|stop|study|submit|sweep|take|talk to|tell|text|throw|tidy|transfer|unblock|unload|update|vacuum|visit|walk|wash|watch|water|wipe|write'
+const either = (...phrases: string[]) => `(?:${phrases.join('|')})`
 
-/** What people say before the thing itself: "ugh I really need to". */
-const SPOKEN =
-	'(?:oh|and|also|plus|then|ugh|argh|um+|uh+|er+m*|hm+|like|well|ok|okay|so|right|yeah|basically|anyway|maybe|perhaps|probably|honestly|really|still|finally|actually|just|but)[,\\s]+'
-const MEANING_TO =
-	"(?:i(?:'ve| have)? (?:(?:really|still|just|also|probably|definitely|so) )*(?:need|have|ought|want|must|should|gotta|got|had better|would like|would love|hope|wish|plan|keep meaning|keep forgetting|been meaning|been wanting)(?: to)?|i(?:'m| am) (?:(?:really|still|also) )*(?:meant|supposed|trying|hoping|going) to|i(?:'d| would) (?:really )?(?:like|love) to|i(?:'ve| have) (?:also |still |really )?got to|(?:need|want|have|got|ought|trying|hoping) to|(?:gotta|must|should)|(?:remember|don't forget|can't forget|mustn't forget) to|(?:i )?(?:keep )?(?:forgetting|meaning) to|(?:i(?:'ve| have) )?been (?:thinking|meaning) (?:(?:that )?i (?:really )?(?:need|should|ought|want)(?: to)?|to|about)|(?:i think |i guess )i (?:really |probably )?(?:need|should|ought|want|have)(?: to)?|i think|i guess|we(?:'ve| have)? (?:really |still |also )?(?:need|have|got|ought|should|must)(?: to)?|there(?:'s| is| are)(?: also| still)?)\\s+"
-const BEFORE_THE_THING = new RegExp(`^(?:${SPOKEN}|${MEANING_TO})`, 'i')
+/** Said on the way to the thing itself: "ugh, well, I really need to". */
+const FILLER = either(
+	'oh|and|also|plus|then|so|but|like|well|right|ok|okay|yeah',
+	'ugh|argh|um+|uh+|er+m*|hm+',
+	'basically|anyway|maybe|perhaps|probably|honestly|really|still|finally|actually|just',
+)
+const SOFTLY = '(?:(?:really|still|just|also|probably|definitely|so) )*'
 
-/** Nothing to do in any of these, so they aren't made into goals unless there's nothing else. */
-const JUST_TALK =
-	/^(?:i (?:just )?(?:don't|do not) know(?: where to (?:start|begin)| what to do(?: first)?)?|(?:i(?:'ve| have) )?no idea where to start|i (?:just )?never (?:seem to )?(?:get|got) (?:round|around) to (?:it|them|that|any of it)|(?:i keep )?(?:forgetting|putting it off)|i(?:'m| am) (?:so |really |just )?(?:behind|overwhelmed|tired|knackered|stuck|always tired)|it(?:'s| is) (?:all )?(?:too much|a lot)|where do i (?:even )?start|what else|that's (?:it|all|everything)|etc|and so on|i think|i guess|help|hi|hello|(?:(?:so|yeah|yep|right|ok|okay|ugh|argh|um+|well|oh|and|but|anyway|basically|like)[,\s]*)+)$/i
+/** Ways of saying there's something to do, each with an example. They come off the front of a name. */
+const MEANING_TO = either(
+	// "I really need to", "I should probably", "I've been meaning to", "I keep forgetting to"
+	`i(?:'ve| have)? ${SOFTLY}(?:need|have|ought|want|must|should|gotta|got|had better|would like|would love|hope|wish|plan|keep meaning|keep forgetting|been meaning|been wanting)(?: to)?`,
+	// "I'm supposed to"
+	`i(?:'m| am) ${SOFTLY}(?:meant|supposed|trying|hoping|going) to`,
+	// "I'd love to", "I'd really like to"
+	`i(?:'d| would) ${SOFTLY}(?:like|love) to`,
+	// "I've still got to"
+	`i(?:'ve| have) ${SOFTLY}got to`,
+	// "need to", "must"
+	'(?:need|want|have|got|ought|trying|hoping) to|gotta|must|should',
+	// "I mustn't forget to", "don't let me forget", "remember to"
+	"(?:i )?(?:mustn't|must not|can't|cannot|don't|do not|better not) (?:let me )?forget(?: to| about)?",
+	'remember to|(?:i )?(?:keep )?(?:forgetting|meaning) to',
+	// "please remind me to", "can you remind me about"
+	'(?:(?:please|can you|could you|nudge) )*remind me(?: to| about| that)?(?: please)?',
+	// "I've been thinking about"
+	"(?:i(?:'ve| have) )?been (?:thinking|meaning) (?:(?:that )?i (?:really )?(?:need|should|ought|want)(?: to)?|to|about)",
+	// "I think I should", "I guess"
+	'(?:i think |i guess )(?:i (?:really |probably )?(?:need|should|ought|want|have)(?: to)?)?|i think|i guess',
+	// "we need to"
+	`we(?:'ve| have)? ${SOFTLY}(?:need|have|got|ought|should|must)(?: to)?`,
+	// "there's still"
+	"there(?:'s| is| are)(?: also| still)?",
+)
+const BEFORE_THE_THING = new RegExp(`^(?:${FILLER}[,\\s]+|${MEANING_TO}\\s+)`, 'i')
 
-const STARTS_WITH_VERB = new RegExp(`^(?:${VERBS})\\b`, 'i')
-export const startsWithVerb = (title: string) => STARTS_WITH_VERB.test(title)
-
-const AGAIN =
-	"(?:(?:i|we)(?:'ve|'m|'d|'ll| have| am| still| really| also| need| should| must| want| keep| haven't| never| don't| just| gotta| ought| had| could)\\b|(?:need|got|have|remember|want) to\\b|there(?:'s| is| are)\\b|(?:the|my|our) [\\w'’]+ (?:needs?|is|are|wants?|has|have)\\b|[\\w'’]+ (?:is|are|needs?) (?:a|an|all|so|really|too|still|new|being)\\b)"
-const CONNECTED = '(?:and|but|so|plus|also|then|oh|maybe|anyway|basically)'
-/** "…about the loan and the kids need new shoes and I still haven't…" */
-const NEW_THOUGHT = new RegExp(`[,\\s]+(?:${CONNECTED}[,\\s]+)+(?=${AGAIN})`, 'i')
-/** "…, oh and mum's birthday" is always something else. */
-const OH_AND = /[,\s]+(?:and[,\s]+)?oh[,\s]+(?:yeah[,\s]+)?(?:and\s+)?/i
-const NEW_THOUGHT_THERE = /\s+(?=there(?:'s|’s| is| are) (?:the|my|all|still)\b)/i
-/** Splits on "and", "then" and commas only when an action follows, so "salt and pepper" stays. */
-const NEW_ACTION = new RegExp(
-	`[,\\s]+(?:${CONNECTED}[,\\s]+)+(?=(?:${VERBS})\\b)|\\s*,\\s*(?=(?:${VERBS})\\b)`,
+/** "I still haven't booked", "never got round to booking": what comes next is still to do. */
+const NOT_DONE_YET = new RegExp(
+	`^(?:(?:i|we) )?(?:still |really )*${either(
+		"haven't|have not|hasn't|never|didn't",
+	)} (?:even |yet |actually )?(?:(?:got|gotten|get|been) (?:round|around) to )?(\\w+)\\s+`,
 	'i',
 )
+
+/** Nothing to do in any of these, so they aren't made into goals unless there's nothing else. */
+const JUST_TALK = new RegExp(
+	`^${either(
+		// "I don't know where to start"
+		"i (?:just )?(?:don't|do not) know(?: where to (?:start|begin)| what to do(?: first)?| when| how)?",
+		"(?:i(?:'ve| have) )?no idea where to start|where do i (?:even )?start",
+		// "I never get round to it"
+		'i (?:just )?never (?:seem to )?(?:get|got) (?:round|around) to (?:it|them|that|any of it)',
+		'(?:i keep )?(?:forgetting|putting it off)',
+		// "I'm so behind", "it's all too much", "today has been a lot"
+		"i(?:'m| am) (?:so |really |just )?(?:behind|overwhelmed|tired|knackered|stuck|always tired)",
+		"(?:it(?:'s| is)|(?:today|this week|work|everything)(?:'s| is| has been| was)) (?:all |just |been )*(?:too much|a lot|mad|manic)",
+		// "what else", "that's it"
+		"what else|that's (?:it|all|everything)|etc|and so on|i think|i guess|help|hi|hello",
+		// "ok, right, so"
+		'(?:(?:so|yeah|yep|right|ok|okay|ugh|argh|um+|well|oh|and|but|anyway|basically|like)[,\\s]*)+',
+	)}$`,
+	'i',
+)
+
+/** "and then", "but honestly" */
+const JOINED_BY =
+	'[,\\s]+(?:(?:and|but|so|plus|also|then|oh|maybe|anyway|basically)[,\\s]+)+(?:(?:honestly|actually|really|probably)[,\\s]+)*'
+
+/** How a fresh thought about what someone has to do begins: "I should", "I'd love to". */
+const SOMEONE_HAS_TO = either(
+	"(?:i|we)(?:'ve|'m|'d|'ll| have| am| still| really| also| need| should| must| want| keep| haven't| never| don't| just| gotta| ought| had| could)\\b",
+	// "Jess wants me to"
+	"(?:my |our |the )?[\\w']+ (?:wants|needs|asked|told|keeps asking|expects) (?:me|us) to\\b",
+)
+/** How a fresh thought about something else begins. */
+const SOMETHING_NEEDS = either(
+	// "remember to"
+	'(?:need|got|have|remember|want) to\\b',
+	"there(?:'s| is| are)\\b",
+	// "the kids need", "the car is"
+	"(?:the|my|our) [\\w']+ (?:needs?|is|are|wants?|has|have)\\b",
+	// "Leo needs new"
+	"[\\w']+ (?:is|are|needs?) (?:a|an|all|so|really|too|still|new|being)\\b",
+)
+/** A comma by itself is enough before one of these: "…a lot, I need to eat, the cat needs worming". */
+const AFTER_A_COMMA = either(
+	`i(?:'ve| have)? ${SOFTLY}(?:need|should|must|want|ought|gotta|got to|have to|haven't|keep)\\b`,
+	"i(?:'d| would) (?:really )?(?:like|love) to\\b",
+	`we(?:'ve)? ${SOFTLY}(?:need|should|must|have to|got to)\\b`,
+	"(?:the|my|our|[\\w']+'s) [\\w']+ needs?\\b",
+)
+/** "…about the loan and the kids need new shoes and I still haven't…" */
+const NEW_THOUGHT = new RegExp(
+	`${JOINED_BY}(?=${either(SOMEONE_HAS_TO, SOMETHING_NEEDS)})|\\s*,\\s*(?=${AFTER_A_COMMA})`,
+	'i',
+)
+/** "When I get paid, I need to…" and "if it's dry, we should…" are one thought. */
+const ONLY_HALF_A_THOUGHT =
+	/^(?:\W*(?:and|but|so|then) )*(?:if|when|once|before|after|since|because|as|while|until|unless|whenever|now|by|on|in|at)\b[^,]*$/i
+/** "…, oh and mum's birthday" is always something else. */
+const OH_AND = /[,\s]+(?:and[,\s]+)?oh[,\s]+(?:yeah[,\s]+)?(?:and\s+)?/i
+/** "…the car there's all the washing" */
+const NEW_THOUGHT_THERE = /\s+(?=there(?:'s| is| are) (?:the|my|all|still)\b)/i
+/** Splits on "and", "then" and commas only when an action follows, so "salt and pepper" stays. */
+const NEW_ACTION = new RegExp(`${JOINED_BY}(?=${ANY_ACTION}\\b)|\\s*,\\s*(?=${ANY_ACTION}\\b)`, 'i')
 /** "and hoover it" means nothing once it's away from what "it" is. */
 const NEEDS_WHAT_CAME_BEFORE = /^\S+\s+(?:\S+\s+)?(?:it|them|him|her)\b|\b(?:it|them|one|ones)$/i
 
@@ -50,13 +127,18 @@ const SENTENCE_END = /(?<!\b(?:mr|mrs|ms|dr|st|vs|e\.g|i\.e|approx))(?<=[.!?…]
 const MOST_WORDS_IN_A_FRAGMENT = 4
 
 /** Splits at each place `where` matches, unless what follows belongs to what came before. */
-function splitAt(text: string, where: RegExp, belongs: (next: string, joint: string) => boolean) {
+function splitAt(
+	text: string,
+	where: RegExp,
+	belongs: (next: string, joint: string, before: string) => boolean = () => false,
+) {
 	const parts: string[] = []
 	const anywhere = new RegExp(where.source, 'gi')
 	let start = 0
-	for (const match of text.matchAll(anywhere)) {
+	// A curly apostrophe takes up the same room as a straight one, so the places still match.
+	for (const match of plainQuotes(text).matchAll(anywhere)) {
 		const next = text.slice(match.index + match[0].length)
-		if (belongs(next, text.slice(match.index))) continue
+		if (belongs(next, text.slice(match.index), text.slice(start, match.index))) continue
 		parts.push(text.slice(start, match.index))
 		start = match.index + match[0].length
 	}
@@ -81,22 +163,40 @@ const splitPair = (text: string): string[] => {
 	return one && other ? [one, other] : [text]
 }
 
-/** Breaks a brain dump into separate ideas. */
-export function splitIdeas(text: string): string[] {
-	const ideas = text
+/** Each sentence of a brain dump, with the separate thoughts in it, in the person's own words. */
+export const thoughtsIn = (text: string): { sentence: string; thoughts: string[] }[] =>
+	text
 		.split(/\r?\n|;/)
 		.map((line) => line.replace(/^\s*(?:[-*•·–]|\d+[.)])\s*/, '').trim())
 		.flatMap((line) => line.split(SENTENCE_END))
-		.flatMap((line) => line.split(OH_AND))
-		.flatMap((line) => splitAt(line, NEW_THOUGHT, (_, joint) => IS_A_REASON.test(joint)))
-		.flatMap((line) => line.split(NEW_THOUGHT_THERE))
-		.flatMap((line) =>
-			splitAt(line, NEW_ACTION, (next) => {
-				const [nextAction = ''] = next.split(NEW_ACTION)
-				return NEEDS_WHAT_CAME_BEFORE.test(nextAction)
-			}),
-		)
-		.flatMap(splitFragments)
+		.filter((sentence) => /\S/.test(sentence))
+		.map((sentence) => ({
+			sentence,
+			thoughts: splitAt(sentence, OH_AND)
+				.flatMap((part) =>
+					splitAt(
+						part,
+						NEW_THOUGHT,
+						(_, joint, before) =>
+							IS_A_REASON.test(plainQuotes(joint)) ||
+							(/^\s*,\s*\S/.test(joint) && ONLY_HALF_A_THOUGHT.test(before)),
+					),
+				)
+				.flatMap((part) => splitAt(part, NEW_THOUGHT_THERE))
+				.flatMap((part) =>
+					splitAt(part, NEW_ACTION, (next) => {
+						const [nextAction = ''] = next.split(NEW_ACTION)
+						return NEEDS_WHAT_CAME_BEFORE.test(nextAction)
+					}),
+				)
+				.flatMap(splitFragments)
+				.filter((thought) => /\S/.test(thought)),
+		}))
+
+/** Breaks a brain dump into separate ideas. */
+export function splitIdeas(text: string): string[] {
+	const ideas = thoughtsIn(text)
+		.flatMap(({ thoughts }) => thoughts)
 		.map(cleanIdea)
 		.flatMap(splitPair)
 		.map(startWithCapital)
@@ -108,45 +208,6 @@ export function splitIdeas(text: string): string[] {
 const startWithCapital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 const plainQuotes = (words: string) => words.replace(/’/g, "'")
 
-/** "haven't done my tax return" is still to do. */
-const NOT_DONE_YET =
-	/^(?:i|we) (?:still |really )*(?:haven't|have not|never|didn't) (?:even |yet |actually )?(\w+)\s+/i
-const TO_DO: Record<string, string> = {
-	done: 'do',
-	sent: 'send',
-	paid: 'pay',
-	bought: 'buy',
-	got: 'get',
-	written: 'write',
-	rung: 'ring',
-	told: 'tell',
-	found: 'find',
-	made: 'make',
-	taken: 'take',
-	put: 'put',
-	read: 'read',
-	spoken: 'speak',
-	given: 'give',
-	begun: 'start',
-	started: 'start',
-	replied: 'reply',
-	tidied: 'tidy',
-	applied: 'apply',
-	cancelled: 'cancel',
-	planned: 'plan',
-}
-
-/** "booked" → "book", "renewed" → "renew", "organised" → "organise". */
-function toDo(past: string): string | null {
-	const word = past.toLowerCase()
-	if (TO_DO[word]) return TO_DO[word]
-	return (
-		[word.replace(/ed$/, ''), word.replace(/d$/, '')].find(
-			(verb) => verb !== word && startsWithVerb(verb) && !/\s/.test(verb),
-		) ?? null
-	)
-}
-
 /** Takes off "I need to", trailing punctuation and so on, and starts with a capital. */
 export function cleanIdea(idea: string): string {
 	let words = idea.trim().replace(/\s+/g, ' ')
@@ -156,7 +217,7 @@ export function cleanIdea(idea: string): string {
 		// "Like" and "right" are sometimes all there is.
 		if (before.length < words.length) words = words.slice(before.length)
 		const undone = NOT_DONE_YET.exec(plainQuotes(words))
-		const verb = undone && toDo(undone[1] ?? '')
+		const verb = undone && actionFrom(undone[1] ?? '')
 		if (undone && verb) words = `${verb} ${words.slice(undone[0].length)}`
 	}
 	words = words
@@ -171,7 +232,7 @@ const LEFT_HANGING =
 	/(?:\b(?:about|of|with|to|from|on|at|in|for|every|each|the|a|an|my|our|and|or|this|next|last|until|before|by|is|are|do|make)|^(?:plan|sort|sort out|book|do|get|make|organi[sz]e|see|check|change|move|cancel|for))$/i
 /** After a day, one of these starts a new part. Anything else is a thing the day belongs to. */
 const STARTS_A_NEW_PART =
-	/^(?:at|about|to|for|with|from|and|or|but|so|because|if|when|before|after|by|in|on|around|then|please|latest|asap|as|otherwise|\()/i
+	/^(?:at|about|to|for|with|from|and|or|but|so|because|if|when|before|after|by|in|on|around|then|please|latest|asap|as|otherwise|which|though|although|even|it's|i'm|i've|\()/i
 
 /** "Finish the slides for tomorrow's meeting" has to be done by tomorrow. */
 const FOR_THAT_DAY =
@@ -200,6 +261,8 @@ export function hearWhen(idea: string, now: Date): Heard {
 		.slice(0, at)
 		.trim()
 		.replace(/\s+(?:is|are)$/i, '')
+		// "Apply for that job, closing date 3rd Feb"
+		.replace(/,?\s+(?:the )?(?:closing date|deadline)$/i, '')
 	const after = idea.slice(at + due.phrase.length).trim()
 	const isADeadline = /^(?:by|before|until|due)\b/i.test(due.phrase)
 	if (due.isLasting) {
@@ -213,13 +276,27 @@ export function hearWhen(idea: string, now: Date): Heard {
 	if (/\b(?:every|each)$/i.test(before)) return { title: idea, dueAt: due.dueAt }
 	const isWhatItsAbout =
 		!isADeadline &&
-		(/\babout\b/i.test(before) || (before !== '' && after !== '' && !STARTS_A_NEW_PART.test(after)))
+		(/\babout\b/i.test(before) ||
+			(before !== '' && after !== '' && !STARTS_A_NEW_PART.test(plainQuotes(after))))
 	const when = due.partOfDay ? ` ${PART_OF_DAY[due.partOfDay]}` : ''
 	const title = cleanIdea(`${before}${when} ${after}`)
 	if (isWhatItsAbout || title.length < 2 || LEFT_HANGING.test(cleanIdea(before || after)))
 		return { title: idea, dueAt: null }
 	return { title, dueAt: due.dueAt }
 }
+
+/** The day something happens, when it's in the middle of its name: "Take Leo on Saturday swimming". */
+export function dayInName(title: string, now: Date): Date | null {
+	const due = /\b(?:about|if|whether)\b/i.test(title) ? null : findDue(title, now)
+	return due && /^on\b/i.test(due.phrase) ? due.dueAt : null
+}
+
+/**
+ * Whether someone gave a day that Nudge couldn't make sense of, such as "by 31 Feb". It's still in
+ * the name.
+ */
+export const hasUnreadDay = (title: string, now: Date) =>
+	looksLikeADay(title) && !findDue(title, now)
 
 const PART_OF_DAY: Record<string, string> = {
 	morning: 'in the morning',

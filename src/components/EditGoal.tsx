@@ -24,8 +24,11 @@ const MOST_MINUTES = 600
 /** A part longer than usual came from a long thought, and has to stay possible to change. */
 const room = (was: string) => (was.length > USUAL_LONGEST ? MAX_TEXT : USUAL_LONGEST)
 
+type Field = Exclude<Part, 'kind'> | 'title'
+const FIELDS: Field[] = ['specific', 'measurable', 'pace', 'minutes', 'dueAt', 'relevant']
+
 /** What each part is called, for each kind of thing. A part that isn't here doesn't apply to it. */
-const LABELS: Record<GoalKind, Partial<Record<Part | 'title', string>>> = {
+const LABELS: Record<GoalKind, Partial<Record<Field, string>>> = {
 	task: {
 		title: 'What it is',
 		specific: 'First thing to do',
@@ -58,7 +61,7 @@ const KIND_CHOICES = Object.entries(KIND_NAMES) as [GoalKind, string][]
 export function EditGoal({ goal, onSave, onCancel }: Props) {
 	const id = useId()
 	const { smart } = goal
-	const was = {
+	const was: Record<Field, string> = {
 		title: goal.title,
 		specific: smart.specific ?? '',
 		measurable: smart.measurable ?? '',
@@ -67,18 +70,35 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 		relevant: smart.relevant ?? '',
 		pace: goal.pace ?? '',
 	}
-	type Field = keyof typeof was
 	const [now, setNow] = useState(was)
+	/** Stay on show when another kind is picked, even if they're emptied again. */
+	const [touched, setTouched] = useState<Field[]>([])
 	const [kind, setKind] = useState(kindOf(goal))
 	const [problem, setProblem] = useState<string | null>(null)
 	const isAnotherKind = kind !== kindOf(goal)
 	const labels = LABELS[kind]
 
+	const isTyped = (field: Field) => now[field].trim() !== '' && now[field].trim() !== was[field]
+	/** Given by the person, now or before. The first thing to do is often only the name again. */
+	const isTheirs = (field: Field) =>
+		isTyped(field) ||
+		(goal.guesses !== null &&
+			was[field] !== '' &&
+			was[field] !== was.title &&
+			field !== 'title' &&
+			!goal.guesses[field])
+	/** What won't come along to the new kind. It's said before saving, so it's never a surprise. */
+	const leftBehind = isAnotherKind
+		? FIELDS.filter((field) => !labels[field] && isTheirs(field)).map(
+				(field) => `“${LABELS[kindOf(goal)][field]}”`,
+			)
+		: []
+
 	const save = (e: FormEvent) => {
 		e.preventDefault()
 		const changed = (field: Field) => {
 			const words = now[field].trim()
-			return words && words !== was[field] && (field === 'title' || !isAnotherKind) ? words : null
+			return labels[field] && isTyped(field) ? words : null
 		}
 		const patch: EditPatch = {}
 		for (const part of ['specific', 'measurable', 'relevant'] as const) {
@@ -105,8 +125,9 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 
 	const field = (name: Field, more?: React.ComponentProps<'input'>): ReactNode => {
 		const label = labels[name]
-		const trust = name === 'title' ? undefined : goal.guesses?.[name]
-		if (!label) return null
+		const trust = name === 'title' || isTyped(name) ? undefined : goal.guesses?.[name]
+		// With another kind picked, the rest is about to be guessed afresh. What was typed stays on show.
+		if (!label || (isAnotherKind && name !== 'title' && !touched.includes(name))) return null
 		return (
 			<div className="space-y-1">
 				<div className="flex flex-wrap justify-between gap-x-3">
@@ -125,7 +146,10 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 					value={now[name]}
 					maxLength={room(was[name])}
 					aria-describedby={trust ? `${id}-${name}-guess` : undefined}
-					onChange={(e) => setNow({ ...now, [name]: e.target.value })}
+					onChange={(e) => {
+						setNow({ ...now, [name]: e.target.value })
+						setTouched([...touched, name])
+					}}
 					{...more}
 				/>
 			</div>
@@ -150,25 +174,25 @@ export function EditGoal({ goal, onSave, onCancel }: Props) {
 				</div>
 			)}
 			{field('title')}
-			{isAnotherKind ? (
+			{isAnotherKind && (
 				<p className="self-end text-muted">
-					Nudge will guess the rest again. Anything you told it yourself stays.
+					Nudge will guess the rest again. Anything you told it yourself stays
+					{leftBehind.length > 0 &&
+						`, apart from ${leftBehind.join(' and ')}, which ${KIND_NAMES[kind].replace(/,.*/, '').toLowerCase()} doesn’t have`}
+					.
 				</p>
-			) : (
-				<>
-					{field('specific')}
-					{field('measurable')}
-					{field('pace')}
-					{field('minutes', {
-						type: 'number',
-						inputMode: 'numeric',
-						min: 1,
-						max: Math.max(MOST_MINUTES, smart.minutes ?? 0),
-					})}
-					{field('dueAt', { type: 'date' })}
-					{field('relevant')}
-				</>
 			)}
+			{field('specific')}
+			{field('measurable')}
+			{field('pace')}
+			{field('minutes', {
+				type: 'number',
+				inputMode: 'numeric',
+				min: 1,
+				max: Math.max(MOST_MINUTES, smart.minutes ?? 0),
+			})}
+			{field('dueAt', { type: 'date' })}
+			{field('relevant')}
 			{problem && (
 				<p role="alert" className="text-sm font-bold text-ink sm:col-span-2">
 					{problem}

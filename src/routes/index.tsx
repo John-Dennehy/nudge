@@ -4,18 +4,22 @@ import { flushSync } from 'react-dom'
 import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
 import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
-import { Everything, FULL_LIST_ID } from '@/components/Everything'
+import { Everything, FULL_LIST_ID, focusOnName } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
 import { InHeader } from '@/components/molecules/HeaderSlot'
 import { SavingNote } from '@/components/molecules/SavingNote'
+import { NotForAList } from '@/components/organisms/NotForAList'
 import { NothingToPick } from '@/components/organisms/NothingToPick'
 import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
-import type { Command } from '@/core/decide'
+import type { Change, Command } from '@/core/decide'
+import { type Distress, distressIn, setAside } from '@/core/distress'
 import { listGoals, openSteps } from '@/core/journal'
+import { missesToShow } from '@/core/misses'
 import { quietProgress } from '@/core/progress'
-import type { Goal, NudgeState } from '@/core/types'
+import { isResting } from '@/core/steps'
+import type { Goal, NudgeState, Reflection } from '@/core/types'
 import { untangleDump } from '@/lib/untangleDump'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useNotesToPick } from '@/lib/useNotesToPick'
@@ -45,6 +49,17 @@ function anotherWayIn({ parentId }: Goal, { goals }: NudgeState) {
 	return (parentId && openSteps(goals, parentId)[0]?.title) || null
 }
 
+interface Aside {
+	found: Distress[]
+	/** Given back if Nudge got it wrong. Null when they're still where the person typed them. */
+	words: string | null
+	keptTheRest: boolean
+	/** Where the keyboard goes back to. */
+	from: HTMLElement | null
+	/** Tells one time from the next. */
+	at: number
+}
+
 function useNow(everyMs = 60_000) {
 	const [now, setNow] = useState(() => new Date())
 	useEffect(() => {
@@ -60,6 +75,9 @@ function Goals() {
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
 	const [opened, setOpened] = useState(false)
+	const [thought, setThought] = useState('')
+	/** Words that aren't for a list. They're only ever here, and gone once the panel is closed. */
+	const [aside, setAsideWords] = useState<Aside | null>(null)
 	const { hasNudged, nudged } = useNudgeOnce()
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
@@ -68,14 +86,7 @@ function Goals() {
 	const agreed = state.agreedId ? state.goals[state.agreedId] : undefined
 	const asking = listGoals(state, (g) => g.card !== null)
 	const deckGoal = asking.find((g) => !later.includes(g.id)) ?? asking[0]
-	const parents = new Set(
-		Object.values(state.goals).flatMap((g) => (g.parentId ? [g.parentId] : [])),
-	)
-	const unreflected = listGoals(
-		state,
-		(g) =>
-			(g.status === 'succeeded' || g.status === 'failed') && !g.reflection && !parents.has(g.id),
-	).reverse()
+	const { toLookAt, wentBy } = missesToShow(state)
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const progress = useMemo(
 		() => quietProgress(events, state, startOfToday),
@@ -83,9 +94,19 @@ function Goals() {
 	)
 	const isEmpty = state.order.length === 0
 
-	const onDump = async (text: string) => {
+	const showAside = (what: Omit<Aside, 'at'>) => setAsideWords({ ...what, at: performance.now() })
+	const theBox = () => document.getElementById(NEW_THOUGHT_ID)
+
+	const onDump = async (said: string) => {
+		const { found, words, rest: text } = setAside(said)
+		if (found.length) {
+			setThought('')
+			showAside({ found, words, keptTheRest: text !== '', from: theBox() })
+			if (!text) return
+		}
 		const drafts = await untangleDump(text, calibration, ai)
 		const result = dispatch({ type: 'dump', text, drafts })
+		if (!found.length) setThought('')
 		if (result.ok) {
 			setAnnouncement(
 				drafts.length === 1
@@ -93,6 +114,32 @@ function Goals() {
 					: `Untangled into ${drafts.length} separate things.`,
 			)
 		}
+	}
+
+	/** Shows the panel if anything typed about a goal isn't for a list. Nothing is saved then. */
+	const isSetAside = (typed: (string | undefined)[]) => {
+		const found = typed.flatMap((words) => distressIn(words ?? '') ?? [])
+		const from = document.activeElement as HTMLElement | null
+		if (found.length) showAside({ found, words: null, keptTheRest: false, from })
+		return found.length > 0
+	}
+
+	const editGoal = (goalId: string, change: Change) => {
+		const { title, pace, patch } = change
+		if (isSetAside([title, pace, patch.specific, patch.measurable, patch.relevant])) return ''
+		const result = flushSync(() => dispatch({ type: 'edit', goalId, ...change }))
+		if (!result.ok) return result.message
+		// Another kind of thing is a new goal, in the same place on the list.
+		const replacement = result.events.find((event) => event.type === 'dumped')?.goals[0]?.id
+		setTimeout(() => focusOnName(replacement ?? goalId))
+		return null
+	}
+
+	const reflect = (goalId: string, { note = '', ...rest }: Reflection, retry: boolean) => {
+		const { found, words, rest: kept } = setAside(note)
+		const reflection = { ...rest, ...(kept ? { note: kept } : {}) }
+		changeScreen({ type: 'reflect', goalId, reflection, retry })
+		if (found.length) showAside({ found, words, keptTheRest: false, from: theBox() })
 	}
 
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
@@ -144,15 +191,20 @@ function Goals() {
 				{announcement}
 			</p>
 
-			{unreflected[0] && (
+			{toLookAt[0] && (
 				<Feedback
-					key={unreflected[0].id}
-					goal={unreflected[0]}
-					waiting={unreflected.length - 1}
-					anotherWayIn={anotherWayIn(unreflected[0], state)}
-					onSave={(reflection, retry) =>
-						changeScreen({ type: 'reflect', goalId: unreflected[0]?.id ?? '', reflection, retry })
-					}
+					key={toLookAt[0].id}
+					goal={toLookAt[0]}
+					waiting={toLookAt.length - 1}
+					wentBy={wentBy.length}
+					onPutBackAll={() => {
+						for (const { id } of wentBy)
+							dispatch({ type: 'reflect', goalId: id, reflection: {}, retry: true })
+						setAnnouncement('They’re back on your list.')
+					}}
+					anotherWayIn={anotherWayIn(toLookAt[0], state)}
+					isResting={toLookAt[0].parentId !== null && isResting(toLookAt[0].parentId, state)}
+					onSave={(reflection, retry) => reflect(toLookAt[0]?.id ?? '', reflection, retry)}
 				/>
 			)}
 
@@ -164,6 +216,7 @@ function Goals() {
 						dispatch({ type: 'answer', goalId: deckGoal.id, optionId })
 					}}
 					onWriteIn={(text) => {
+						if (isSetAside([text])) return ''
 						const result = dispatch({ type: 'writeIn', goalId: deckGoal.id, text })
 						return result.ok ? null : result.message
 					}}
@@ -190,7 +243,25 @@ function Goals() {
 				/>
 			)}
 
-			<BrainDump onDump={onDump} ai={ai} first={isEmpty} />
+			{aside && (
+				<NotForAList
+					key={aside.at}
+					about={aside.found}
+					keptTheRest={aside.keptTheRest}
+					onClose={() => {
+						setAsideWords(null)
+						aside.from?.focus()
+					}}
+					onNotMeant={() => {
+						const { words, from } = aside
+						if (words) setThought((typed) => [words, typed].filter(Boolean).join('\n'))
+						setAsideWords(null)
+						from?.focus()
+					}}
+				/>
+			)}
+
+			<BrainDump text={thought} onType={setThought} onDump={onDump} ai={ai} first={isEmpty} />
 
 			<QuietProgress today={progress.today} />
 
@@ -199,18 +270,16 @@ function Goals() {
 				now={now}
 				onPick={start}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
-				onEdit={(goalId, change) => {
-					const result = dispatch({ type: 'edit', goalId, ...change })
-					return result.ok ? null : result.message
-				}}
+				onEdit={editGoal}
 				onComplete={(goalId) => {
 					dispatch({ type: 'complete', goalId })
 					setAnnouncement(`Done: ${state.goals[goalId]?.title}`)
 					document.getElementById(FULL_LIST_ID)?.focus()
 				}}
 				onKeepWanting={(goalId) => {
-					dispatch({ type: 'keepWanting', goalId })
+					flushSync(() => dispatch({ type: 'keepWanting', goalId }))
 					setAnnouncement('Kept. Nudge will ask again another time.')
+					focusOnName(goalId)
 				}}
 			/>
 		</div>

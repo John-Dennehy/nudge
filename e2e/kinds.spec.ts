@@ -62,6 +62,66 @@ test('Nudge can be told it got the kind wrong, either way', async ({ page }) => 
 	await expect(list(page).getByRole('listitem')).toHaveCount(1)
 })
 
+test('what was typed comes along to another kind, and what can’t is said first', async ({
+	page,
+}) => {
+	await add(page, 'sing in the choir')
+	await list(page)
+		.getByRole('button', { name: /^Sing in the choir/ })
+		.click()
+	await pick(form(page), 'A quick task')
+	await save(page)
+	await list(page)
+		.getByRole('button', { name: /^Sing in the choir/ })
+		.click()
+	await form(page).getByLabel('Why it matters').fill('I miss singing')
+	await form(page).getByLabel('Done when').fill('I have sung one song')
+	await form(page).getByLabel('Minutes').fill('45')
+	await pick(form(page), 'A long-term goal')
+	await expect(form(page).getByLabel('Why it matters')).toHaveValue('I miss singing')
+	await expect(form(page)).toContainText(
+		'Anything you told it yourself stays, apart from “Minutes”, which a long-term goal doesn’t have.',
+	)
+	await save(page)
+	await list(page).getByRole('button', { name: 'Sing in the choir', exact: true }).click()
+	await expect(form(page).getByLabel('Why it matters')).toHaveValue('I miss singing')
+	await expect(form(page).getByLabel('You’ll know you’re there when')).toHaveValue(
+		'I have sung one song',
+	)
+})
+
+test('the keyboard carries on from the goal’s name after a change', async ({ page }) => {
+	await add(page, 'sing in the choir')
+	const name = list(page).getByRole('button', { name: /^Sing in the choir/ })
+	await name.click()
+	await form(page).getByLabel('Why it matters').fill('I miss singing')
+	await save(page)
+	await expect(name).toBeFocused()
+	// Another kind is a new goal underneath, in the same place.
+	await name.click()
+	await pick(form(page), 'A long-term goal')
+	await save(page)
+	await expect(name).toBeFocused()
+})
+
+test('a few days away is never a pile of failures', async ({ page }) => {
+	const now = Date.now()
+	await page.clock.setSystemTime(now - 5 * 24 * 60 * 60 * 1000)
+	await add(page, 'call mum\ntext Jo\nemail Sam\nget fit')
+	await page.clock.setSystemTime(now)
+	await page.reload()
+	const feedback = page.getByTestId('feedback')
+	await expect(feedback).toHaveCount(1)
+	await expect(feedback).not.toContainText('more after this')
+	await feedback.getByRole('button', { name: /^Put (them|it) back on my list$/ }).click()
+	await expect(feedback).not.toContainText('went by too')
+	await feedback.getByRole('button', { name: 'Skip the questions' }).click()
+	await expect(feedback).toHaveCount(0)
+	// The ones that went by, the one just looked at, and a new step for getting fit.
+	await expect(notes(page).getByRole('listitem').first()).toBeVisible()
+	for (const who of ['all mum', 'ext Jo', 'mail Sam']) await expect(list(page)).toContainText(who)
+})
+
 test('a miss fails the step, never the goal, and another way in is ready', async ({ page }) => {
 	await add(page, 'get fit')
 	await notes(page).getByRole('button').first().click()
@@ -98,7 +158,7 @@ test('after a few weeks it asks once if you still want it, with an easy yes', as
 	await expect(list(page).getByText('Still want this?')).toBeVisible()
 	await list(page).getByRole('button', { name: 'Yes, keep it' }).click()
 	await expect(list(page).getByText('Still want this?')).toHaveCount(0)
-	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
+	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeFocused()
 })
 
 test('a day Nudge guessed says maybe, and is never one of "more due today"', async ({ page }) => {

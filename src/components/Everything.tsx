@@ -1,20 +1,29 @@
 import { useState } from 'react'
 import { EditGoal } from '@/components/EditGoal'
 import type { Change } from '@/core/decide'
-import { goalLine, isTimeToLookAgain, whereItStands } from '@/core/guess'
+import { isNotForAList } from '@/core/distress'
+import { goalLine, isDayUnclear, isTimeToLookAgain, whereItStands } from '@/core/guess'
 import { listGoals } from '@/core/journal'
 import { isGuess, kindOf } from '@/core/kinds'
+import { isResting } from '@/core/steps'
 import type { Goal, NudgeState } from '@/core/types'
 
 /** Links to this go straight to the full list. */
 export const FULL_LIST_ID = 'everything'
+
+const nameId = (goalId: string) => `goal-${goalId}`
+/** Moves the keyboard to a goal's name, so that it carries on from there after a change. */
+export const focusOnName = (goalId: string) => document.getElementById(nameId(goalId))?.focus()
 
 interface Props {
 	state: NudgeState
 	now: Date
 	onPick: (goalId: string) => void
 	onRemove: (goalId: string) => void
-	/** Saves a change and returns a problem to show, or null when it worked. */
+	/**
+	 * Saves a change and returns a problem to show, or null when it worked. Empty when it wasn't
+	 * saved and that's been explained elsewhere.
+	 */
 	onEdit: (goalId: string, change: Change) => string | null
 	/** They say a bigger job or a long-term goal is done. Nudge never does. */
 	onComplete: (goalId: string) => void
@@ -25,11 +34,19 @@ interface Props {
 export function Everything({ state, now, ...actions }: Props) {
 	const open = listGoals(state, (g) => ['shaping', 'ready', 'split', 'agreed'].includes(g.status))
 	if (!open.length) return null
-	const children = (id: string) => open.filter((g) => g.parentId === id)
+	const children = (id: string) => open.filter((g) => g.parentId === id && !isNotForAList(g, state))
 	const top = open.filter(
 		(g) => !g.parentId || !state.goals[g.parentId] || state.goals[g.parentId]?.status === 'removed',
 	)
-	const row = (goal: Goal) => <Row goal={goal} now={now} {...actions} />
+	const row = (goal: Goal) => (
+		<Row
+			goal={goal}
+			now={now}
+			isQuiet={isNotForAList(goal, state)}
+			isPaused={isResting(goal.id, state)}
+			{...actions}
+		/>
+	)
 
 	return (
 		// The edges give way when text is so large that the words need the room.
@@ -78,17 +95,27 @@ const STATUS: Record<string, string> = {
 function Row({
 	goal,
 	now,
+	isQuiet,
+	isPaused,
 	onPick,
 	onRemove,
 	onEdit,
 	onComplete,
 	onKeepWanting,
-}: { goal: Goal } & Omit<Props, 'state'>) {
+}: {
+	goal: Goal
+	/** Just its name and a way to remove it, for words that were never for a list. */
+	isQuiet: boolean
+	/** Its steps have stopped for a while, as the last few were never started. */
+	isPaused: boolean
+} & Omit<Props, 'state'>) {
 	const [editing, setEditing] = useState(false)
 	const isBigger = goal.status === 'split'
-	const line = goalLine({ ...goal, title: startOf(goal.title) }, now)
+	const name = startOf(goal.title)
+	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
 	const status = isBigger ? whereItStands(goal, now) : STATUS[goal.status]
-	const asksAgain = isBigger && isTimeToLookAgain(goal, now)
+	const isUnclear = !isQuiet && !goal.parentId && isDayUnclear(goal, now)
+	const asksAgain = isBigger && !isQuiet && isTimeToLookAgain(goal, now)
 
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3 @max-[14rem]:px-0">
@@ -96,21 +123,27 @@ function Row({
 				<div className="min-w-0">
 					<button
 						type="button"
+						id={nameId(goal.id)}
 						className="max-w-full text-left font-bold underline-offset-4 wrap-anywhere hover:underline"
 						aria-expanded={editing}
 						onClick={() => setEditing((e) => !e)}
 					>
 						{line}
 					</button>
-					{status && <p className="text-sm text-muted">{status}</p>}
+					{isUnclear && (
+						<p className="text-sm text-muted">
+							There’s a day in this that Nudge couldn’t read. Tap the name to set it.
+						</p>
+					)}
+					{status && !isQuiet && <p className="text-sm text-muted">{status}</p>}
 				</div>
 				<div className="flex flex-wrap gap-1">
-					{goal.status === 'ready' && (
+					{goal.status === 'ready' && !isQuiet && (
 						<button type="button" className="btn-ghost text-sm" onClick={() => onPick(goal.id)}>
 							Do this
 						</button>
 					)}
-					{isBigger && (
+					{isBigger && !isQuiet && (
 						<button
 							type="button"
 							className="btn-ghost text-sm"
@@ -140,12 +173,17 @@ function Row({
 					</button>
 				</div>
 			)}
+			{isPaused && !isQuiet && !asksAgain && (
+				<button type="button" className="btn-link text-sm" onClick={() => onKeepWanting(goal.id)}>
+					Give me a small step for this
+				</button>
+			)}
 			{editing && (
 				<EditGoal
 					goal={goal}
 					onSave={(change) => {
 						const problem = onEdit(goal.id, change)
-						if (!problem) setEditing(false)
+						if (problem === null) setEditing(false)
 						return problem
 					}}
 					onCancel={() => setEditing(false)}
