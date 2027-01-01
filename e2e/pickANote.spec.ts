@@ -369,9 +369,9 @@ for (const { name, width, height } of SCREENS) {
 			// Pressed where it is, without looking for it again.
 			await page.mouse.click((before?.x ?? 0) + 20, (before?.y ?? 0) + 20)
 			const after = await notThese(page).boundingBox()
-			// Lettering can round by a pixel as the words change, which nobody can see or feel.
-			expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(2)
-			expect(Math.abs((after?.x ?? 0) - (before?.x ?? 0))).toBeLessThan(2)
+			// Against where it first was, so that tiny shifts can't add up over several deals.
+			expect(after?.y).toBeCloseTo(before?.y ?? 0, 0)
+			expect(after?.x).toBeCloseTo(before?.x ?? 0, 0)
 		}
 	})
 }

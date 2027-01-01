@@ -266,6 +266,6 @@ header:has(> nav) {
 		/* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over utilities */
 		animation-duration: 0.01ms !important;
 		/* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over utilities */
-		transition-duration: 0.01ms !important;
+		transition-duration: 0s !important;
 	}
 }
