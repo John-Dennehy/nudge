@@ -120,11 +120,13 @@ test('a miss fails the step, never the goal, and another way in is ready', async
 	await add(page, 'get fit')
 	await notes(page).getByRole('button').first().click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
-	await expect(page.getByTestId('failed')).toContainText('Next time:')
+	// It doesn't know every word of that step, so it says so and doesn't offer an idea.
+	await expect(page.getByTestId('failed')).toContainText('What would help?')
+	await expect(page.getByTestId('failed')).not.toContainText('Next time:')
 	await page.waitForTimeout(600)
 	await page.getByRole('button', { name: 'Let it go' }).click()
 	await expect(
-		page.getByText('Gone. No hard feelings. “Get fit” is still on your list.'),
+		page.getByText('That’s fine. It’s off your list. “Get fit” is still on your list.'),
 	).toHaveCount(2)
 	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
 	await expect(notes(page).getByRole('listitem')).toHaveCount(1)

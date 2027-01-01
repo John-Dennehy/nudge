@@ -11,7 +11,7 @@ import type { Goal, NudgeEvent, Reflection } from '../types'
 import { howItFailed } from '../undo'
 import { EVERYDAY, NO_OTHER_WAY } from './everydayTasks'
 import { OTHER_WAY } from './failPhrases'
-import { NOW, session } from './helpers'
+import { failed, NOW, session } from './helpers'
 
 type Session = ReturnType<typeof session>
 
@@ -31,12 +31,6 @@ const goOn = (s: Session, { id }: Goal, how: GoOn, reflection: Reflection = {}) 
 		goal: s.state().goals[id] as Goal,
 		retry: Object.values(s.state().goals).find(({ retryOf }) => retryOf === id),
 	}
-}
-const failed = (text: string) => {
-	const s = session()
-	s.dump(text)
-	const goal = open(s)[0] as Goal
-	return { s, goal: fail(s, goal) }
 }
 
 describe('another way to do it', () => {
@@ -94,7 +88,7 @@ describe('another way to do it', () => {
 
 describe('which go it was', () => {
 	it('counts every try at the same thing, and nothing else', () => {
-		const { s, goal } = failed('move the blue folder')
+		const { s, goal } = failed('wash the dog')
 		expect(afterFailing(goal, s.state()).line).toBe('First go. Good. You tried.')
 		const second = fail(s, goOn(s, goal, 'again').retry as Goal)
 		expect(afterFailing(second, s.state()).line).toBe('Second go. You keep trying.')
@@ -103,7 +97,7 @@ describe('which go it was', () => {
 	})
 
 	it('leaves out a go that was undone', () => {
-		const { s, goal } = failed('move the blue folder')
+		const { s, goal } = failed('wash the dog')
 		const second = goOn(s, goal, 'again').retry as Goal
 		s.run({ type: 'agree', goalId: second.id })
 		const did = s.run({ type: 'finish', goalId: second.id, outcome: 'failed' })
@@ -119,9 +113,29 @@ describe('which go it was', () => {
 		expect(afterFailing(again, without).line).toBe('First go. Good. You tried.')
 	})
 
+	it('is only true of anything, for what Nudge doesn’t know', () => {
+		const { s, goal } = failed('take my sertraline')
+		expect(afterFailing(goal, s.state())).toMatchObject({
+			heading: 'That one failed.',
+			line: 'First go. It happens.',
+			guess: null,
+			otherWay: null,
+			canBeSmaller: false,
+			canBeNow: false,
+		})
+		const second = goOn(s, goal, 'again')
+		expect(kindWords(second.goal, { next: 'again' }, s.state())).toBe('It’s back with the rest.')
+		expect(kindWords(second.goal, { next: 'let-go' }, s.state())).toBe(
+			'That’s fine. It’s off your list.',
+		)
+		expect(afterFailing(fail(s, second.retry as Goal), s.state()).line).toBe(
+			'Second go. It happens.',
+		)
+	})
+
 	it('doesn’t say they tried something they never started', () => {
 		const s = session()
-		s.dump('move the blue folder today')
+		s.dump('wash the dog today')
 		s.setNow(new Date(NOW.getTime() + 2 * 86_400_000))
 		s.run({ type: 'expire' })
 		const [goal] = failedToLookAt(s.state())
@@ -143,13 +157,26 @@ describe('a guess at why', () => {
 		const { s, goal } = failed('ring the dentist')
 		expect(afterFailing(goal, s.state()).guess).toBe('Ringing is the hard bit.')
 	})
+	it('goes by it never having been started', () => {
+		const s = session()
+		s.dump('wash the dog today\ntake my sertraline today')
+		s.setNow(new Date(NOW.getTime() + 2 * 86_400_000))
+		s.run({ type: 'expire' })
+		const saidOf = (title: string) => afterFailing(s.goal(title), s.state())
+		expect(saidOf('Wash the dog').guess).toBe('It never got its moment.')
+		// That could sound like a joke about something Nudge doesn't know.
+		expect(saidOf('Take my sertraline')).toMatchObject({
+			guess: null,
+			line: 'Its day went by. It happens.',
+		})
+	})
 	it('goes by how long they said it takes', () => {
-		const { s, goal } = failed('sort the post, 1 hour')
+		const { s, goal } = failed('tidy the kitchen for 1 hour')
 		expect(afterFailing(goal, s.state()).guess).toMatch(/is a lot in one go\.$/)
 	})
 	it('goes by how often they’ve put it off', () => {
 		const s = session()
-		s.dump('move the blue folder')
+		s.dump('wash the dog')
 		const { id } = open(s)[0] as Goal
 		for (let i = 0; i < 2; i++) {
 			s.run({ type: 'agree', goalId: id })
@@ -227,19 +254,28 @@ describe('a step of something bigger', () => {
 		},
 	)
 
-	it('offers the step that’s next as the other way', () => {
-		const { s, goal } = aStep()
+	it('offers another way to do what it’s for, and never the next step on the list', () => {
+		let { s, goal } = aStep()
 		const { otherWay } = afterFailing(goal, s.state())
-		expect(otherWay?.toLowerCase()).toBe(s.stepOf('Sort the garage').title.toLowerCase())
+		expect(otherWay).toBe('just a few minutes of it, then stop')
+		const { retry } = goOn(s, goal, 'other-way')
+		expect(retry).toMatchObject({ title: 'Just start: sort the garage', parentId: goal.parentId })
+		expect(open(s)).toHaveLength(1)
+		goal = fail(s, retry as Goal)
+		expect(afterFailing(goal, s.state()).otherWay).not.toBe(otherWay)
 	})
 
-	it('never offers the very step that just failed as the other way', () => {
-		const { s, goal } = aStep()
-		const next = s.stepOf('Sort the garage')
-		const state = s.state()
-		const same = { ...state, goals: { ...state.goals, [next.id]: { ...next, title: goal.title } } }
-		expect(afterFailing(goal, same).otherWay).toBeNull()
-	})
+	it.each(['get up at 7', 'quit the gym', 'make a valentine’s heart', 'block my card'])(
+		'has no idea for a step of something Nudge doesn’t know: %s',
+		(typed) => {
+			const { s, goal } = failed(typed)
+			expect(goal.parentId).not.toBeNull()
+			expect(afterFailing(goal, s.state())).toMatchObject({ tone: 'unsure', otherWay: null })
+			// "Same again" means the same one, and not whatever Nudge had next.
+			expect(goOn(s, goal, 'again').retry?.title).toBe(goal.title)
+			expect(open(s)).toHaveLength(1)
+		},
+	)
 
 	it('says what it was for, and goes by that', () => {
 		const s = session()
@@ -247,7 +283,19 @@ describe('a step of something bigger', () => {
 		const goal = fail(s, s.stepOf('Bury the hamster'))
 		const after = afterFailing(goal, s.state())
 		expect(after).toMatchObject({ tone: 'gentle', otherWay: null, guess: null })
-		expect([after.name, after.towards]).toContain('Bury the hamster')
+		// A step that says what it is has what it's for under it. One that doesn't goes by that name.
+		const named = { ...goal, title: 'Find a spade' }
+		expect(afterFailing(named, s.state())).toMatchObject({
+			name: 'Find a spade',
+			wayIn: null,
+			towards: 'Bury the hamster',
+		})
+		const unclear = { ...goal, title: 'Write down the very first step' }
+		expect(afterFailing(unclear, s.state())).toMatchObject({
+			name: 'Bury the hamster',
+			wayIn: 'Write down the very first step',
+			towards: null,
+		})
 		// Whatever the step itself says.
 		const plain = { ...goal, title: 'Make a list', smart: { ...goal.smart, relevant: 'It helps' } }
 		expect(afterFailing(plain, s.state()).tone).toBe('gentle')
@@ -329,13 +377,33 @@ describe('something urgent', () => {
 
 	it('has nothing breezy in its line above the notes, alone or with others', () => {
 		const s = session()
-		s.dump('ring the GP\nmove the blue folder')
+		s.dump('call 111 about my tooth\nmove the blue folder')
 		const goals = open(s).map((goal) => fail(s, goal))
 		expect(failedLine(goals, s.state())).toMatch(/didn’t happen\.$/)
-		expect(failedLine(goals.slice(0, 1), s.state())).toBe('“Ring the GP” didn’t happen.')
-		expect(halfSaidLine(goals[0] as Goal, s.state())).toBe(
-			'You’d started saying why “Ring the GP” didn’t happen.',
+		expect(failedLine(goals.slice(0, 1), s.state())).toBe(
+			'“Call 111 about my tooth” didn’t happen.',
 		)
+		expect(halfSaidLine(goals[0] as Goal, s.state())).toBe(
+			'You’d started saying why “Call 111 about my tooth” didn’t happen.',
+		)
+	})
+})
+
+describe('a call Nudge can’t be sure about', () => {
+	it('has the number they typed and another go right now, and never a message', () => {
+		const { s, goal } = failed('ring mermaids on 0800 111 999')
+		expect(afterFailing(goal, s.state())).toMatchObject({
+			tone: 'unsure',
+			otherWay: null,
+			canBeNow: true,
+			contacts: [{ href: 'tel:0800111999' }],
+		})
+		expect(goOn(s, goal, 'now').retry).toMatchObject({ title: goal.title, status: 'agreed' })
+	})
+	it('has no idea for one Nudge does know, if there’s more to it', () => {
+		const { s, goal } = failed('ring the garage and I’m worried about the brakes')
+		expect(goal.title).toBe('Ring the garage')
+		expect(afterFailing(goal, s.state())).toMatchObject({ otherWay: null, canBeNow: true })
 	})
 })
 

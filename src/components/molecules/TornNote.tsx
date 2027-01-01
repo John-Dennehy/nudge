@@ -16,6 +16,7 @@ const noteLook = cva(
 				left: 'torn-left motion-safe:animate-tear-left',
 				right: 'torn-right motion-safe:animate-tear-right',
 				none: '',
+				tilted: '-rotate-2',
 			},
 		},
 	},
@@ -26,14 +27,15 @@ interface Props {
 	/** The step it was, or what it was a step of. */
 	under: string | null
 	colour: NoteColour
-	/** False leaves it in one piece, for when tearing it up would jar. */
-	isTorn: boolean
+	/** Only an everyday thing is torn up. Anything else stays in one piece. */
+	look: 'torn' | 'tilted' | 'straight'
 }
 
 const LONG_NAME = 32
 
-/** The note they picked, torn in two. It's torn from the start, and only the tearing is animated. */
-export function TornNote({ name, under, colour, isTorn }: Props) {
+/** The note they picked. One that's torn is torn from the start, and only the tearing is animated. */
+export function TornNote({ name, under, colour, look }: Props) {
+	const isTorn = look === 'torn'
 	const size = name.length > LONG_NAME ? 'text-note-title-long' : 'text-note-title'
 	const words = (
 		<span className="min-w-0 wrap-anywhere">
@@ -44,9 +46,17 @@ export function TornNote({ name, under, colour, isTorn }: Props) {
 	return (
 		<div
 			data-testid="failed-note"
-			className={`grid ${isTorn ? 'max-w-torn-note px-2 pb-5 very-small:pb-3' : ''}`}
+			data-tilts={look === 'straight' ? undefined : true}
+			className={`grid ${look === 'straight' ? '' : 'max-w-torn-note px-2 pb-5 very-small:pb-3'}`}
 		>
-			<div className={noteLook({ colour, half: isTorn ? 'left' : 'none' })}>{words}</div>
+			<div
+				className={noteLook({
+					colour,
+					half: isTorn ? 'left' : look === 'tilted' ? 'tilted' : 'none',
+				})}
+			>
+				{words}
+			</div>
 			{isTorn && (
 				<div aria-hidden className={noteLook({ colour, half: 'right' })}>
 					{words}

@@ -36,6 +36,8 @@ it('names what could not be saved, says where it still is, and offers another tr
 	expect(screen.getByText(/still here on this device/)).toHaveTextContent('Add it again.')
 	await userEvent.click(screen.getByRole('button', { name: 'OK, got it' }))
 	expect(onUnderstood).toHaveBeenCalledOnce()
+	// That button goes, so where they are on the page moves to one that stays.
+	expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus()
 
 	await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
 	expect(onTryAgain).toHaveBeenCalledOnce()

@@ -43,6 +43,8 @@ export type GoalSource = 'dump' | 'import' | 'step' | 'retry'
 export interface Goal {
 	id: string
 	title: string
+	/** Everything that was typed with it, and what Nudge called it then. Null for what wasn't typed. */
+	dumpedAs: { title: string; text: string } | null
 	status: GoalStatus
 	/** The bigger goal this is a step of. */
 	parentId: string | null

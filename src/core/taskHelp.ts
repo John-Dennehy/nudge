@@ -1,4 +1,35 @@
 import { contactsIn, withoutContacts } from './contacts'
+import {
+	BILLS,
+	BROKEN,
+	CHILDREN,
+	CLOTHES,
+	DISHES,
+	DOCUMENTS,
+	FLOORS,
+	FORMS,
+	GOODS,
+	GROCERIES,
+	LOSABLE,
+	MACHINES,
+	MEALS,
+	PAPERS,
+	PARCELS,
+	PETS,
+	PLACES,
+	PROGRAMS,
+	ROOMS,
+	STORAGE,
+	SURFACES,
+	TO_BOOK,
+	TO_BUILD,
+	TO_CANCEL,
+	TO_RENEW,
+	TO_SELL,
+	UNWANTED,
+	WASHING,
+	WORKERS,
+} from './everydayThings'
 import { isHard, isPerson, isTheirPerson, reaching } from './reaching'
 import { FEW_MINUTES, WAYS, type WayOn, withoutWayOn } from './waysOn'
 
@@ -27,7 +58,7 @@ const SOME =
 	'(?:(?:a|an|some|any|more|another|a few|a couple of|\\d+|two|three|four|five|six) )?(?:(?:pint|loaf|bag|box|pack|packet|bottle|tin|jar|pair|bar|bunch|carton|roll|tube)s? of )?'
 const LOOKS = `(?:${A_WORD} ){0,3}`
 /** Where, when or who for never changes what there is to do. Who with can: "wipe the floor with Sam". */
-const AND_SO_ON = `(?: (?:for|from|at|in|on|before|after|by) [^,;:]{1,40})?`
+const AND_SO_ON = `(?: (?:upstairs|downstairs|outside))?(?: (?:for|from|at|in|on|before|after|by) [^,;:]{1,40})?`
 const WITH_SOMEONE = `(?: with [^,;:]{1,40})?`
 
 /** Any of these things, or several of them: "my red shoes and a coat". */
@@ -40,57 +71,6 @@ const the = (names: string) => `(?:${THE}|an? )${LOOKS}(?:${names})`
 const whole = (phrase: string) => new RegExp(`^(?:${phrase})$`, 'iu')
 const withSomeone = (phrase: string) => whole(`(?:${phrase})${WITH_SOMEONE}${AND_SO_ON}`)
 const andSoOn = (phrase: string) => whole(`(?:${phrase})${AND_SO_ON}`)
-
-const ROOMS =
-	'house|flat|kitchen|bathroom|toilet|loo|bedroom|living room|front room|sitting room|lounge|dining room|hall|hallway|landing|office|study|playroom|utility room|conservatory|porch|room'
-const SURFACES =
-	'desk|table|worktops?|side|sides|surfaces?|counters?|shelf|shelves|window ?sills?|coffee table|dressing table'
-const STORAGE =
-	'drawers?|cupboards?|wardrobes?|pantry|larder|shed|garage|loft|toy box|bookcase|filing cabinet'
-const FLOORS = 'floors?|stairs|carpets?|rugs?|patio|path|drive|decking|balcony|car|van'
-const WASHING =
-	'washing|laundry|ironing|clothes|towels?|sheets|bedding|socks|shirts?|t-shirts?|jumpers?|uniforms?'
-const CLOTHES =
-	'clothes|shoes|trainers|boots|slippers|sandals|coats?|jackets?|jumpers?|cardigans?|shirts?|t-shirts?|tops?|blouses?|trousers|jeans|leggings|shorts|skirts?|dress|dresses|suits?|ties?|socks|tights|pants|underwear|bras?|pyjamas|hats?|gloves|scarf|scarves|belts?|uniforms?|costumes?|swimsuit|wellies'
-const GROCERIES =
-	'milk|bread|eggs|butter|cheese|yoghurts?|yogurts?|fruit|apples|bananas|veg|vegetables|salad|potatoes|onions|tomatoes|pasta|rice|cereal|flour|sugar|meat|chicken|fish|snacks|crisps|biscuits|cake|chocolate|juice|water|wine|beer|food|groceries|shopping|coffee|tea|tea ?bags|cat food|dog food|pet food|cat litter|toilet (?:rolls?|paper)|kitchen roll|tissues|washing[- ]up liquid|washing powder|detergent|bleach|cleaning stuff|dishwasher tablets|shampoo|conditioner|soap|shower gel|toothpaste|toothbrush(?:es)?|deodorant|sun ?cream|plasters|paracetamol|ibuprofen|nappies|wipes|formula|bin bags|batteries|stamps|envelopes|light ?bulbs?'
-const GOODS =
-	'plates?|bowls?|cups?|mugs?|glasses|cutlery|pans?|kettle|toaster|microwave|hoover|vacuum|iron|fridge|freezer|washing machine|dishwasher|towels?|bedding|sheets|duvets?|pillows?|curtains|blinds?|lamps?|rugs?|mattress|sofa|chairs?|table|desk|shelves|bookcase|mirror|paint|brushes|tools?|screws|nails|drill|ladder|plants?|flowers|seeds|compost|pots?|books?|notebooks?|pens?|pencils?|paper|ink|printer|folders?|cards?|wrapping paper|sellotape|candles?|toys?|games?|puzzle|phone|phone case|charger|cable|headphones|laptop|tablet|watch|bags?|suitcase|rucksack|umbrella|lunch ?box|water bottle|tickets?|tyres?|helmet|lock|bike|tent|sleeping bag|lead|collar|cat flap|car seat|pram|cot|buggy|dummies'
-const BILLS =
-	'bills?|rent|invoices?|fines?|fees?|deposit|council tax|tax|mortgage|subscription|membership|parking|parking ticket|school trip|trip|school dinners|credit card|loan|insurance|tv licen[cs]e|service charge|direct debit|tickets?|lessons?'
-const WORKERS =
-	'window cleaner|cleaner|gardener|plumber|electrician|builder|roofer|decorator|painter|handyman|locksmith|mechanic|babysitter|childminder|nanny|tutor|dog walker|dog sitter|cat sitter|landlord|milkman|dentist|hairdresser|barber|accountant|solicitor|photographer|removal company|skip hire|carpet cleaner'
-const PAPERS =
-	'forms?|letters?|contracts?|cards?|lease|documents?|papers?|paperwork|permission slip|slip|cheques?|petition|agreement|tenancy agreement'
-const FORMS =
-	'application|application form|form|claim|claim form|tax return|expenses|timesheet|survey|questionnaire'
-const PARCELS = 'parcels?|packages?|post|deliver(?:y|ies)|orders?'
-const CHILDREN =
-	'kids?|children|child|boys|girls|son|daughter|sons|daughters|grandkids|grandchildren|grandson|granddaughter|niece|nephew|twins'
-const PETS =
-	'cats?|dogs?|fish|goldfish|rabbits?|hamsters?|guinea pigs?|gerbils?|chickens|hens|ducks|birds|budgies?|parrot|tortoise|snake|horses?|pon(?:y|ies)|pets?|puppy|puppies|kittens?'
-const PLACES = `shops?|supermarket|post office|library|pharmacy|chemist|park|gym|tip|dump|recycling centre|pool|swimming pool|leisure centre|cinema|theatre|museum|zoo|beach|market|garden centre|bank|dentists?|opticians?|hairdressers?|barbers?|garage|vets?|launderette|café|cafe|pub|allotment|playground|soft play|school|nursery|college|church|mosque|temple|synagogue|tesco|asda|lidl|aldi|sainsbury['’]?s|morrisons|waitrose|ikea|b&q`
-const MACHINES =
-	'phone|laptop|computer|pc|mac|tablet|ipad|kindle|watch|printer|tv|router|wi-?fi|speaker|console|xbox|playstation|switch|camera|headphones|toothbrush|power bank'
-const PROGRAMS = 'software|apps?|windows|browser|antivirus|photos|files|drivers'
-const BROKEN =
-	'taps?|toilet|cistern|sink|shower|shower head|bath|plug|radiators?|boiler|doors?|door handle|handle|hinge|locks?|windows?|blinds?|curtain rail|shelf|shelves|drawers?|cupboard|chair|table|bed|fence|gate|shed|gutter|roof|lights?|lamp|light ?bulbs?|bulbs?|fuse|socket|switch|smoke alarm|batter(?:y|ies)|bike|puncture|tyres?|brakes|chain|washing machine|dishwasher|fridge|freezer|oven|cooker|hob|hoover|vacuum|toaster|kettle|printer|phone screen|filter|drains?'
-const TO_BUILD =
-	'shelf|shelves|bookcase|wardrobe|bed|bunk beds?|cot|desk|table|chairs?|chest of drawers|cabinet|tv stand|flat[- ]?pack|furniture|shed|tent|trampoline|barbecue|bbq|pram|buggy|blinds?|curtains|curtain rail|pictures?|picture frames?|mirror|posters?|christmas tree|christmas lights|fairy lights|decorations|bunting|notice ?board|clock|hooks?'
-const UNWANTED = `${CLOTHES}|sofa|mattress|bed|chairs?|table|wardrobe|furniture|boxes|cardboard|junk|rubbish|clutter|toys?|books?|magazines|papers|paperwork|food|tv|fridge|freezer|washing machine|carpet|paint|tyres?|batteries|cables|stuff|things|bike|cot|pram`
-const TO_SELL = `${CLOTHES}|sofa|bed|chairs?|table|desk|wardrobe|furniture|toys?|books?|games?|bike|phone|laptop|tablet|ipad|tv|camera|console|xbox|playstation|guitar|piano|keyboard|cot|pram|buggy|lego|records|tickets`
-const MEALS = 'breakfast|lunch|dinner|tea|supper|brunch'
-const DISHES =
-	'dinner|meals?|supper|lasagne|curry|soup|stew|chilli|roast|roast dinner|sunday lunch|pasta|stir[- ]fry|casserole|pie|risotto|omelette|pizza'
-const DOCUMENTS =
-	'forms?|tickets?|boarding pass(?:es)?|labels?|returns label|letters?|photos?|pictures?|documents?|cv|essay|homework|map|recipe|invoice|worksheets?|posters?'
-const LOSABLE =
-	'keys?|car keys?|passport|phone|charger|glasses|wallet|purse|bag|remote|remote control|bank card|card|watch|ring|headphones|earphones|shoes|gloves|hat|coat|umbrella|birth certificate|certificates?|driving licen[cs]e|licen[cs]e|letter|form|receipt|paperwork|password|recipe|book|notebook|lunch ?box|pe kit|other sock'
-const TO_BOOK = `haircuts?|dentists?|doctor|doctor['’]s|gp|table|trains?|train tickets|tickets?|flights?|hotel|campsite|holiday|mot|service|car|car service|appointments?|dentist appointment|doctor['’]s appointment|taxi|cab|blood test|eye test|smear test|hearing test|flu jab|jab|vaccinations?|boiler service|class|lessons?|driving lessons?|driving test|theory test|cleaner|plumber|electrician|babysitter|window cleaner|massage|vet|vets|meeting|meeting room|room|parents['’]? evening|restaurant|delivery|food delivery|slot|supermarket delivery|time off|annual leave|leave`
-const TO_CANCEL =
-	'subscriptions?|memberships?|gym|gym membership|appointments?|direct debits?|standing order|orders?|bookings?|reservation|free trial|trial|insurance|policy|contract|phone contract|broadband|tv package|netflix|spotify|prime|amazon prime|disney|disney plus|sky|now tv|audible|apple tv|dentist|hotel|flights?|tickets?|delivery|milk|newspaper'
-const TO_RENEW =
-	'passport|licen[cs]e|driving licen[cs]e|tv licen[cs]e|insurance|membership|subscription|permit|parking permit|bus pass|railcard|travel card|prescription|car tax|library books?|library card|lease|tenancy|warranty|visa|antivirus'
 
 interface Known extends Partial<TaskHelp> {
 	fits: RegExp
@@ -109,6 +89,13 @@ const BY_MESSAGE = new RegExp(
 )
 /** Too small to be worth a delivery. */
 const FROM_A_SHOP = new RegExp(`\\b(?:${GROCERIES})$`, 'iu')
+
+/** Over in a few minutes as it is. */
+const A_SMALL_CLEAN =
+	/\b(?:sink|taps?|mirror|door|high ?chair|microwave|toaster|kettle|bin|hob|side|table|desk)$/i
+/** Nobody takes one of these along on the way to the shops. */
+const A_BIG_THING =
+	/\b(?:sofa|mattress|bed|chairs?|table|wardrobe|furniture|tv|fridge|freezer|washing machine|carpet|cot|pram|bike|tyres?)\b/i
 
 /** In order: the first that fits is used. */
 const KNOWN: Known[] = [
@@ -146,7 +133,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: withSomeone(
-			`go to (?:${THE})?(?:${PLACES})|go (?:swimming|shopping|for a swim)|(?:visit|pop to) ${the(PLACES)}|take (?:the|my|our) (?:${CHILDREN}|${PETS}|car|van|bike) (?:to|for) (?:(?:the|a|an|its|his|her|their) )?(?:${PLACES}|swimming|mot|service|check[- ]?up|walk)`,
+			`go to (?:${THE})?(?:${PLACES})|go (?:swimming|shopping|for a swim)|visit ${the(PLACES)}|(?:pop|nip|head) to (?:${THE})?(?:${PLACES})|take (?:the|my|our) (?:${CHILDREN}|${PETS}|car|van|bike) (?:to|for) (?:(?:the|a|an|its|his|her|their) )?(?:${PLACES}|swimming|mot|service|check[- ]?up|walk)`,
 		),
 		doneWhen: 'I’ve been',
 		ways: (said) =>
@@ -254,6 +241,13 @@ const KNOWN: Known[] = [
 		ways: [WAYS.breakfast],
 		movement: 'Get it in front of you.',
 	},
+	{
+		// "Pay attention back" is nobody, and "the loan" has a line of its own above.
+		fits: whole(`pay (?!attention|the\\b|my\\b)${A_WORD}(?: ${A_WORD})? back(?: for .{2,40})?`),
+		doneWhen: PAID,
+		ways: [WAYS.byBank, WAYS.breakfast],
+		movement: TO_PAY,
+	},
 	// Shopping
 	{
 		fits: andSoOn(
@@ -351,7 +345,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:hang out|hang up|hang|fold|fold up|put away|put out|bring in) ${things(`${WASHING}|shopping`)}|(?:hang|put|fold|bring) ${the(`${WASHING}|shopping`)} (?:out|up|away|in)`,
+			`(?:hang out|hang up|hang|fold|fold up|put away|put out|bring in) ${things(`${WASHING}|shopping`)}|(?:hang|put|fold|bring) ${things(`${WASHING}|shopping`)} (?:out|up|away|in)`,
 		),
 		doneWhen: 'The pile is gone',
 		ways: (said) =>
@@ -386,7 +380,7 @@ const KNOWN: Known[] = [
 	})),
 	{
 		fits: andSoOn(
-			`change ${the('beds?|sheets|bedding|bed sheets')}|put (?:clean|fresh) sheets on ${the('beds?')}`,
+			`change ${the('beds?|(?:bed ?)?sheets|bedding|duvet covers?|pillow ?cases|towels')}|put (?:clean|fresh) sheets on ${the('beds?')}`,
 		),
 		doneWhen: 'Clean sheets are on the bed',
 		ways: [WAYS.help, WAYS.music],
@@ -424,10 +418,11 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:clean|scrub|wipe|dust|polish)(?: down| out)? ${things(`${ROOMS}|${SURFACES}|sink|bath|shower|taps?|tiles|oven|hob|cooker|microwave|mirrors?|floors?|doors?|cupboards?|high chair|skirting boards?`)}|do (?:the|some) (?:cleaning|dusting)`,
+			`(?:clean|scrub|wipe|dust|polish)(?: down| out)? ${things(`${ROOMS}|${SURFACES}|sink|bath|shower|taps?|tiles|oven|hob|cooker|microwave|mirrors?|floors?|doors?|cupboards?|high ?chair|skirting boards?|blinds?|radiators?|toaster|kettle|walls|bins?|grill|extractor fan|car seats?|toys`)}|do (?:the|some) (?:cleaning|dusting)`,
 		),
 		doneWhen: 'It looks clean when I step back',
-		ways: [FEW_MINUTES, WAYS.music, WAYS.help],
+		ways: (said) =>
+			A_SMALL_CLEAN.test(said) ? [WAYS.kettle, WAYS.music] : [FEW_MINUTES, WAYS.music, WAYS.help],
 		startWith: 'Get a cloth and the spray out',
 	},
 	{
@@ -452,7 +447,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`water ${things('plants?|flowers?|pots?|seeds|seedlings|tomatoes|herbs|hanging baskets?')}`,
+			`water ${things('(?:house ?)?plants?|flowers?|pots?|seeds|seedlings|tomatoes|herbs|hanging baskets?')}`,
 		),
 		doneWhen: 'The soil is damp',
 		ways: [WAYS.breakfast, WAYS.kettle],
@@ -479,10 +474,10 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:get rid of|throw out|throw away|donate|bin|recycle) ${things(UNWANTED)}|throw ${the(UNWANTED)} (?:out|away)|take ${the(UNWANTED)} to (?:the )?(?:tip|dump|charity shop)`,
+			`(?:get rid of|throw out|throw away|donate|bin|recycle) ${things(UNWANTED)}|throw ${the(UNWANTED)} (?:out|away)|take ${the(`${UNWANTED}|recycling|bottles|donations`)} to (?:the )?(?:tip|dump|charity shop|recycling centre|bottle bank)`,
 		),
 		doneWhen: 'It’s out of the house',
-		ways: [WAYS.help, WAYS.goingOut],
+		ways: (said) => (A_BIG_THING.test(said) ? [WAYS.help] : [WAYS.goingOut, WAYS.help]),
 		startWith: 'Put it by the door, or take a photo if it’s big',
 	},
 	{
@@ -498,6 +493,110 @@ const KNOWN: Known[] = [
 		doneWhen: 'It works, and the tools are put away',
 		ways: [WAYS.askHowTo, WAYS.help],
 		startWith: 'Look at it and write down what I need',
+	},
+	{
+		fits: andSoOn(
+			`(?:wash|bath|brush|groom) ${the(PETS)}|give ${the(PETS)} (?:a|his|her|their) (?:wash|bath|brush)`,
+		),
+		doneWhen: 'They’re clean and dry',
+		ways: [WAYS.help, WAYS.music],
+		movement: 'Get a towel out.',
+	},
+	{
+		fits: andSoOn(
+			`(?:clean|empty|change|scoop|sort|do)(?: out)? ${things('litter|litter trays?|litter box|fish ?tank|hutch|cage|coop|food bowls?')}`,
+		),
+		doneWhen: 'It’s clean and ready to use',
+		ways: [WAYS.podcast, WAYS.askSomeoneTo],
+		movement: 'Get a bag out.',
+	},
+	{
+		fits: andSoOn(
+			`(?:take down|put away) ${the('christmas tree|tree|decorations|lights|tinsel|bunting')}|(?:take|put) ${the('christmas tree|tree|decorations|lights|tinsel|bunting')} (?:down|away)`,
+		),
+		doneWhen: 'It’s all back in its box',
+		ways: [WAYS.help, WAYS.music],
+		startWith: 'Get the boxes out',
+	},
+	{
+		fits: andSoOn(
+			`(?:match up|match|pair up|pair|sort) ${the('socks')}|(?:sort|separate)(?: out)? ${the('washing|laundry')}`,
+		),
+		doneWhen: 'It’s all in piles',
+		ways: [WAYS.telly, WAYS.music],
+		movement: 'Tip them all out.',
+	},
+	{
+		fits: andSoOn(
+			`wash ${the(`${WASHING}|curtains|blankets?|throws?|duvet covers?|pillow ?cases|cushion covers|bath ?mats?`)}`,
+		),
+		doneWhen: 'The machine is running',
+		ways: [WAYS.kettle, WAYS.breakfast],
+		movement: 'Pick up one thing.',
+	},
+	{
+		fits: andSoOn(`(?:rake|sweep)(?: up)? ${the('leaves')}|pull(?: up| out)? ${the('weeds')}`),
+		doneWhen: 'They’re in a bag or a pile',
+		ways: [FEW_MINUTES, WAYS.music],
+		movement: 'Put some gloves on.',
+	},
+	{
+		fits: andSoOn(`wrap ${things('presents?|gifts?|parcels?')}`),
+		doneWhen: 'It’s wrapped, with a name on',
+		ways: [WAYS.telly, WAYS.music],
+		movement: 'Get the paper and the tape out.',
+	},
+	{
+		fits: andSoOn(
+			`(?:label|name) ${the(`${CLOTHES}|lunch ?box|water bottle`)}|sew(?: on)? ${the('name tags?|name labels?')}(?: on)?`,
+		),
+		doneWhen: 'There’s a name on all of it',
+		ways: [WAYS.telly, WAYS.help],
+		movement: 'Find a pen.',
+	},
+	{
+		fits: andSoOn(`(?:sort|separate)(?: out)? ${the('recycling')}`),
+		doneWhen: 'It’s all in the right bins',
+		ways: [WAYS.kettle, WAYS.music],
+		movement: 'Pick up one thing.',
+	},
+	{
+		fits: andSoOn(
+			`(?:clean|polish) ${things('shoes|boots|trainers|glasses|phone|laptop|keyboard|screen|jewellery')}`,
+		),
+		doneWhen: 'It looks clean when I step back',
+		ways: [WAYS.telly, WAYS.kettle],
+		movement: 'Get a cloth out.',
+	},
+	{
+		fits: andSoOn(`(?:cut|trim) ${the('hedges?|bushes|bush|tree')}`),
+		doneWhen: 'It’s cut, and the bits are cleared up',
+		ways: [FEW_MINUTES, WAYS.help],
+		movement: 'Put some gloves on.',
+	},
+	{
+		fits: andSoOn(
+			`plant(?: out)? ${things('bulbs|seeds|seedlings|flowers|herbs|plants?|tomatoes')}`,
+		),
+		doneWhen: 'They’re in the soil and watered',
+		ways: [WAYS.music, WAYS.someone],
+		movement: 'Get the soil out.',
+	},
+	{
+		fits: andSoOn(
+			`sew ${things('button|buttons|hem|badge|badges')}(?: (?:back )?on)?|(?:hem|mend|sew up) ${things(CLOTHES)}`,
+		),
+		doneWhen: 'It’s ready to wear',
+		ways: [WAYS.telly, WAYS.askSomeoneTo],
+		movement: 'Find a needle and thread.',
+	},
+	{
+		fits: andSoOn(
+			'(?:get|buy|put) (?:some )?(?:petrol|diesel|fuel)(?: in (?:the|my|our) (?:car|van))?|fill up (?:the|my|our) (?:car|van)|fill (?:the|my|our) (?:car|van) up',
+		),
+		doneWhen: 'There’s enough in to get about',
+		ways: [WAYS.onTheWay],
+		movement: 'Find the keys.',
 	},
 	// Food and drink
 	{
@@ -542,7 +641,10 @@ const KNOWN: Known[] = [
 			`pack (?:${THE}|an? )?${LOOKS}(?:bags?|suitcases?|cases?|rucksack|backpack|kit|pe kit|swimming things|things|stuff|clothes)|pack for (?:${THE}|an? )?${LOOKS}(?:holiday|trip|weekend|weekend away|camping|school|work|gym|swimming)`,
 		),
 		doneWhen: 'It’s packed and by the door',
-		ways: [FEW_MINUTES, WAYS.music, WAYS.someone],
+		ways: (said) =>
+			/(?:bag|rucksack|backpack|kit)$/i.test(said)
+				? [WAYS.nightBefore, WAYS.music]
+				: [FEW_MINUTES, WAYS.music, WAYS.someone],
 		startWith: 'Get the bag out and put one thing in it',
 	},
 	{
@@ -573,10 +675,28 @@ const KNOWN: Known[] = [
 		movement: 'Turn the water on.',
 	},
 	{
+		fits: andSoOn('(?:dry|brush|do|plait|straighten) my hair'),
+		doneWhen: 'I’m happy with how it looks',
+		ways: [WAYS.music],
+	},
+	{
 		fits: andSoOn('wash my hair'),
 		doneWhen: 'It’s washed and rinsed',
 		ways: [WAYS.music],
 		movement: 'Turn the water on.',
+	},
+	{
+		fits: andSoOn(
+			'(?:cut|trim|clip|file|paint|do) my (?:nails|toenails|toe ?nails|fingernails)|moisturise|do my (?:eyebrows|make-?up)',
+		),
+		doneWhen: 'I’m happy with how it looks',
+		ways: [WAYS.telly, WAYS.music],
+	},
+	{
+		fits: andSoOn('(?:have a )?shave|shave my (?:legs|face|beard|head)|trim my beard'),
+		doneWhen: 'It’s done and rinsed',
+		ways: [WAYS.music],
+		movement: 'Turn the tap on.',
 	},
 	{
 		fits: andSoOn('wash my face'),
@@ -609,6 +729,55 @@ const KNOWN: Known[] = [
 		movement: 'Get them in front of you.',
 	},
 	// Paper and screens
+	{
+		fits: andSoOn(`(?:delete|clear)(?: out)? ${things('photos?|emails?|messages?|apps?|files')}`),
+		doneWhen: 'There are fewer than there were',
+		ways: [FEW_MINUTES, WAYS.telly],
+		movement: 'Delete just one.',
+	},
+	{
+		fits: andSoOn('do (?:(?:a|the|my|some) )?(?:jigsaw|puzzle|crossword|sudoku)'),
+		doneWhen: 'I’ve had one go at it',
+		ways: [FEW_MINUTES, WAYS.tea],
+	},
+	{
+		fits: andSoOn(`change ${the('passwords?')}`),
+		doneWhen: 'The new one works',
+		ways: [WAYS.tea],
+		movement: 'Open the page, or find the form.',
+	},
+	{
+		fits: andSoOn(
+			`get ${things('passport photos?|photos|pictures')}(?: (?:done|taken|printed|developed))?`,
+		),
+		doneWhen: 'The photos are in my hand',
+		ways: [WAYS.onTheWay],
+		movement: 'Pick one place.',
+	},
+	{
+		fits: andSoOn(`(?:scan|shred|file)(?: in)? ${things(`${PAPERS}|receipts?|photos?|bills?`)}`),
+		doneWhen: 'The pile is gone',
+		ways: [FEW_MINUTES, WAYS.music],
+		movement: 'Pick up the top one.',
+	},
+	{
+		fits: andSoOn(`(?:update|finish) ${the('cv|calendar|diary|budget')}`),
+		doneWhen: 'It’s up to date',
+		ways: [FEW_MINUTES, WAYS.tea],
+		movement: 'Open it.',
+	},
+	{
+		fits: andSoOn('learn (?:the|my|a|some) (?:song|lines|words|poem|speech)(?: by heart)?'),
+		doneWhen: 'I can say it without looking',
+		ways: [FEW_MINUTES, WAYS.someone],
+		movement: 'Read the first line out loud.',
+	},
+	{
+		fits: andSoOn('book (?:(?:a|the|our) )?(?:tennis|squash|badminton) court'),
+		doneWhen: 'It’s booked, with a day and a time',
+		ways: [WAYS.online],
+		movement: 'Open the booking page.',
+	},
 	{
 		fits: andSoOn(`print(?: out| off)? ${things(DOCUMENTS)}`),
 		doneWhen: 'The pages are in my hand',
@@ -746,6 +915,9 @@ const SEEN = 'I’ve seen them'
 const TO_SEND = whole(
 	`(?:send|email|forward|text)(?: (?:back|off))? ${things('invoices?|forms?|photos?|pictures?|files?|documents?|cv|report|email|emails|message|messages|text|letters?|cards?|invitations?|invites|receipts?|details|address|link|money|parcel|flowers|application|meter readings?|apology|quote|order|essay|homework')}(?: (?:to|for|about|from) .{2,60})?|(?:reply|respond) to ${things('emails?|messages?|texts?|letters?|invitations?|invites?|comments?')}(?: (?:from|about) .{2,60})?|write(?: back)? to (.{2,40}?)(?: about .{2,60})?`,
 )
+/** Something to write, rather than something to send with it. */
+const A_FEW_WORDS =
+	/^(?:reply|respond) to\b|^(?:send|text|email) (?:\S+ ){0,2}(?:emails?|messages?|texts?)\b/i
 /** Someone to say something to, whether that's out loud or not. */
 const TO_SAY =
 	/^(?:ask|tell|invite|thank|remind|speak to|speak with|talk to|chase|chase up|say (?:hi|hello|happy birthday|thank you|thanks) to)\s+(.+)$/i
@@ -807,7 +979,8 @@ const knownAs = (plain: string) => KNOWN.find(({ fits }) => fits.test(plain))
 export function waysFor(title: string): WayOn[] | null {
 	const plain = plainly(title)
 	const sent = TO_SEND.exec(plain)
-	if (sent) return !sent[1] || isPerson(sent[1]) ? [WAYS.oneLine, WAYS.breakfast] : []
+	if (sent)
+		return sent[1] || A_FEW_WORDS.test(plain) ? [WAYS.oneLine, WAYS.breakfast] : [WAYS.breakfast]
 	const known = knownAs(plain)
 	if (!known) return null
 	const { ways = [] } = known

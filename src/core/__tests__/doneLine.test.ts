@@ -108,6 +108,9 @@ describe('what happened to something on another device', () => {
 		failed.s.run({ type: 'finish', goalId: failed.id, outcome: 'failed' })
 		expect(failed.now()).toBe('“Call mum” was marked as failed on another device or tab.')
 
+		failed.s.run({ type: 'reflect', goalId: failed.id, reflection: {}, goOn: 'let-go' })
+		expect(failed.now()).toBe('“Call mum” was let go on another device or tab.')
+
 		const off = begun()
 		off.s.run({ type: 'remove', goalId: off.id })
 		expect(off.now()).toBe('“Call mum” came off your list on another device or tab.')

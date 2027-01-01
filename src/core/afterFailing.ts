@@ -11,13 +11,14 @@ import {
 	beginWith,
 	canBeInPart,
 	inASentence,
+	isOrdinaryThing,
 	type OtherWay,
 	otherWays,
 	withoutStart,
 } from './otherWays'
 import { reaching } from './reaching'
 import { knownTask } from './smallTasks'
-import { type Tone, toneOf } from './tone'
+import { firstCalled, isSerious, type Tone, toneOf, triesAt } from './tone'
 import type { CameNext, Goal, GotInTheWay, NewGoal, NudgeState, Reflection } from './types'
 
 /**
@@ -27,17 +28,8 @@ import type { CameNext, Goal, GotInTheWay, NewGoal, NudgeState, Reflection } fro
  */
 
 /** This go and every one before it, the latest first. What was undone never was. */
-export function goesAt(goal: Goal, { goals }: NudgeState): Goal[] {
-	const goes: Goal[] = []
-	const seen = new Set<string>()
-	let each: Goal | undefined = goal
-	while (each && !seen.has(each.id)) {
-		seen.add(each.id)
-		if (each.cause !== null && !each.isUndone) goes.push(each)
-		each = each.retryOf ? goals[each.retryOf] : undefined
-	}
-	return goes
-}
+export const goesAt = (goal: Goal, state: NudgeState): Goal[] =>
+	triesAt(goal, state).filter((each) => each.cause !== null && !each.isUndone)
 
 const ORDINALS = [
 	'First',
@@ -53,8 +45,13 @@ const ORDINALS = [
 ]
 
 /** Which go it was. Only says they tried if they did start it. */
-function goLine(goal: Goal, goes: number): string {
+function goLine(goal: Goal, goes: number, tone: Tone): string {
 	const which = `${ORDINALS[goes - 1] ?? `Number ${goes}`} go.`
+	// "That's allowed" isn't for Nudge to say about something it doesn't know.
+	if (tone === 'unsure')
+		return goal.startedAt
+			? `${which} It happens.`
+			: `${goes > 1 ? `${which} ` : ''}Its day went by. It happens.`
 	if (!goal.startedAt)
 		return goes > 1
 			? `${which} Its day went by. That’s allowed.`
@@ -76,10 +73,14 @@ const AGAIN: Partial<Record<GotInTheWay, string>> = {
 	distracted: 'Something else got in first again.',
 }
 
-/** What may have got in the way, or null without anything to go by. */
-function guessWhy(goal: Goal, earlier: Goal[], state: NudgeState): string | null {
+/**
+ * What may have got in the way, or null without anything to go by. About something Nudge doesn't
+ * know, that's only what they've said themselves.
+ */
+function guessWhy(goal: Goal, earlier: Goal[], tone: Tone, state: NudgeState): string | null {
 	const said = earlier.find(({ reflection }) => reflection?.why)?.reflection?.why
 	if (said) return AGAIN[said] ?? null
+	if (tone === 'unsure') return null
 	if (!goal.startedAt) return 'It never got its moment.'
 	if (reaching(withoutStart(goal.title))?.how === 'call') return 'Ringing is the hard bit.'
 	if (goal.timesPutBack >= PUT_BACK_OFTEN) return 'It’s never quite the right time for it.'
@@ -105,29 +106,32 @@ const nextStepFor = ({ parentId }: Goal, state: NudgeState): Goal | undefined =>
 		? openSteps(state.goals, parentId).find((step) => !isNotForAList(step, state))
 		: undefined
 
-/**
- * What they called it, before Nudge suggested any other way: "Call Mum" for "Message Mum". If
- * they've given it a new name of their own since, it's that.
- */
-function firstCalled(goal: Goal, state: NudgeState): string {
-	const now = withoutStart(goal.title)
-	const isThat = (title: string) =>
-		title === now || otherWays(title).some((way) => withoutStart(way.title) === now)
-	const names = goesAt(goal, state).map(({ title }) => withoutStart(title))
-	return names.reverse().find(isThat) ?? now
-}
+/** One they've started, or chose themselves, so it isn't Nudge's to swap for another. */
+const isTheirStep = ({ startedAt, source }: Goal) => startedAt !== null || source !== 'step'
 
-/** One different way to do it, leaving out any that failed before. */
+/**
+ * One different way to do it, leaving out any that failed before. For a step, it's another way to do
+ * what it's for: the next step on the list is the same way again, and can be far too general to say
+ * "next time" about.
+ */
 function otherWayFor(goal: Goal, state: NudgeState): OtherWay | null {
-	if (toneOf(goal, state) !== 'usual') return null
-	const tried = new Set(goesAt(goal, state).map(({ title }) => title.toLowerCase()))
-	const ways = otherWays(firstCalled(goal, state))
-	return ways.find(({ title }) => !tried.has(title.toLowerCase())) ?? null
+	const tone = toneOf(goal, state)
+	const parent = parentOf(goal, state)
+	const nextStep = nextStepFor(goal, state)
+	const name = parent?.title ?? firstCalled(goal, state)
+	// An everyday name, but there's more to it: "ring the garage, and I'm worried about the brakes".
+	const hasMoreToIt = tone === 'unsure' && isOrdinaryThing(name)
+	if (isSerious(tone) || hasMoreToIt || (nextStep && isTheirStep(nextStep))) return null
+	const failed = parent
+		? listGoals(state, ({ parentId, cause }) => parentId === parent.id && cause !== null)
+		: goesAt(goal, state)
+	const tried = new Set(failed.map(({ title }) => title.toLowerCase()))
+	return otherWays(name).find(({ title }) => !tried.has(title.toLowerCase())) ?? null
 }
 
 /** Whether some of it can be done and the rest left. Null if Nudge can't tell. */
 function isInParts(goal: Goal, state: NudgeState): boolean | null {
-	return toneOf(goal, state) === 'usual' ? canBeInPart(firstCalled(goal, state)) : false
+	return isSerious(toneOf(goal, state)) ? false : canBeInPart(firstCalled(goal, state))
 }
 
 const SMALLEST = 2
@@ -150,16 +154,26 @@ export interface AfterFailing {
 	otherWay: string | null
 	/** Only for what Nudge knows can be done in part. */
 	canBeSmaller: boolean
+	/** "Try again now", for whatever may not wait: anything urgent, and any call Nudge doesn't know. */
+	canBeNow: boolean
 	/** A number they typed themselves, to ring right now. Only when it's nothing everyday. */
 	contacts: Contact[]
 }
+
+/** Any call or message, whoever it's to and whatever comes next. */
+const REACHES_SOMEONE =
+	/^(?:call|phone|ring|facetime|text|message|email|whatsapp|dm|contact|reply|respond|write(?: back)? to|get (?:back to|hold of|in touch with)|chat (?:to|with)|speak (?:to|with)|talk (?:to|with))\b/i
 
 export function afterFailing(goal: Goal, state: NudgeState): AfterFailing {
 	const tone = toneOf(goal, state)
 	const parent = parentOf(goal, state)
 	const { heading: name, wayIn } = wordsFor(goal, state)
 	const named = { tone, name, wayIn, towards: parent && !wayIn ? parent.title : null }
-	if (tone !== 'usual')
+	const contacts =
+		tone === 'usual'
+			? []
+			: contactsIn(goal.title, goal.smart.specific, goal.smart.relevant, parent?.title ?? null)
+	if (isSerious(tone))
 		return {
 			...named,
 			heading: 'That one didn’t happen.',
@@ -168,31 +182,20 @@ export function afterFailing(goal: Goal, state: NudgeState): AfterFailing {
 			guess: null,
 			otherWay: null,
 			canBeSmaller: false,
-			contacts: contactsIn(
-				goal.title,
-				goal.smart.specific,
-				goal.smart.relevant,
-				parent?.title ?? null,
-			),
+			canBeNow: tone === 'urgent',
+			contacts,
 		}
 	const goes = goesAt(goal, state)
 	const [, ...earlier] = goes
-	const nextStep = nextStepFor(goal, state)
-	// The same step again is no other way.
-	const isSame = nextStep?.title === goal.title
-	const words = isSame
-		? null
-		: nextStep
-			? inASentence(nextStep.title)
-			: otherWayFor(goal, state)?.words
 	return {
 		...named,
 		heading: 'That one failed.',
-		line: goLine(goal, goes.length),
-		guess: guessWhy(goal, earlier, state),
-		otherWay: words ?? null,
+		line: goLine(goal, goes.length, tone),
+		guess: guessWhy(goal, earlier, tone, state),
+		otherWay: otherWayFor(goal, state)?.words ?? null,
 		canBeSmaller: isInParts(goal, state) === true && isStillBig(goal),
-		contacts: [],
+		canBeNow: tone === 'unsure' && REACHES_SOMEONE.test(firstCalled(goal, state)),
+		contacts,
 	}
 }
 
@@ -218,29 +221,47 @@ export function freshTry(
 	// What it was for is finished or gone, so there's nothing to try again for.
 	if (goal.parentId && parent?.status !== 'split') return { next: 'let-go', retry: null }
 	const nextStep = goal.parentId ? openSteps(state.goals, goal.parentId)[0] : undefined
-	const isTheirs = nextStep && (nextStep.startedAt !== null || nextStep.source !== 'step')
-	// "Try again now" means this one, so a step that Nudge brought up makes way for it.
-	if (goOn === 'now') {
+	const isTheirs = nextStep && isTheirStep(nextStep)
+	// "Try again now" and "Same again" mean this one, so a step that Nudge brought up makes way for it.
+	if (goOn === 'now' || (goOn === 'again' && !isTheirs)) {
 		const insteadOf = nextStep && !isTheirs ? { insteadOf: nextStep.id } : {}
 		return { next: 'again', retry: again(goal, ctx), ...insteadOf }
 	}
+	// What's too big and can't be made smaller may still go better another way.
 	const canBeSmaller = isInParts(goal, state) !== false && isStillBig(goal)
+	const isAllOrNothing = goOn === 'smaller' && !canBeSmaller && isStillBig(goal)
+	const way = goOn === 'other-way' || isAllOrNothing ? otherWayFor(goal, state) : null
+	const insteadOf = nextStep ? { insteadOf: nextStep.id } : {}
+	if (way) return { next: way.how, retry: theOtherWay(goal, parent, way, ctx), ...insteadOf }
 	if (nextStep) {
 		const isSmaller = minutesOf(nextStep) < minutesOf(goal)
 		if (goOn !== 'smaller' || isSmaller || isTheirs || !canBeSmaller)
 			return { next: 'next-step', retry: null }
-		return { next: 'smaller', retry: smaller(goal, ctx), insteadOf: nextStep.id }
 	}
-	if (goOn === 'smaller' && canBeSmaller) return { next: 'smaller', retry: smaller(goal, ctx) }
-	// What's too big and can't be made smaller may still go better another way.
-	const isAllOrNothing = goOn === 'smaller' && isStillBig(goal)
-	const way = goOn === 'other-way' || isAllOrNothing ? otherWayFor(goal, state) : null
-	if (!way) return { next: 'again', retry: again(goal, ctx) }
-	const isLess = way.how === 'few-minutes'
-	return {
-		next: way.how,
-		retry: isLess ? { ...smaller(goal, ctx), title: way.title } : anotherWay(again(goal, ctx), way),
-	}
+	if (goOn === 'smaller' && canBeSmaller)
+		return { next: 'smaller', retry: smaller(goal, ctx), ...insteadOf }
+	return { next: 'again', retry: again(goal, ctx) }
+}
+
+const ALL_DONE = 'There’s nothing left to do on it'
+
+function theOtherWay(
+	goal: Goal,
+	parent: Goal | undefined,
+	way: OtherWay,
+	ctx: Parameters<typeof freshTry>[3],
+): NewGoal {
+	// For a step it's another way to do what the step was for, so how the step went says nothing.
+	const what = parent
+		? {
+				...goal,
+				title: parent.title,
+				smart: { ...goal.smart, specific: parent.title, measurable: ALL_DONE, minutes: LITTLE },
+			}
+		: goal
+	return way.how === 'few-minutes'
+		? { ...smaller(what, ctx), title: way.title }
+		: anotherWay(again(what, ctx), way)
 }
 
 /** Long enough that it isn't straight back in their face. */
@@ -254,7 +275,7 @@ function again(goal: Goal, { now, newId, calibration }: Parameters<typeof freshT
 		parentId: goal.parentId,
 		smart: {
 			specific: goal.smart.specific ?? goal.title,
-			measurable: goal.smart.measurable ?? 'There’s nothing left to do on it',
+			measurable: goal.smart.measurable ?? ALL_DONE,
 			minutes: minutesOf(goal),
 			relevant: goal.smart.relevant ?? 'Trying again',
 			dueAt: endOfDay(now, daysFor(calibration)).toISOString(),
@@ -320,7 +341,10 @@ export function kindWords(goal: Goal, reflection: Reflection, state: NudgeState)
 	const parent = parentOf(goal, state)
 	const isGoing = parent?.status === 'split'
 	const stillGoing = isGoing ? ` ${callIt(parent, state)} is still on your list.` : ''
-	if (toneOf(goal, state) !== 'usual')
+	const tone = toneOf(goal, state)
+	const isBack = next === 'again' && (why !== 'too-big' || isStillBig(goal))
+	// "It'll keep" and "No hard feelings" may not be true of something Nudge doesn't know.
+	if (isSerious(tone) || (tone === 'unsure' && (next === 'let-go' || isBack)))
 		return next === 'let-go'
 			? `That’s fine. It’s off your list.${stillGoing}`
 			: isHavingAnotherGo(goal, state)

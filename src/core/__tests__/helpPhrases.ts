@@ -836,7 +836,7 @@ export const NO_HELP: string[] = [
 	'check if the baby is breathing',
 	'work out what to do about Dad',
 	'tidy up the mess I made with Sam',
-	"change the cat's litter",
+	'change my mind about the cat',
 	'ring the number on the letter',
 	'email the accounts to check',
 ]

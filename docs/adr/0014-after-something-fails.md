@@ -13,10 +13,17 @@ Saying something failed led to a form: was it a reasonable goal, did you feel ov
 - **It fills the screen, and is plain:** "That one failed.", which go it was, and one different way to try. Three ways on: try that, it was something else, or let it go. Nobody has to answer: Back leaves it for later.
 - **Which go it was is a true count** of the results of the same thing, and "You tried" is only said if it was started. What was undone never counts.
 - **A guess only goes by what Nudge knows** (`src/core/afterFailing.ts`): what they said got in the way last time, whether it was started, that it's a call, how often it was put back, and its size against what they've finished here. With none of those it says "I can't tell why, and that's fine." It's always called a guess.
-- **Another way has to suit the whole name** (`src/core/otherWays.ts`), by the rule in [ADR 13](0013-doing-it-and-undo.md). "Ring the garage" can be a message. "Drop the kids at school" can't be "just a few minutes of it". It's never one that has failed before, counting every go since it had its first name. The ways come from the phrases in `src/core/taskHelp.ts`, so what gets help to begin nearly always gets another way too: less of it, another time or place, company, music, or another route (`src/core/waysOn.ts`). Without a good idea, they choose. `src/core/__tests__/everydayTasks.ts` is a permanent table of everyday tasks that should get one, and of things that never may.
-- **A message in place of a call is only for a short list** of people and everyday places (`canBeMessaged` in `src/core/reaching.ts`).
-- **Anything about danger, health or money trouble is urgent** (`src/core/tone.ts`), and so is a call to anyone Nudge doesn't know, as it could be a helpline. It's said plainly, with no guess, no other way, no count and no torn note. Any number they typed is one tap away, and "Try again now" is the main button.
-- **Loss and illness are gentle,** pets included, with no guess and no torn note, and "Keep it for another day" is the main button. The name, what they said about it, and the bigger thing it's for all count. When unsure it's a plain screen: that's never wrong. `src/core/__tests__/tonePhrases.ts` is the table.
+- **Not knowing is the usual case, and it's safe.** There are four ways to speak about it (`src/core/tone.ts`), and anything Nudge can't place gets the middle one:
+  - **Everyday:** Nudge knows how it's put and every word of it, and nothing else they typed is worrying. Only this gets "Good. You tried.", the torn note and a guess.
+  - **Not sure, which is most things:** "That one failed.", which go it was, and "It happens." The note is whole and a little tilted. It has to be right for both "quit the gym" and "take my sertraline", so it's never jokey and never grave. Its only guess is what they said last time.
+  - **Urgent:** clear words for danger, health or money trouble. "Try again now" is the main button.
+  - **Loss and illness:** clear words, pets included. Gentle, with "Keep it for another day", and it beats everything else.
+- **It goes by what Nudge knows, not by a list of worrying words.** `src/core/ordinary.ts` has the everyday words. One that isn't there, such as a medicine, a helpline or a name, can never be taken for an everyday thing. So a word missing from any list costs little. `src/core/clearWords.ts` only has words that are sad or urgent by themselves.
+- **It goes by the words as they were typed.** "Book the vet to come and put Bella to sleep" is called "Book the vet to come" on the list, and the rest still counts, until they give it a name of their own. So do the reasons they gave and the bigger thing it's for.
+- **Any call or message Nudge isn't sure of** has "Try again now", and the number they typed one tap away. A message in place of a call is only for everyday people and places, when every word of it is an everyday one.
+- **Another way has to suit the whole name** (`src/core/otherWays.ts`), by the rule in [ADR 13](0013-doing-it-and-undo.md): less of it, another time or place, company, music, or another route (`src/core/waysOn.ts`). "Ring the garage" can be a message. "Drop the kids at school" can't be "just a few minutes of it". Every word has to be known, apart from someone's name where only a name could go ("pay Jo back"). It's never one that has failed before. An honest "I can't tell why" beats a silly idea, so there's no target for how many get one.
+- **For a step, it's another way to do what the step is for.** The next step on the list is never offered as one, as those can be far too general. "Same again" brings back the same step.
+- **The tables are permanent:** `tonePhrases.ts`, `everydayTasks.ts`, and `hundredPhrases.ts`, a hundred phrases written after the rules were finished, all in `src/core/__tests__`.
 - **A step is shown with what it's for,** as its own name says little.
 - **"Make it smaller" is only offered for what's known to come in parts.** Not the school run, tablets, or a call.
 - **"What got in the way?" is one tap, and does something.** Too big makes it smaller, or offers another way if it doesn't come in parts. Too tired and Got distracted put it back for another day. Don't want to lets it go. Their own words are there for whoever wants them.
@@ -28,8 +35,8 @@ Saying something failed led to a form: was it a reasonable goal, did you feel ov
 ### Days that were only a guess
 
 - **They never fail anything.** When one goes by, the thing quietly gets a new guessed day, with more room each time. After three of those Nudge asks "Still want this?" once. Until it's answered, nothing else happens to it. It asks about one thing a day at most, and "Not now" is an answer.
-- **A day the person gave, picked or changed still fails.** So does a day saved before [ADR 10](0010-tasks-jobs-and-goals.md), as nobody noted which of those were guesses.
-- **Nudge only moves a day of its own.** The change says so (`ifGuess`), and is refused if the person has picked a day meanwhile, whatever order the two arrive in.
+- **A day the person gave, picked or changed still fails,** unless they've started it and it's on the screen when the day goes by. "Not this time" then puts it back with a new day that Nudge guesses, as the one they picked has gone. A day saved before [ADR 10](0010-tasks-jobs-and-goals.md) counts as theirs, as nobody noted which were guesses.
+- **Nudge never moves a day they picked while it's still ahead, or while nothing has been started.** The change says so (`ifGuess`), and is refused if the person has picked a day meanwhile, whatever order the two arrive in.
 - **A new day is an ordinary change in the journal,** dated by the device that noticed. Two devices that both notice end up with one, and a count of how many have gone is worked out from the journal.
 
 ### One thing above the notes
@@ -51,5 +58,6 @@ Something they're in the middle of, and the undo, move below the notes when some
 - This replaces the questions after a failure in [ADR 1](0001-failure-is-feedback.md). Answers saved before still open, and still count.
 - The reason and the way tried are extra, optional parts of the saved answer. Versions before this skip them.
 - An older version still fails things on a guessed day, if it's the one that's open when the day goes by. Nobody can tell that from a real one afterwards, so it's treated as one.
-- Anything Nudge doesn't know gets no other way, which is better than a silly idea. Some everyday things get the plain screen because a word in them could be serious. That's the safe way round.
+- Plenty of everyday things get the middle screen with no other way, because there's a name or a word in them that Nudge doesn't know. That's the safe way round.
+- Everything in a sentence joined by "and" counts together, so "ring the garage and order the funeral flowers" is gentle about both.
 - "Not now" on the line about what failed lasts for the day, on that device.

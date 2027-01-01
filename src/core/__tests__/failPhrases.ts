@@ -16,10 +16,7 @@ export const OTHER_WAY: [typed: string, other: string | null][] = [
 	['Call the kids in for tea', null],
 	// Calls where a message wouldn't do: nobody Nudge can be sure reads one
 	['Ring the dentist', 'write down what to say, then ring the dentist'],
-	[
-		'Ring the bank about my new card',
-		'write down what to say, then ring the bank about my new card',
-	],
+	['Ring the bank about my new card', null],
 	['Ring the plumber', null],
 	['Ring Beat', null],
 	// Online
@@ -49,6 +46,20 @@ export const OTHER_WAY: [typed: string, other: string | null][] = [
 	['Sort my life out', null],
 	['Read the room', null],
 	['Tidy the kitchen for 20 minutes', 'tidy the kitchen for 20 minutes with music on'],
+	// Said by what there is to do, not by what it reminds Nudge of
+	['Shave', 'shave with music on'],
+	['Match up the socks', 'match up the socks in front of the telly'],
+	['Get passport photos', 'get passport photos on the way to somewhere else'],
+	['Send Nan some photos', 'send Nan some photos right after breakfast'],
+	['Send the invoice', 'send the invoice right after breakfast'],
+	['Get rid of the old sofa', 'get rid of the old sofa with someone’s help'],
+	['Get up at 7', null],
+	['Wash the dog', 'wash the dog with someone’s help'],
+	['Put clothes away', 'put clothes away with music on'],
+	['Cut my nails', 'cut my nails in front of the telly'],
+	['Pay Jo back', 'pay Jo back by bank transfer'],
+	['Pay the loan back', null],
+	['Take the christmas tree down', 'take the christmas tree down with someone’s help'],
 	// Another time, another place, or not alone
 	['Write to Nan', 'write to Nan in just one line'],
 	['Book a plumber', 'book a plumber by message'],

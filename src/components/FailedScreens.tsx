@@ -32,7 +32,7 @@ export default function FailedScreens({ failed, isAskingWhy, news, onUndo }: Pro
 		<Failed
 			key={goal.id}
 			{...words}
-			// With nothing torn there's room for all of it, and what an urgent call is about matters.
+			// In one piece there's room for all of it, and what a call is about can matter.
 			name={words.tone === 'usual' ? shortName(words.name) : shorten(words.name, MOST)}
 			wayIn={words.wayIn && shortName(words.wayIn)}
 			towards={words.towards && shortName(words.towards)}

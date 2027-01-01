@@ -80,7 +80,7 @@ A date that was only Nudge's guess. It never fails anything: when it goes by, Nu
 _Avoid_: Soft deadline, snooze, rollover
 
 **Another Way**:
-One different way to do something that failed, such as a message in place of a call. Only offered when it suits the whole name and hasn't failed before, and never for anything urgent or sad (ADR 14).
+One different way to do something that failed, such as a message in place of a call. Only offered when Nudge knows the whole name, apart from who it's for, and it hasn't failed before. Never for anything urgent or sad, and never the next step on a list (ADR 14).
 _Avoid_: Workaround, alternative strategy
 
 **Calibration**:

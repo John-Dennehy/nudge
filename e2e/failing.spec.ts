@@ -97,15 +97,56 @@ test.describe('the screen after “It failed”', () => {
 		await expect(list(page)).toHaveCount(0)
 	})
 
-	test('has room for all of that on the smallest phone', async ({ page }) => {
-		await page.setViewportSize({ width: 320, height: 568 })
-		await open(page, 'ring the gas company about a leak on 0800 111 999\ntidy the desk')
-		await fail(page, 'Ring the gas company')
-		await expect(page.getByTestId('failed-note')).toContainText('about a leak')
-		for (const name of ['Try again now', 'Keep it for another day', 'I know why', 'Undo'])
-			await expect(button(page, name)).toBeInViewport({ ratio: 1 })
-		expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+	test('is right for anything when it doesn’t know what something is', async ({ page }) => {
+		await open(page, 'take my sertraline\nring mermaids on 0800 111 999\ntidy the desk')
+		await fail(page, 'Take my sertraline')
+		await expect(page.getByRole('heading', { name: 'That one failed.' })).toBeFocused()
+		await expect(failed(page)).toContainText('First go. It happens.')
+		await expect(failed(page)).toContainText('I can’t tell why, and that’s fine.')
+		const note = page.getByTestId('failed-note')
+		await expect(note.locator('.torn-left')).toHaveCount(0)
+		expect(await note.locator('> div').evaluate((each) => getComputedStyle(each).rotate)).toBe(
+			'-2deg',
+		)
+		await expect(failed(page)).not.toContainText(/guess|Good|Next time/)
+		await expect(button(page, 'Try again now')).toHaveCount(0)
+		await press(page, 'Same again, another day')
+		await shown(page, 'It’s back with the rest.')
+
+		await fail(page, 'Ring mermaids')
+		await expect(failed(page).getByRole('link', { name: 'Call 0800 111 999' })).toBeVisible()
+		await expect(failed(page)).not.toContainText(/message|guess|Good|Next time/i)
+		await press(page, 'Try again now')
+		await expect(page.getByTestId('agreed')).toContainText('Ring mermaids')
 	})
+
+	test('goes by what was typed, and not only by the shorter name', async ({ page }) => {
+		await open(page, 'book the vet to come and put Bella to sleep\ntidy the desk')
+		await fail(page, 'Book the vet to come')
+		await expect(failed(page)).toContainText('That’s all right. Some things are hard.')
+		await expect(failed(page)).not.toContainText('Want to have another go?')
+	})
+
+	for (const [words, name, again] of [
+		[
+			'ring the gas company about a leak on 0800 111 999',
+			'about a leak',
+			'Keep it for another day',
+		],
+		['ring mermaids on 0800 111 999', 'Ring mermaids', 'Same again, another day'],
+	] as const)
+		test(`has room for all of that on the smallest phone: ${words}`, async ({ page }) => {
+			await page.emulateMedia({ reducedMotion: 'reduce' })
+			await page.setViewportSize({ width: 320, height: 568 })
+			await open(page, `${words}\ntidy the desk`)
+			await fail(page, words.slice(1, 9))
+			await expect(page.getByTestId('failed-note')).toContainText(name)
+			for (const each of ['Try again now', again, 'I know why', 'Undo'])
+				await expect(button(page, each)).toBeInViewport({ ratio: 1 })
+			// On one line, like the button above it.
+			expect((await button(page, again).boundingBox())?.height).toBeLessThan(60)
+			expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+		})
 
 	test('says what a step was for, and goes by that', async ({ page }) => {
 		await open(page, 'bury the hamster\ntidy the desk')

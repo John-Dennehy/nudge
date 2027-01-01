@@ -202,9 +202,9 @@ test('something that failed is shown plainly and leads to a fresh try', async ({
 
 	const failed = page.getByTestId('failed')
 	await expect(failed.getByRole('heading', { name: 'That one failed.' })).toBeFocused()
-	await expect(failed).toContainText('First go. Good. You tried.')
+	await expect(failed).toContainText('First go. It happens.')
 	await page.waitForTimeout(600)
-	await page.getByRole('button', { name: 'Try it that way' }).click()
+	await page.getByRole('button', { name: 'Same again, another day' }).click()
 
 	await expect(page.getByText('Text Jo').first()).toBeVisible()
 	await expect(page.getByText(/1 lesson learned/)).toBeVisible()

@@ -20,10 +20,13 @@ interface Props {
 	otherWay: string | null
 	canBeSmaller: boolean
 	/**
-	 * Gentle is for loss and illness, and urgent for danger, health and money. Neither gets a torn
-	 * note or a guess. What helps with anything urgent is another go at it now.
+	 * Usual is for everyday things, the only ones torn up. Unsure is anything Nudge doesn't know, so
+	 * it has to be right for all of them. Gentle is for loss and illness, and urgent for danger,
+	 * health and money.
 	 */
-	tone: 'usual' | 'urgent' | 'gentle'
+	tone: 'usual' | 'unsure' | 'urgent' | 'gentle'
+	/** "Try again now" comes first. */
+	canBeNow: boolean
 	/** A number they typed, for when it can't wait. */
 	contacts: ContactLink[]
 	/** Why an undo didn't work, if it didn't. */
@@ -52,6 +55,7 @@ export function Failed({
 	otherWay,
 	canBeSmaller,
 	tone,
+	canBeNow,
 	contacts,
 	news,
 	onOtherWay,
@@ -62,9 +66,8 @@ export function Failed({
 	onLetGo,
 	onUndo,
 }: Props) {
-	const isPlain = tone !== 'usual'
-	const isUrgent = tone === 'urgent'
-	const againWords = isPlain ? 'Keep it for another day' : 'Same again, another day'
+	const isSerious = tone === 'gentle' || tone === 'urgent'
+	const againWords = isSerious ? 'Keep it for another day' : 'Same again, another day'
 	return (
 		<section aria-labelledby="failed" data-testid="failed" className="rest-of-screen">
 			<div data-part className="space-y-2 very-small:space-y-1 motion-safe:animate-rise">
@@ -78,13 +81,13 @@ export function Failed({
 					name={name}
 					under={wayIn ?? (towards && `For “${towards}”`)}
 					colour={colour}
-					isTorn={!isPlain}
+					look={tone === 'usual' ? 'torn' : isSerious ? 'straight' : 'tilted'}
 				/>
 			</div>
 			<p role="status" className="wrap-anywhere empty:hidden">
 				{news}
 			</p>
-			{!isPlain && (
+			{!isSerious && (
 				<div
 					data-part
 					style={at(5)}
@@ -107,7 +110,7 @@ export function Failed({
 				className="mt-auto grid gap-2 very-small:gap-1 motion-safe:animate-rise wide:mt-4"
 			>
 				<ContactLinks contacts={contacts} look="quiet" />
-				{isUrgent && (
+				{canBeNow && (
 					<Button look="primary" className="btn-main" onClick={onNow}>
 						Try again now
 					</Button>
@@ -124,7 +127,7 @@ export function Failed({
 							</Button>
 						)}
 						<Button
-							look={canBeSmaller || isUrgent ? 'quiet' : 'primary'}
+							look={canBeSmaller || canBeNow ? 'quiet' : 'primary'}
 							className="btn-main"
 							onClick={onAgain}
 						>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 
 export interface NotSaved {
@@ -41,6 +41,7 @@ export function SaveProblem({
 	onUnderstood,
 }: Props) {
 	const [triedAbout, setTriedAbout] = useState<string | null>(null)
+	const tryAgainButton = useRef<HTMLButtonElement>(null)
 	const isNews = !isOffline && notSaved?.isNews
 	const tryAgain = () => {
 		setTriedAbout(notSaved?.about ?? null)
@@ -75,11 +76,23 @@ export function SaveProblem({
 			)}
 			{!isOffline && notSaved && (
 				<div className="flex flex-wrap items-center gap-x-4">
-					<Button look={isNews ? 'quiet' : 'link'} aria-disabled={isTrying} onClick={tryAgain}>
+					<Button
+						ref={tryAgainButton}
+						look={isNews ? 'quiet' : 'link'}
+						aria-disabled={isTrying}
+						onClick={tryAgain}
+					>
 						{isTrying ? 'Trying…' : 'Try again'}
 					</Button>
 					{isNews && (
-						<Button look="link" onClick={onUnderstood}>
+						<Button
+							look="link"
+							onClick={() => {
+								// This button is about to go, and the one beside it stays.
+								tryAgainButton.current?.focus()
+								onUnderstood()
+							}}
+						>
 							OK, got it
 						</Button>
 					)}

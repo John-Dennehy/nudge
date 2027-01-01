@@ -3,7 +3,7 @@
  * gets wrong: the fix is a better whole phrase, never an exception for one name.
  */
 
-/** Ordinary things people put off. Nearly all of them should get another way to do them. */
+/** Ordinary things people put off. Most get another way to do them, and none gets a silly one. */
 export const EVERYDAY: string[] = [
 	// Round the house
 	'Do the dishes',

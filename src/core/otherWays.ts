@@ -1,9 +1,10 @@
+import { clearTone } from './clearWords'
 import { hearMinutes } from './ideas'
 import { JUST_START } from './olderSteps'
+import { isAllOrdinary, isKnownButForAName } from './ordinary'
 import { canBeMessaged, reaching } from './reaching'
 import { knownTask } from './smallTasks'
 import { helpFor, plainly, waysFor } from './taskHelp'
-import { toneOfWords } from './tone'
 import type { CameNext } from './types'
 import { FEW_MINUTES, readsWell, WAYS, type WayOn } from './waysOn'
 
@@ -49,8 +50,8 @@ const A_BIT_AT_A_TIME = whole(
 		`(?:tidy|clear) up|do ${THE}(?:tidying|cleaning|housework|ironing|gardening|weeding|filing|dusting)`,
 		`(?:weed|dig) ${THE}(?:${LOOKS})(?:garden|flower ?beds?|beds?|borders?|allotment|patio|drive|path)`,
 		`(?:iron|fold|put away) ${THE}(?:${LOOKS})(?:washing|laundry|clothes|shirts|ironing)`,
-		`(?:write|work on|finish|edit) ${THE}(?:${LOOKS})(?:essay|report|story|chapter|novel|blog|blog post|dissertation|assignment|coursework|speech|cv|presentation|cover letter)`,
-		`do ${THE}(?:${LOOKS})(?:homework|coursework|revision|studying|accounts|expenses|tax return|paperwork|admin)`,
+		`(?:write|work on|finish|edit) ${THE}(?:${LOOKS})(?:essay|report|story|chapter|novel|blog|blog post|dissertation|assignment|coursework|speech|cv|presentation|slides|cover letter)`,
+		`do ${THE}(?:${LOOKS})(?:homework|coursework|revision|studying|accounts|expenses|tax return|timesheet|paperwork|admin)`,
 		`(?:fill in|fill out|complete) ${THE}(?:${LOOKS})(?:form|application|application form|claim form|tax return|timesheet|expenses)`,
 		`read ${THE}(?:${LOOKS})(?:book|chapter|report|article|contract|manual)`,
 		`reply to ${THE}(?:${LOOKS})(?:emails|messages)`,
@@ -81,13 +82,20 @@ const SAY_IT = /^(?:ask|tell|invite|thank|remind|chase(?: up)?|speak (?:to|with)
 const isToSomeoneKnown = (words: string) =>
 	[3, 2, 1].some((count) => canBeMessaged(words.split(/\s+/).slice(0, count).join(' ')))
 
-/** What Nudge knows to suggest for the whole of it. Null if it doesn't know it at all. */
-function knownWays(plain: string): WayOn[] | null {
+/** Everyday calls that need a voice. */
+const BY_VOICE = /^(?:(?:the|my|our) )?(?:dentists?|opticians?|hotel|travel agents?)$/i
+
+/** What Nudge knows to suggest for this way of putting it, whatever its words. Null for none. */
+function waysByPhrase(plain: string): WayOn[] | null {
 	const to = reaching(plain)
-	if (to?.how === 'write') return [WAYS.oneLine, WAYS.breakfast]
-	if (to) return [WAYS.sayFirst]
+	if (to) {
+		const isAbout = READS_ON.test(to.rest)
+		if (to.how === 'write')
+			return canBeMessaged(to.name) ? [...(isAbout ? [WAYS.oneLine] : []), WAYS.breakfast] : null
+		return isAbout && (canBeMessaged(to.name) || BY_VOICE.test(to.name)) ? [WAYS.sayFirst] : null
+	}
 	const said = SAY_IT.exec(plain)
-	if (said && isToSomeoneKnown(plain.slice(said[0].length))) return [WAYS.byMessage]
+	if (said) return isToSomeoneKnown(plain.slice(said[0].length)) ? [WAYS.byMessage] : null
 	const ways = waysFor(plain)
 	const isOnline = ONLINE.test(plain)
 	const isBitByBit = A_BIT_AT_A_TIME.test(plain) && !hearMinutes(plain)
@@ -99,17 +107,38 @@ function knownWays(plain: string): WayOn[] | null {
 	)
 }
 
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
-
 /** Longer than this is never one of the phrases, and only slow to look through. */
 const LONGEST_PHRASE = 200
 
-/** Every way Nudge knows, the most different first. None for anything it doesn't know. */
-export function otherWays(title: string): OtherWay[] {
-	const name = withoutStart(title)
+const named = (title: string) =>
+	withoutStart(title)
 		.trim()
 		.replace(/[\s.!?]+$/, '')
-	if (name.length > LONGEST_PHRASE || toneOfWords(name) !== 'usual') return []
+
+/**
+ * The ways Nudge knows for the whole of it: the way it's put, and every word in it. Null if there's
+ * any of it that Nudge doesn't know, as what it doesn't know could be what matters.
+ */
+function knownWays(title: string): WayOn[] | null {
+	const name = named(title)
+	if (name.length > LONGEST_PHRASE || clearTone(name)) return null
+	const plain = plainly(name)
+	// What's said to someone has to be fine in every word, as the wrong idea there could do harm.
+	const isFine = reaching(name) || SAY_IT.test(name) ? isAllOrdinary : isKnownButForAName
+	return isFine(plain) ? waysByPhrase(name) : null
+}
+
+/** An everyday thing, from its first word to its last. */
+export const isOrdinaryThing = (title: string) =>
+	knownWays(title) !== null && isAllOrdinary(plainly(named(title)))
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
+
+/** Every way Nudge knows, the most different first. None for anything it doesn't know. */
+export function otherWays(title: string): OtherWay[] {
+	const known = knownWays(title)
+	if (!known) return []
+	const name = named(title)
 	const ways: OtherWay[] = []
 	const to = reaching(name)
 	if (to?.how === 'call' && canBeMessaged(to.name) && READS_ON.test(to.rest)) {
@@ -117,7 +146,7 @@ export function otherWays(title: string): OtherWay[] {
 		ways.push({ how: 'message', title, words: inASentence(title), isPart: false })
 	}
 	const phrase = inASentence(to ? name : plainly(name))
-	for (const way of knownWays(name) ?? []) {
+	for (const way of known) {
 		if (way === FEW_MINUTES)
 			ways.push({
 				how: 'few-minutes',
@@ -139,17 +168,21 @@ export function otherWays(title: string): OtherWay[] {
 	return ways
 }
 
+/** Whatever comes after one of these, some of it is no use. */
+const ALL_OR_NOTHING =
+	/^(?:call|phone|ring|facetime|text|message|email|whatsapp|ask|tell|speak|talk|take|have|use|drop|pick up|collect|fetch|catch|turn|lock|go|visit|see|meet|attend|post|pay|book)\b/i
+
 /**
  * Whether some of it can be done and the rest left. "No" for what's all or nothing, such as a call
  * or a school run, and null for anything Nudge doesn't know.
  */
 export function canBeInPart(title: string): boolean | null {
 	const name = withoutStart(title)
-	if (toneOfWords(name) !== 'usual') return false
+	if (clearTone(name)) return false
 	if (name.length > LONGEST_PHRASE) return null
 	if (otherWays(name).some(({ isPart }) => isPart)) return true
-	const isKnown = knownWays(name) !== null || knownTask(name)?.isOneGo || helpFor(name) !== null
-	return isKnown ? false : null
+	const isOneGo = ALL_OR_NOTHING.test(name) || knownTask(name)?.isOneGo
+	return isOneGo || knownWays(name) !== null || helpFor(name) !== null ? false : null
 }
 
 /** How to begin, if that's known. */
