@@ -117,6 +117,8 @@ test.describe('doing', () => {
 	test('from far down the full list, the notes still start at the top', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 600 })
 		await open(page, 'call mum\ntidy the desk\nwater the plants\ntext Jo\nbuy milk')
+		// Something done to the list from down there moves where the browser was, too.
+		await button(page, 'Remove “Text Jo”').click()
 		for (const way of ['Not this time', 'It failed']) {
 			await row(page, 'Buy milk').getByRole('button', { name: 'Do this' }).click()
 			await aMoment(page)

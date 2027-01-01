@@ -128,6 +128,16 @@ describe('deadlines', () => {
 		expect(s.goal('Text Jo').status).toBe('ready')
 	})
 
+	it('never fail it for starting something else instead, either', () => {
+		const s = session()
+		s.dump('text Jo today\ncall mum')
+		s.run({ type: 'agree', goalId: s.goal('Text Jo').id })
+		s.setNow(at(3))
+		s.run({ type: 'agree', goalId: s.goal('Call mum').id })
+		s.run({ type: 'expire' })
+		expect(s.goal('Text Jo').status).toBe('ready')
+	})
+
 	it('give a failed step’s bigger goal another way in', () => {
 		const s = session()
 		s.dump('sort out my taxes')

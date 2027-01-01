@@ -24,6 +24,7 @@ describe('something to say on a call', () => {
 		['ring Jo back on 07700 900123', '“Hi. Is now a good time?”'],
 		// Said to the person it's about, "him" would be wrong.
 		['call Sam to tell him I’m late', '“Hi. Is now a good time?”'],
+		['call Jo about her birthday', '“Hi. Is now a good time?”'],
 		['call in to work', '“Hi. Is now a good time?”'],
 	])('%s', (typed, words) => {
 		expect(begin(typed).opener).toEqual({ label: 'You could say:', words })
@@ -112,6 +113,7 @@ describe('what they typed themselves, one tap away', () => {
 		'Chase account number 07700 900123',
 		'Run 10 minutes in the square',
 		'Save £07700900123',
+		'Set the code to 1234 5678 90',
 		'Call 101 people',
 		'Read chapter 12 by 5pm',
 		'Ring at5 5pm',

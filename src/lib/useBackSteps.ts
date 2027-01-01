@@ -34,12 +34,6 @@ declare module '@tanstack/react-router' {
  */
 export function useBackSteps(onArrive: (at: Step) => void) {
 	const { history } = useRouter()
-	useEffect(
-		() => () => {
-			window.history.scrollRestoration = 'auto'
-		},
-		[],
-	)
 	const arrive = useRef(onArrive)
 	useEffect(() => {
 		arrive.current = onArrive
@@ -62,9 +56,6 @@ export function useBackSteps(onArrive: (at: Step) => void) {
 	const replace = (step: CheckingAt | DoingAt) =>
 		history.replace('/', { nudge: { step, depth: depth() } })
 	const push = (step: Somewhere) => {
-		// Every screen starts at its top. Otherwise the browser puts back how far down the list they'd
-		// been, after Nudge has gone back to the notes.
-		window.history.scrollRestoration = 'manual'
 		// Otherwise it's rolled into whatever came just before, as one step.
 		history.flush()
 		history.push('/', { nudge: { step, depth: depth() + 1 } })
