@@ -56,6 +56,10 @@ export function quietProgress(
 			case 'finished':
 				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
 				break
+			case 'kept':
+				add(event.outcome === 'succeeded' ? 'done' : 'lessons')
+				if (event.reflection) add('reflections')
+				break
 			case 'reflected':
 				add('reflections')
 				if (event.reflection.stretched && state.goals[event.goalId]?.status === 'succeeded')

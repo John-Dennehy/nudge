@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calibrate } from '@/core/calibration'
+import { type LeftOut, mendCrossing } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
 import { apply, emptyState, goalsIn, replay } from '@/core/journal'
 import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
@@ -10,12 +11,14 @@ import {
 	emptyCopy,
 	keepCopy,
 	keepForOld,
+	keepLeftOut,
 	keepUnsaved,
 	noticeOldTabs,
 	oneTabAtATime,
 	onOtherTab,
 	readCopy,
 	readLeft,
+	readLeftOut,
 	readLetGo,
 	readMark,
 } from './browserCopy'
@@ -25,8 +28,8 @@ import { goToLogin, needsLogin } from './needsLogin'
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
  * app opens straight away, and are sent to the server in order. If another device saved
- * first, this catches up and replays its own unsaved changes on top, dropping any that no
- * longer make sense. Tabs share one local copy (browserCopy.ts) and pick up each other's changes.
+ * first, this catches up and replays its own unsaved changes on top. If any no longer make sense,
+ * what was typed in them is put back another way, or shown (core/crossed.ts). Tabs share one local copy (browserCopy.ts) and pick up each other's changes.
  */
 
 const RETRY_MS = 10_000
@@ -151,6 +154,27 @@ function dropOldPicks(
 	)
 }
 
+/**
+ * Puts back what two devices changing the same thing would have lost, and lists what it can't.
+ * `had` is what this browser knew before, with `known` unsaved, and `next` is the two together.
+ */
+function mend(had: Copy, known: NudgeEvent[], next: Copy): { next: Copy; leftOut: LeftOut[] } {
+	const ids = new Set([...had.confirmed, ...known].map((e) => e.id))
+	const isNews = had.confirmed.length > 0 && next.confirmed.some((e) => !ids.has(e.id))
+	if (!isNews) return { next, leftOut: [] }
+	const after = safeReplay([...next.confirmed, ...next.pending])
+	const { events, leftOut } = mendCrossing(
+		{
+			before: safeReplay(had.confirmed),
+			mine: safeReplay([...had.confirmed, ...unsavedOn(had.confirmed, known)]),
+			theirs: safeReplay(next.confirmed),
+			after,
+		},
+		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(after) },
+	)
+	return { next: { ...next, pending: [...next.pending, ...events] }, leftOut }
+}
+
 const sameCopy = (a: Copy, b: Copy) =>
 	a.seq === b.seq &&
 	a.confirmed.length === b.confirmed.length &&
@@ -163,6 +187,7 @@ export function useJournal() {
 	const [ai, setAi] = useState(false)
 	// What was still waiting when the server last refused something. It stays through another try.
 	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
+	const [leftOut, setLeftOut] = useState<LeftOut[]>(readLeftOut)
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
@@ -183,6 +208,21 @@ export function useJournal() {
 		setCache(next)
 	}, [])
 
+	/** Has the person told what couldn't be put back, once, however many tabs find it. */
+	const tell = useCallback((more: LeftOut[]) => {
+		if (!more.length) return
+		const all = [...readLeftOut(), ...more].map((each) => JSON.stringify(each))
+		const once = [...new Set(all)].map((each) => JSON.parse(each) as LeftOut)
+		keepLeftOut(once)
+		setLeftOut(once)
+	}, [])
+
+	const putAway = useCallback((done: LeftOut) => {
+		const isOther = (each: LeftOut) => JSON.stringify(each) !== JSON.stringify(done)
+		keepLeftOut(readLeftOut().filter(isOther))
+		setLeftOut((before) => before.filter(isOther))
+	}, [])
+
 	/**
 	 * Takes in what other tabs have done. Returns every unsaved event this browser knows of, or
 	 * null if the list was deleted or swapped. This tab has then let go of all but new goals.
@@ -198,6 +238,7 @@ export function useJournal() {
 			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
 			show({ ...emptyCopy(), pending: unsavedOn([], added) })
 			stale.current = null
+			setLeftOut([])
 			setStatus('loading')
 			setRound((n) => n + 1)
 			return null
@@ -210,28 +251,33 @@ export function useJournal() {
 		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
 		const known = [...mine.pending, ...stored.pending]
-		const next = {
+		const merged = {
 			seq,
 			confirmed,
 			pending: unsavedOn(confirmed, dropOldPicks(confirmed, known, refused.current)),
 		}
+		const { next, leftOut } = mend(mine, known, merged)
+		tell(leftOut)
 		// Those from a tab on the first version need keys here, as it may write over them.
 		const here = new Set(stored.pending.map((e) => e.id))
-		keepUnsaved(next.pending.filter((e) => here.has(e.id)))
+		const mended = next.pending.slice(merged.pending.length)
+		keepUnsaved([...next.pending.filter((e) => here.has(e.id)), ...mended])
 		if (!sameCopy(mine, next)) show(next)
 		// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
 		if (!next.pending.length) {
 			setCouldNotSave((before) => (before.length ? [] : before))
 			setStatus((before) => (before === 'problem' ? 'saved' : before))
 		}
-		return known
-	}, [show])
+		return [...known, ...mended]
+	}, [show, tell])
 
 	/** Takes the server's word for what's saved. Unsaved events that no longer fit are dropped. */
 	const settle = useCallback(
 		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
 			const kept = dropOldPicks(confirmed, pending, refused.current)
-			const next = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
+			const merged = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
+			const { next, leftOut } = mend(ref.current, pending, merged)
+			tell(leftOut)
 			const waiting = new Set(next.pending.map((e) => e.id))
 			keepCopy(
 				mark.current ?? null,
@@ -241,7 +287,7 @@ export function useJournal() {
 			stale.current = readCopy().seq
 			show(next)
 		},
-		[show],
+		[show, tell],
 	)
 
 	/** Loads the whole journal and puts unsaved changes on top. */
@@ -496,5 +542,17 @@ export function useJournal() {
 		}
 	}, [status, dispatch])
 
-	return { state, events, calibration, dispatch, gatherAll, status, couldNotSave, tryAgain, ai }
+	return {
+		state,
+		events,
+		calibration,
+		dispatch,
+		gatherAll,
+		status,
+		couldNotSave,
+		tryAgain,
+		leftOut,
+		putAway,
+		ai,
+	}
 }

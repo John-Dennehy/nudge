@@ -22,9 +22,15 @@ type Session = ReturnType<typeof open>
 /**
  * What both versions have to agree on, or an older tab would show a different list. Only the order
  * can differ: something that's now another kind of thing keeps its place here, and goes last there.
+ * And what's off the list with only its result kept is simply removed there.
  */
 const outline = ({ goals, order }: ReturnType<Session['state']>) =>
-	order.map((id) => `${id} ${goals[id]?.status} ${goals[id]?.parentId}`).sort()
+	order
+		.map((id) => {
+			const status = goals[id]?.isClosed ? 'removed' : goals[id]?.status
+			return `${id} ${status} ${goals[id]?.parentId}`
+		})
+		.sort()
 
 const bigger = (s: Session) => listGoals(s.state(), ({ status }) => status === 'split')
 const steps = (s: Session) => listGoals(s.state(), (g) => g.status === 'ready' && !!g.parentId)

@@ -1,3 +1,4 @@
+import type { LeftOut } from '@/core/crossed'
 import type { NudgeEvent } from '@/core/types'
 
 /**
@@ -23,6 +24,7 @@ const OWN_KEY = 'nudge_copy_v3'
 const UNSAVED_PREFIX = 'nudge_unsaved_v1:'
 const MARK_KEY = 'nudge_cleared_v1'
 const LET_GO_KEY = 'nudge_let_go_v1'
+const LEFT_OUT_KEY = 'nudge_left_out_v1'
 const LOCK = 'nudge_save'
 const LOCK_WAIT_MS = 10_000
 const GATHER_MS = 50
@@ -123,6 +125,12 @@ export function readLeft(): NudgeEvent[] {
 	const letGo = readLetGo()
 	return eventsIn(read(OLD_KEY)).filter((event) => letGo.get(event.id) === 'left')
 }
+
+/** What someone typed that lost its place when two devices crossed, until they say what to do. */
+export const readLeftOut = () => read<LeftOut[]>(LEFT_OUT_KEY) ?? []
+
+export const keepLeftOut = (leftOut: LeftOut[]) =>
+	leftOut.length ? write(LEFT_OUT_KEY, leftOut) : remove(LEFT_OUT_KEY)
 
 /** Leaves the whole list where the first version looks for it, in case this release is undone. */
 export const keepForOld = ({ seq, confirmed, pending }: Copy) =>
@@ -260,5 +268,6 @@ function clearCopy(going: ReadonlySet<string>, how: LetGo) {
 	write(MARK_KEY, crypto.randomUUID())
 	remove(OWN_KEY)
 	remove(OLD_KEY)
+	remove(LEFT_OUT_KEY)
 	for (const id of going) remove(UNSAVED_PREFIX + id)
 }

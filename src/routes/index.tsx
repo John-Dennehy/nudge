@@ -8,11 +8,13 @@ import { Everything, FULL_LIST_ID, focusOnName } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
 import { InHeader } from '@/components/molecules/HeaderSlot'
 import { SavingNote } from '@/components/molecules/SavingNote'
+import { LeftOutBox } from '@/components/organisms/LeftOutBox'
 import { NotForAList } from '@/components/organisms/NotForAList'
 import { NothingToPick } from '@/components/organisms/NothingToPick'
 import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { QuietProgress } from '@/components/QuietProgress'
+import { addAgain, type LeftOut, wordsIn } from '@/core/crossed'
 import type { Change, Command } from '@/core/decide'
 import { type Distress, distressIn, setAside } from '@/core/distress'
 import { listGoals, openSteps } from '@/core/journal'
@@ -70,7 +72,9 @@ function useNow(everyMs = 60_000) {
 }
 
 function Goals() {
-	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = useJournal()
+	const journal = useJournal()
+	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = journal
+	const { leftOut, putAway } = journal
 	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
@@ -135,6 +139,28 @@ function Goals() {
 		return null
 	}
 
+	/** Gives back words that have nowhere to go, above anything half typed. */
+	const giveBack = (words: string) =>
+		setThought((typed) => [words, typed].filter(Boolean).join('\n'))
+
+	const addLeftOut = (left: LeftOut) => {
+		const command = addAgain(left, new Date())
+		const result = command && flushSync(() => dispatch(command))
+		const { pace } = left.change
+		if (result?.ok) {
+			const added = result.events.find((event) => event.type === 'dumped')?.goals[0]
+			// A draft has no place for a pace, so that goes on after.
+			if (added && pace) dispatch({ type: 'edit', goalId: added.id, pace, patch: {} })
+			setAnnouncement('That’s back on your list.')
+			const goalId = added?.id ?? left.goalId
+			if (goalId) setTimeout(() => focusOnName(goalId))
+		} else {
+			giveBack(wordsIn(left))
+			theBox()?.focus()
+		}
+		putAway(left)
+	}
+
 	const reflect = (goalId: string, { note = '', ...rest }: Reflection, retry: boolean) => {
 		const { found, words, rest: kept } = setAside(note)
 		const reflection = { ...rest, ...(kept ? { note: kept } : {}) }
@@ -174,6 +200,7 @@ function Goals() {
 				onTryAgain={tryAgain}
 				onUnderstood={understood}
 			/>
+			<LeftOutBox leftOut={leftOut} now={now} onAddAgain={addLeftOut} onLeave={putAway} />
 			{/* Before any older questions: it's what a tap on a note leads to. */}
 			{agreed && (
 				<AgreedTask
@@ -254,7 +281,7 @@ function Goals() {
 					}}
 					onNotMeant={() => {
 						const { words, from } = aside
-						if (words) setThought((typed) => [words, typed].filter(Boolean).join('\n'))
+						if (words) giveBack(words)
 						setAsideWords(null)
 						from?.focus()
 					}}

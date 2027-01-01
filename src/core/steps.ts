@@ -42,6 +42,9 @@ interface StepOptions {
 	missesBefore?: number
 }
 
+/** How the reason for a step begins. */
+export const PART_OF = 'Part of “'
+
 /** A step of something bigger, with all its parts filled in. */
 export function makeStep(
 	parent: Bigger,
@@ -71,7 +74,7 @@ export function makeStep(
 			specific: title,
 			measurable: seen ?? ANY_STEP_DONE,
 			minutes: minutesInName ?? sizeFor(minutes, calibration),
-			relevant: `Part of “${parent.title}”`,
+			relevant: `${PART_OF}${parent.title}”`,
 			dueAt: isHeldToTheirDay ? theirDay : due,
 		},
 		guesses,

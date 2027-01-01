@@ -202,10 +202,25 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** The goal that took its place, for a change of kind. Without that one, this one stays. */
 		replacedBy: id.optional(),
 	}),
+	/**
+	 * A result for something another device had changed or taken off meanwhile, so that it still
+	 * counts. Nudge before ADR 10 takes no notice of this, and shows it as taken off.
+	 */
+	z.object({
+		...base,
+		type: z.literal('kept'),
+		goalId: id,
+		/** As it was when it finished, as this list may never have had it. */
+		goal: newGoalSchema,
+		outcome: z.enum(['succeeded', 'failed']),
+		auto: z.boolean(),
+		cause: z.enum(['never-started', 'ran-out-of-time']).nullable(),
+		finishedAt: isoTime,
+		reflection: reflectionSchema.nullable(),
+	}),
 ])
 
 export type NudgeEvent = z.infer<typeof eventSchema>
-export type EventType = NudgeEvent['type']
 export type Smart = z.infer<typeof smartSchema>
 export type SmartPatch = z.infer<typeof smartPatchSchema>
 export type EditPatch = z.infer<typeof editPatchSchema>

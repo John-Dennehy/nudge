@@ -1,0 +1,297 @@
+import { type Change, type Command, type DecideContext, decide } from './decide'
+import { distressIn } from './distress'
+import { apply, listGoals } from './journal'
+import { isGuess, kindOf } from './kinds'
+import { PART_OF } from './steps'
+import type { Goal, NudgeEvent, NudgeState, Part, Reflection } from './types'
+import { type Draft, guessKind } from './untangle'
+
+/**
+ * Two devices can change the same thing before either hears from the other. Nothing the person
+ * typed, and no result they recorded, may go missing without a word. Whatever still fits is put
+ * back. The rest is shown, with a way to add it again.
+ */
+
+/** Something typed that lost its place. */
+export interface LeftOut {
+	/** What it's about now, or null if that's no longer on the list. */
+	goalId: string | null
+	title: string
+	change: Change
+	note?: string
+	/** What the same parts say instead. */
+	instead: Change
+	/** Why there's nowhere to put it, if there isn't. A quick task has no pace, for one. */
+	nowhere: 'finished' | 'removed' | 'noRoom' | null
+}
+
+type Typed = Part | 'title'
+const TYPED = [
+	'title',
+	'kind',
+	'pace',
+	'specific',
+	'measurable',
+	'minutes',
+	'relevant',
+	'dueAt',
+] as const satisfies Typed[]
+
+const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'agreed', 'split'].includes(status)
+const isResult = ({ status }: Goal) => status === 'succeeded' || status === 'failed'
+
+function partOf(goal: Goal, part: Typed): string | number | null {
+	if (part === 'title') return goal.title
+	if (part === 'kind') return kindOf(goal)
+	return part === 'pace' ? goal.pace : goal.smart[part]
+}
+
+/** Whether the person gave this part, as far as anyone can tell. */
+function isTheirs(goal: Goal, part: Typed): boolean {
+	if (part !== 'title' && isGuess(goal, part)) return false
+	if (!goal.parentId && !goal.retryOf) return true
+	// Nudge makes steps and second tries itself, so at first their names are its own too.
+	if (part === 'title') return !isGuess(goal, 'specific')
+	return part !== 'kind' && !(part === 'relevant' && goal.smart.relevant?.startsWith(PART_OF))
+}
+
+/** Whether this kind of thing has such a part at all. */
+function hasRoomFor(goal: Goal, part: Typed): boolean {
+	const isTask = kindOf(goal) === 'task'
+	if (part === 'pace') return kindOf(goal) === 'goal'
+	return isTask || (part !== 'specific' && part !== 'minutes')
+}
+
+const asChange = (goal: Goal, parts: readonly Typed[]): Change => {
+	const { title, kind, pace, ...patch } = Object.fromEntries(
+		parts.map((part) => [part, partOf(goal, part) ?? undefined]),
+	)
+	return { ...(title && { title }), ...(kind && { kind }), ...(pace && { pace }), patch } as Change
+}
+
+const NOTHING: Change = { patch: {} }
+
+interface Crossing {
+	/** What both sides knew. */
+	before: NudgeState
+	/** What this device had, with changes of its own. */
+	mine: NudgeState
+	/** What other devices have saved since. */
+	theirs: NudgeState
+	/** The two put together, as far as they fit. */
+	after: NudgeState
+}
+
+/** The same thing in `state`, by whatever name it goes there. `side` knows what it came from. */
+function sameThing(id: string, side: NudgeState, state: NudgeState): Goal | undefined {
+	const goal = state.goals[id]
+	if (goal?.replacedBy) return sameThing(goal.replacedBy, side, state)
+	if (goal) return goal
+	const from =
+		side.goals[id]?.retryOf ?? Object.values(side.goals).find((g) => g.replacedBy === id)?.id
+	return from ? sameThing(from, side, state) : undefined
+}
+
+/** What it was before this side changed it. */
+function whatItWas(id: string, side: NudgeState, before: NudgeState): Goal | undefined {
+	const from =
+		side.goals[id]?.retryOf ?? Object.values(side.goals).find((g) => g.replacedBy === id)?.id
+	return before.goals[id] ?? (from ? whatItWas(from, side, before) : undefined)
+}
+
+/** The longest note a reflection can hold (core/events.ts). */
+const MAX_NOTE = 1000
+
+/** What was said on both devices. When they answered the same question, this side's answer stays. */
+function bothReflections(here: Reflection, there?: Reflection | null): Reflection {
+	const [one = '', other = ''] = [here.note, there?.note]
+	const note = other.includes(one) ? other : [one, other].filter(Boolean).join('\n')
+	return { ...there, ...here, ...(note ? { note: note.slice(0, MAX_NOTE) } : {}) }
+}
+
+/** Puts back what still fits, as new changes, and lists the rest. */
+export function mendCrossing(
+	{ before, mine, theirs, after }: Crossing,
+	ctx: DecideContext,
+): { events: NudgeEvent[]; leftOut: LeftOut[] } {
+	const events: NudgeEvent[] = []
+	const leftOut: LeftOut[] = []
+	let state = after
+
+	const add = (more: NudgeEvent[]) => {
+		for (const event of more) {
+			const result = apply(state, event)
+			if (!result.ok) continue
+			state = result.state
+			events.push(event)
+		}
+	}
+	const does = (command: Command) => {
+		const decision = decide(state, command, ctx)
+		if (decision.ok) add(decision.events)
+		return decision.ok
+	}
+
+	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined) => {
+		// The first thing to do is often only its name again.
+		const told = parts.filter((part) => part !== 'specific' || goal.smart.specific !== goal.title)
+		if (!told.length || distressIn(goal.title)) return
+		const isStillThere = now !== undefined && isOpen(now)
+		// As another kind of thing, which is part of what's being told, it may have room after all.
+		const as = told.includes('kind') ? goal : now
+		const fits = told.filter((part) => !isStillThere || hasRoomFor(as ?? goal, part))
+		const noRoom = told.filter((part) => !fits.includes(part))
+		if (fits.length)
+			leftOut.push({
+				goalId: isStillThere ? now.id : null,
+				title: isStillThere ? now.title : goal.title,
+				change: asChange(goal, fits),
+				instead: isStillThere ? asChange(now, fits) : NOTHING,
+				nowhere: isStillThere ? null : now ? 'finished' : 'removed',
+			})
+		if (noRoom.length)
+			leftOut.push({
+				goalId: null,
+				title: (now ?? goal).title,
+				change: asChange(goal, noRoom),
+				instead: NOTHING,
+				nowhere: 'noRoom',
+			})
+	}
+
+	const isNewResult = (goal: Goal) =>
+		isResult(goal) && !goal.auto && goal.status !== before.goals[goal.id]?.status
+
+	const mendWords = (side: NudgeState, goal: Goal) => {
+		const was = whatItWas(goal.id, side, before)
+		const found = sameThing(goal.id, side, state)
+		const now = found?.status === 'removed' ? undefined : found
+		const all = TYPED.filter((part) => isTheirs(goal, part) && partOf(goal, part) !== null)
+		const typed = all.filter((part) => {
+			const words = partOf(goal, part)
+			// Older steps don't say what was guessed, so a new one counts as all Nudge's own.
+			const isNew = was ? partOf(was, part) !== words : goal.guesses !== null
+			return isNew && (!now || partOf(now, part) !== words) && !distressIn(String(words))
+		})
+		if (now && isOpen(now)) {
+			// Nobody else has said anything else there.
+			const isFree = (part: Typed) =>
+				(part !== 'title' && isGuess(now, part)) ||
+				(was !== undefined && partOf(now, part) === partOf(was, part))
+			const back = typed.filter((part) => hasRoomFor(now, part) && isFree(part))
+			if (back.length) does({ type: 'edit', goalId: now.id, ...asChange(goal, back) })
+			// A bigger thing has no room for a number of minutes, and it's no use anywhere else.
+			const isOfUse = (part: Typed) => part !== 'minutes' || hasRoomFor(now, part)
+			tell(
+				goal,
+				typed.filter((part) => !back.includes(part) && isOfUse(part)),
+				now,
+			)
+			return
+		}
+		// A result that's put back takes its words along.
+		const there = state.goals[goal.id]
+		const goesWithResult = isNewResult(goal) && (!there || there.status === 'removed')
+		// If it's added again it starts afresh, so everything they said about it goes too.
+		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now)
+	}
+
+	const mendResult = (side: NudgeState, goal: Goal) => {
+		const was = before.goals[goal.id]
+		const isNews = isNewResult(goal)
+		const isLookedAt =
+			goal.reflection && JSON.stringify(goal.reflection) !== JSON.stringify(was?.reflection)
+		const reflection = isLookedAt ? goal.reflection : null
+		if (!isNews && !reflection) return
+
+		const outcome = goal.status === 'succeeded' ? 'succeeded' : 'failed'
+		const goalId = goal.id
+		if (isNews && state.goals[goalId]?.status === 'split') does({ type: 'complete', goalId })
+		else if (isNews) does({ type: 'finish', goalId, outcome })
+
+		const now = state.goals[goalId]
+		if (now && isOpen(now)) {
+			// It was missed here, and given more time elsewhere. There's nothing to look back on yet.
+			const { note } = reflection ?? {}
+			if (note)
+				leftOut.push({
+					goalId: null,
+					title: now.title,
+					change: NOTHING,
+					note,
+					instead: NOTHING,
+					nowhere: 'noRoom',
+				})
+			return
+		}
+		const isCounted = now?.status === outcome || now?.status === 'succeeded'
+		const both = reflection ? bothReflections(reflection, now?.reflection) : null
+		if (now && isCounted) {
+			if (!both || JSON.stringify(both) === JSON.stringify(now.reflection)) return
+			if (!now.isClosed) {
+				does({ type: 'reflect', goalId, reflection: both, retry: false })
+				return
+			}
+		}
+		// If both have a result, what was said about it there stays.
+		const as = now && isResult(now) ? now : goal
+		const parent = goal.parentId ? sameThing(goal.parentId, side, state) : undefined
+		add([
+			{
+				id: ctx.newId(),
+				at: ctx.now.toISOString(),
+				type: 'kept',
+				goalId,
+				goal: {
+					id: goalId,
+					title: as.title,
+					parentId: parent?.id ?? null,
+					smart: as.smart,
+					card: null,
+					...(as.kind ? { kind: as.kind } : {}),
+					...(as.guesses ? { guesses: as.guesses } : {}),
+				},
+				outcome,
+				auto: goal.auto,
+				cause: goal.cause,
+				finishedAt: goal.finishedAt ?? ctx.now.toISOString(),
+				reflection: both,
+			},
+		])
+	}
+
+	// Results first: "All done" takes off any step still open, along with what was typed there.
+	const sides = [theirs, mine]
+	for (const side of sides)
+		for (const goal of listGoals(side, isResult)) {
+			mendWords(side, goal)
+			mendResult(side, goal)
+		}
+	for (const side of sides) for (const goal of listGoals(side, isOpen)) mendWords(side, goal)
+	return { events, leftOut }
+}
+
+/**
+ * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
+ * has words, with nowhere on the list for them.
+ */
+export function addAgain({ goalId, title, change, nowhere }: LeftOut, now: Date): Command | null {
+	if (nowhere === 'noRoom') return null
+	if (goalId) return { type: 'edit', goalId, ...change }
+	const { dueAt, ...patch } = change.patch
+	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
+	const name = change.title ?? title
+	const draft: Draft = {
+		title: name,
+		kind: change.kind ?? guessKind(name).kind,
+		kindIs: change.kind ? 'theirs' : 'fair',
+		said: { ...patch, ...(isAhead ? { dueAt } : {}) },
+		hunches: {},
+		steps: [],
+	}
+	return { type: 'dump', text: '', drafts: [draft] }
+}
+
+/** Only the words in it, for the box they can be put back into. */
+export const wordsIn = ({ change: { title, pace, patch }, note }: LeftOut): string =>
+	[title, patch.specific, patch.measurable, patch.relevant, pace, note].filter(Boolean).join('\n')

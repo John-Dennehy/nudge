@@ -12,6 +12,9 @@ export interface NotSaved {
 	isNews: boolean
 }
 
+/** How news looks that's hard to miss. */
+export const NEWS = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-near-black'
+
 interface Props {
 	isOffline: boolean
 	notSaved: NotSaved | null
@@ -47,7 +50,7 @@ export function SaveProblem({
 	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on this device.`
 
 	let look = 'sr-only'
-	if (isNews) look = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-near-black'
+	if (isNews) look = NEWS
 	else if (words) look = 'flex flex-wrap items-center gap-x-2'
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.

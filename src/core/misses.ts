@@ -14,6 +14,7 @@ export function missesToShow(state: NudgeState): { toLookAt: Goal[]; wentBy: Goa
 		(goal) =>
 			(goal.status === 'succeeded' || goal.status === 'failed') &&
 			!parents.has(goal.id) &&
+			!goal.isClosed &&
 			!isNotForAList(goal, state),
 	).reverse()
 	const byThemselves = finished.filter(({ auto }) => auto)

@@ -6,6 +6,7 @@ import type {
 	NewGoal,
 	NudgeEvent,
 	NudgeState,
+	Part,
 	Smart,
 } from './types'
 
@@ -53,6 +54,8 @@ function createGoal(
 		stepsDone: [],
 		retryOf,
 		reflection: null,
+		replacedBy: null,
+		isClosed: false,
 	}
 }
 
@@ -108,6 +111,9 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		}
 		return null
 	}
+
+	if (event.type !== 'kept' && goalsIn(event).some((id) => goals[id]?.isClosed))
+		return fail('It is off the list, and only its result is kept')
 
 	switch (event.type) {
 		case 'dumped':
@@ -264,7 +270,12 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (goal.status !== 'split') return fail('Only a bigger job or goal changes this way')
 			update(goal.id, {
 				smart: { ...goal.smart, ...event.patch },
-				guesses: event.guesses,
+				// Another device may have been told a part that this change knew only as a guess.
+				guesses: Object.fromEntries(
+					Object.entries(event.guesses).filter(
+						([part]) => part in event.patch || part in event || goal.guesses?.[part as Part],
+					),
+				),
 				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
 				...(event.pace ? { pace: event.pace } : {}),
@@ -279,13 +290,44 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (event.replacedBy && !goals[event.replacedBy])
 				return fail('What takes its place is not there')
 			const removeTree = (id: string) => {
-				update(id, { status: 'removed', card: null })
+				const isResult = goals[id] && !isStillOpen(goals[id])
+				// What's been done stays done when the thing it was for becomes another kind.
+				if (event.replacedBy && isResult) update(id, { isClosed: true })
+				else update(id, { status: 'removed', card: null })
 				if (agreedId === id) agreedId = null
 				for (const child of Object.values(goals)) {
 					if (child.parentId === id && child.status !== 'removed') removeTree(child.id)
 				}
 			}
 			removeTree(goal.id)
+			update(goal.id, { replacedBy: event.replacedBy ?? null })
+			break
+		}
+
+		case 'kept': {
+			const { goal: as, outcome, auto, cause, finishedAt, reflection } = event
+			const was = goals[event.goalId]
+			if (as.id !== event.goalId) return fail('A result belongs to its own goal')
+			if (was && isStillOpen(was)) return fail('It is still open, so it can finish as usual')
+			const parentId = was ? was.parentId : as.parentId
+			if (parentId && !goals[parentId]) return fail(`Unknown bigger goal ${parentId}`)
+			if (!was) order.push(as.id)
+			const isOff = !was || was.status === 'removed' || was.isClosed
+			goals[as.id] = {
+				...createGoal({ ...as, card: null }, was?.source ?? 'dump', event.at, null, false),
+				...was,
+				title: as.title,
+				smart: as.smart,
+				guesses: as.guesses ?? null,
+				// Done on one device and missed on another is done.
+				status: was?.status === 'succeeded' ? 'succeeded' : outcome,
+				auto,
+				cause,
+				finishedAt,
+				reflection: reflection ?? was?.reflection ?? null,
+				updatedAt: event.at,
+				isClosed: isOff,
+			}
 			break
 		}
 	}

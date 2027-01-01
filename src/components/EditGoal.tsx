@@ -28,7 +28,7 @@ type Field = Exclude<Part, 'kind'> | 'title'
 const FIELDS: Field[] = ['specific', 'measurable', 'pace', 'minutes', 'dueAt', 'relevant']
 
 /** What each part is called, for each kind of thing. A part that isn't here doesn't apply to it. */
-const LABELS: Record<GoalKind, Partial<Record<Field, string>>> = {
+export const LABELS: Record<GoalKind, Partial<Record<Field, string>>> = {
 	task: {
 		title: 'What it is',
 		specific: 'First thing to do',

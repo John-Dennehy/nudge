@@ -71,6 +71,13 @@ export interface Goal {
 	/** The goal this one is a fresh try of. */
 	retryOf: string | null
 	reflection: Reflection | null
+	/** What took its place, when the person said it's a different kind of thing. */
+	replacedBy: string | null
+	/**
+	 * Off the list, with only its result kept. Nothing more can happen to it, as Nudge before ADR 10
+	 * has it as removed, and couldn't open a list where something did.
+	 */
+	isClosed: boolean
 }
 
 export interface NudgeState {
