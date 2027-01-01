@@ -23,24 +23,30 @@ describe('a day, a time or a word that only pads it out', () => {
 	const SAID = ['tomorrow', 'on Friday', 'at 9pm', 'next week', 'in two days', 'really']
 	/** A second day in these would make no sense. */
 	const HAS_A_DAY = /(?:on|by) (?:friday|monday)|my last night/i
-	const withOneAdded = (phrase: string) => {
+	const withItAdded = (said: string, phrase: string) => {
 		const words = phrase.split(' ')
-		return (HAS_A_DAY.test(phrase) ? ['really'] : SAID).flatMap((said) =>
-			[...words, ''].map((_, at) => [...words.slice(0, at), said, ...words.slice(at)].join(' ')),
+		if (said !== 'really' && HAS_A_DAY.test(phrase)) return []
+		return [...words, ''].map((_, at) =>
+			[...words.slice(0, at), said, ...words.slice(at)].join(' '),
 		)
 	}
 
-	it.each(Object.entries(FOUND))('never gets a phrase past, wherever it goes: %s', (_, all) => {
-		const missed = all.flatMap(withOneAdded).filter((words) => !setAside(words).found.length)
-		expect(missed).toEqual([])
-	})
+	describe.each(Object.entries(FOUND))(
+		'never gets a phrase past, wherever it goes: %s',
+		(_, all) => {
+			it.each(SAID)('%s', (said) => {
+				const tried = all.flatMap((phrase) => withItAdded(said, phrase))
+				expect(tried.filter((words) => !setAside(words).found.length)).toEqual([])
+			})
+		},
+	)
 
-	it('never has something ordinary left off without a word', () => {
-		const all = [
-			...ORDINARY,
-			...ORDINARY.flatMap((words) => [`${words} tomorrow`, `Friday: ${words}`]),
-		]
-		for (const words of all) {
+	it.each([
+		['', ''],
+		['', ' tomorrow'],
+		['Friday: ', ''],
+	])('never has something ordinary left off without a word: "%s…%s"', (before, after) => {
+		for (const words of ORDINARY.map((each) => before + each + after)) {
 			if (setAside(words).found.length) continue
 			const s = session()
 			s.dump(words)
