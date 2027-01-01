@@ -119,8 +119,44 @@ export const eventSchema = z.discriminatedUnion('type', [
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 		/** The goal these take the place of, when the person says it's a different kind of thing. */
 		replaces: id.optional(),
-		/** The goal these bring back, as it was, when the person undoes taking it off. */
-		restores: id.optional(),
+		/**
+		 * An undo. Nudge before ADR 10 can't reopen anything, so what comes back is a copy. This one
+		 * change decides all of it, so it goes in whole or not at all. The ones after it only bring that
+		 * version along, which takes no notice of this and would keep both.
+		 */
+		undoes: z
+			.object({
+				/** What these goals take the place of. */
+				back: z
+					.array(z.object({ was: id, now: id }))
+					.min(1)
+					.max(MAX_GOALS),
+				/**
+				 * When each was last changed, and how it stood then. If any has changed since, none of it
+				 * happens. Taking something off can hide that it was finished elsewhere just before.
+				 */
+				ifSince: z
+					.array(z.object({ goalId: id, at: isoTime, finishedAt: isoTime.nullable() }))
+					.max(MAX_GOALS),
+				/** The quick task it had been made into, which goes again. */
+				swappedFor: id.optional(),
+				/**
+				 * Steps that Nudge brought up meanwhile, with the idea each used up. They go as if they'd
+				 * never been, unless someone has changed them since.
+				 */
+				never: z
+					.array(
+						z.object({
+							goalId: id,
+							at: isoTime,
+							idea: z.object({ title: text, minutes }).optional(),
+						}),
+					)
+					.max(MAX_GOALS),
+				/** The question it brought up on the bigger thing, which goes as well. */
+				cardId: id.optional(),
+			})
+			.optional(),
 	}),
 	z.object({
 		...base,
@@ -154,8 +190,22 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** Nudge answers this one itself, straight away. */
 		auto: z.literal(true).optional(),
 	}),
-	z.object({ ...base, type: z.literal('agreed'), goalId: id }),
-	z.object({ ...base, type: z.literal('putBack'), goalId: id }),
+	z.object({
+		...base,
+		type: z.literal('agreed'),
+		goalId: id,
+		/** For an undo: when it was first started, and only if nothing but this is being done now. */
+		again: z.object({ since: isoTime, ifDoing: id.nullable() }).optional(),
+		/** For an undo: back to this, if that one had taken its place for a moment. */
+		ifStarted: id.optional(),
+	}),
+	z.object({
+		...base,
+		type: z.literal('putBack'),
+		goalId: id,
+		/** For an undo: nobody put it back, so it doesn't count. */
+		again: z.literal(true).optional(),
+	}),
 	z.object({
 		...base,
 		type: z.literal('finished'),
@@ -219,34 +269,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		ifOpen: z.literal(true).optional(),
 		/** The goal that took its place, for a change of kind. Without that one, this one stays. */
 		replacedBy: id.optional(),
-		/** For an undo: only if nobody has changed it since this moment. */
-		asOf: isoTime.optional(),
-		/** For an undo: only if this one, which comes back in its place, is there. */
-		ifThere: id.optional(),
-	}),
-	/**
-	 * An undo. Nudge before ADR 10 can't reopen anything, so what comes back is a copy. This says
-	 * which copy carries on from what, and gives back what a copy can't have. That version takes no
-	 * notice of it, and only sees the copies.
-	 */
-	z.object({
-		...base,
-		type: z.literal('undone'),
-		back: z
-			.array(z.object({ was: id, now: id }))
-			.min(1)
-			.max(MAX_GOALS),
-		/** Steps that Nudge brought up meanwhile. They've gone again, as if they'd never been. */
-		never: z.array(id).max(MAX_GOALS),
-		/** What the bigger thing gets back, when it was a step. */
-		parent: z
-			.object({
-				goalId: id,
-				/** The question that's no longer waiting. */
-				cardId: id.nullable(),
-				ideas: z.array(z.object({ title: text, minutes })).max(3),
-			})
-			.optional(),
+		/** For an undo that went in. Nudge has it as gone already, so this is for older versions. */
+		ifUndone: z.literal(true).optional(),
 	}),
 	/**
 	 * A result for something another device had changed or taken off meanwhile, so that it still

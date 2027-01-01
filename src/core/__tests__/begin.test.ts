@@ -3,6 +3,7 @@ import { allBeginningText, beginningFor } from '../begin'
 import { contactsIn } from '../contacts'
 import { isPlainEnglish } from '../plainEnglish'
 import { NOW, session } from './helpers'
+import { HELP } from './helpPhrases'
 
 function begin(words: string) {
 	const s = session()
@@ -13,50 +14,15 @@ function begin(words: string) {
 	return beginningFor(goal, s.state())
 }
 
-describe('something to say on a call', () => {
-	it.each([
-		['call the dentist about my tooth', '“Hi. I’m calling about my tooth.”'],
-		['call the dentist about my tooth on 0113 496 0123', '“Hi. I’m calling about my tooth.”'],
-		['phone the council to ask about the bins', '“Hi. I’m calling to ask about the bins.”'],
-		['call mum', '“Hi, it’s me. Is now a good time?”'],
-		['call the bank', '“Hi. Can you help me with something, please?”'],
-		['ring Jo', '“Hi. Is now a good time?”'],
-		['ring Jo back on 07700 900123', '“Hi. Is now a good time?”'],
-		// Said to the person it's about, "him" would be wrong.
-		['call Sam to tell him I’m late', '“Hi. Is now a good time?”'],
-		['call Jo about her birthday', '“Hi. Is now a good time?”'],
-		['call in to work', '“Hi. Is now a good time?”'],
-	])('%s', (typed, words) => {
-		expect(begin(typed).opener).toEqual({ label: 'You could say:', words })
-	})
-
-	it('never has lines for anything but a call or a message', () => {
-		expect(begin('water the plants').opener).toBeNull()
-		expect(begin('text Jo').opener).toBeNull()
-		expect(begin('email Sam about the invoice').opener?.words).toBe(
-			'“Hi. Quick one about the invoice.”',
-		)
-	})
-})
-
-describe('the smallest first movement', () => {
-	it.each([
-		['call mum', 'Bring up their number.'],
-		['water the plants', 'Fill something with water.'],
-		['take the bins out', 'Shoes on.'],
-		['tidy the desk', 'Take away the cups and rubbish'],
-	])('%s', (typed, first) => {
-		expect(begin(typed).firstStep).toBe(first)
-	})
-
-	it('is only two minutes of it when Nudge knows nothing better', () => {
-		const s = session()
-		s.dump('try the new kettle')
-		const goal = s.goal('Try the new kettle')
-		const plain = { ...goal, smart: { ...goal.smart, specific: goal.title } }
-		expect(beginningFor(plain, s.state()).firstStep).toBe(
-			'Just the first two minutes. Stop there if you like.',
-		)
+describe('help to begin, only when it’s clearly right', () => {
+	it.each(HELP)('%s', (typed, first, say, links, done) => {
+		const { firstStep, opener, contacts, doneWhen } = begin(typed)
+		expect({
+			first: firstStep,
+			say: opener?.words ?? null,
+			links: contacts.map(({ href }) => href).join(' ') || null,
+			done: doneWhen,
+		}).toEqual({ first, say, links, done })
 	})
 
 	it('says what a step is for, once', () => {
@@ -117,6 +83,10 @@ describe('what they typed themselves, one tap away', () => {
 		'Call 101 people',
 		'Read chapter 12 by 5pm',
 		'Ring at5 5pm',
+		'Buy 3 large square plates',
+		'Do 2 loads close friends',
+		'Run 3 laps of the square',
+		'Ring 0709 123 4567',
 		'Ask about 01/02/2027 10:30',
 		'Look at javascript:alert(1)',
 		'Look at file:///etc/passwd',

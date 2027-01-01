@@ -51,7 +51,7 @@ export function quietProgress(
 			case 'dumped':
 				// Calling something a different kind of thing isn't another thought, and nor is an
 				// undo. Steps are Nudge's own.
-				if (!event.replaces && !event.restores)
+				if (!event.replaces && !event.undoes)
 					add('untangled', event.goals.filter(({ parentId }) => !parentId).length)
 				break
 			case 'answered':

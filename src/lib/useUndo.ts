@@ -5,7 +5,7 @@ import { callIt } from '@/core/distress'
 import { replay } from '@/core/journal'
 import { type GoneWith, goneWith } from '@/core/slip'
 import type { NudgeEvent } from '@/core/types'
-import { changedSince } from '@/core/undo'
+import { whyNotUndone } from '@/core/undo'
 import { type JustDid, keep, keptNow } from './keptHere'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
@@ -86,10 +86,12 @@ export function useUndo(
 		const from = events.findIndex(({ id }) => ids.has(id))
 		keep(() => ({ justDid: null }))
 		// Another device got there first, so some of it never went in.
-		if (did.length < ids.size) return { ok: false, message: changedSince(goal, stateNow()) }
+		if (did.length < ids.size) return { ok: false, message: whyNotUndone(goal, stateNow()) }
 		const result = change({ type: 'undo', before: replay(events.slice(0, from)), did })
 		if (!result.ok) return { ok: false, message: result.message }
-		const back = result.events.flatMap((event) => (event.type === 'undone' ? event.back : []))
+		const back = result.events.flatMap((event) =>
+			event.type === 'dumped' ? (event.undoes?.back ?? []) : [],
+		)
 		const goalId = back.find(({ was }) => was === justDid.goalId)?.now ?? justDid.goalId
 		keep(({ forms }) => {
 			const since = Object.entries(forms).filter(([, form]) => form)
@@ -112,7 +114,7 @@ export function useUndo(
 		}
 		keep(() => ({ undid: null }))
 		const was = state.goals[undid.was]
-		if (was) onLost(changedSince(was, state))
+		if (was) onLost(whyNotUndone(was, state))
 	}, [undid, state, status, onLost])
 
 	const goal = justDid && state.goals[justDid.goalId]

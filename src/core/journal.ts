@@ -58,6 +58,7 @@ function createGoal(
 		replacedBy: null,
 		isClosed: false,
 		isUndone: false,
+		olderHaveIt: false,
 	}
 }
 
@@ -82,14 +83,9 @@ export const openSteps = (goals: NudgeState['goals'], parentId: string): Goal[] 
 /** Every goal a change is about, counting one that it takes the place of. */
 export function goalsIn(event: NudgeEvent): string[] {
 	if (event.type === 'removed' && event.replacedBy) return [event.goalId, event.replacedBy]
-	if (event.type === 'undone')
-		return [
-			...event.back.flatMap(({ was, now }) => [was, now]),
-			...event.never,
-			...(event.parent ? [event.parent.goalId] : []),
-		]
 	if (!('goals' in event)) return [event.goalId]
-	const before = event.type === 'dumped' ? [event.replaces, event.restores] : []
+	const undone = event.type === 'dumped' ? (event.undoes?.back ?? []) : []
+	const before = event.type === 'dumped' ? [event.replaces, ...undone.map(({ was }) => was)] : []
 	return [...event.goals.map(({ id }) => id), ...before.filter((id) => id !== undefined)]
 }
 
@@ -105,6 +101,12 @@ function withoutLast(titles: string[], title: string): string[] {
 	const at = titles.lastIndexOf(title)
 	return titles.filter((_, i) => i !== at)
 }
+
+type Undoes = NonNullable<Extract<NudgeEvent, { type: 'dumped' }>['undoes']>
+
+/** What arrives with an undo without having been there before. */
+const incomingOnly = (event: NudgeEvent, isBack: ReadonlySet<string>): NewGoal[] =>
+	event.type === 'dumped' ? event.goals.filter(({ id }) => !isBack.has(id)) : []
 
 const fail = (reason: string): ApplyResult => ({ ok: false, reason })
 
@@ -137,6 +139,58 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		return null
 	}
 
+	/** An undo, all of it at once. The copies are on the list already. */
+	const bringBack = ({ back, ifSince, swappedFor, never, cardId }: Undoes): string | null => {
+		const isBack = new Set(back.flatMap(({ was, now }) => [was, now]))
+		if (!back.every(({ was, now }) => goals[was] && goals[now])) return 'It never was on the list'
+		const isAsLeft = (each: { goalId: string; at: string }) =>
+			goals[each.goalId]?.updatedAt === each.at && !goals[each.goalId]?.isUndone
+		const isResultAsLeft = ({ goalId, finishedAt }: (typeof ifSince)[number]) =>
+			goals[goalId]?.finishedAt === finishedAt
+		if (!ifSince.every((each) => isAsLeft(each) && isResultAsLeft(each)))
+			return 'It has changed since'
+		const biggerOf = (id: string) => {
+			const parentId = goals[id]?.parentId
+			return parentId && !isBack.has(parentId) ? goals[parentId] : undefined
+		}
+		if (back.some(({ now }) => (biggerOf(now)?.status ?? 'split') !== 'split'))
+			return 'What it was for is off the list'
+
+		const takeOff = (id: string, replacedBy: string | null) => {
+			const olderHaveIt = goals[id]?.status !== 'removed'
+			update(id, { status: 'removed', card: null, isUndone: true, olderHaveIt, replacedBy })
+		}
+		for (const { was, now } of back) {
+			const old = goals[was] as Goal
+			const { source, createdAt, timesPutBack, stepsDone, retryOf } = old
+			update(now, { source, createdAt, timesPutBack, stepsDone, retryOf })
+			order.splice(order.indexOf(now), 1)
+			order.splice(order.indexOf(was), 0, now)
+			// The steps it's had stay with it, as results that nothing more can happen to.
+			for (const step of Object.values(goals)) {
+				if (step.parentId !== was || isBack.has(step.id)) continue
+				const status = resultOf(step)
+				update(step.id, { parentId: now, ...(status ? { status, isClosed: true } : {}) })
+			}
+			const bigger = biggerOf(was)
+			if (bigger && resultOf(old) === 'succeeded')
+				update(bigger.id, { stepsDone: withoutLast(bigger.stepsDone, old.title) })
+			if (bigger?.card && bigger.card.id === cardId) update(bigger.id, { card: null })
+			takeOff(was, now)
+		}
+		if (swappedFor) takeOff(swappedFor, back[0]?.now ?? null)
+		for (const step of never) {
+			const bigger = biggerOf(step.goalId)
+			if (!isAsLeft(step)) continue
+			if (bigger && step.idea) update(bigger.id, { ideas: [step.idea, ...bigger.ideas] })
+			takeOff(step.goalId, null)
+		}
+		// Something bigger that was between steps arrives with one, only so that it counts as bigger.
+		for (const { id, parentId } of incomingOnly(event, isBack))
+			if (parentId && isBack.has(parentId)) takeOff(id, null)
+		return null
+	}
+
 	if (event.type !== 'kept' && goalsIn(event).some((id) => goals[id]?.isClosed))
 		return fail('It is off the list, and only its result is kept')
 
@@ -158,12 +212,9 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 					if (goal && !parentId) goals[id] = { ...goal, createdAt: replaced.createdAt }
 				}
 			}
-			if (event.type === 'dumped' && event.restores) {
-				const was = goals[event.restores]
-				const isReplaced = was?.replacedBy && goals[was.replacedBy]?.status !== 'removed'
-				if (was?.status !== 'removed' || isReplaced)
-					return fail('It is on the list already, or never was')
-				update(was.id, { replacedBy: event.goals[0]?.id ?? null })
+			if (event.type === 'dumped' && event.undoes) {
+				const problem = bringBack(event.undoes)
+				if (problem) return fail(problem)
 			}
 			break
 		}
@@ -193,6 +244,10 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				if (problem) return fail(problem)
 			} else {
 				if (goal.status !== 'split') return fail('Only a bigger goal can be completed this way')
+				// Whoever said so hadn't seen it come back. They can only mean it along with that step.
+				const cameBack = new Set(Object.values(goals).map(({ replacedBy }) => replacedBy))
+				if (event.auto && openSteps(goals, goal.id).some(({ id }) => cameBack.has(id)))
+					return fail('A step came back with an undo since')
 				update(goal.id, { card: null, status: 'succeeded', finishedAt: event.at })
 			}
 			break
@@ -214,8 +269,13 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const goal = goals[event.goalId]
 			if (!goal) return fail('Unknown goal')
 			if (goal.status !== 'ready') return fail('Only a goal that is ready can be started')
+			if (event.again && agreedId !== event.again.ifDoing)
+				return fail('Something else was started since')
+			if (event.ifStarted && (agreedId || !goals[event.ifStarted]?.startedAt))
+				return fail('Nothing had taken its place')
 			if (agreedId) update(agreedId, { status: 'ready' })
-			update(goal.id, { status: 'agreed', startedAt: goal.startedAt ?? event.at })
+			const startedAt = goal.startedAt ?? event.again?.since ?? event.at
+			update(goal.id, { status: 'agreed', startedAt })
 			agreedId = goal.id
 			break
 		}
@@ -223,7 +283,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		case 'putBack': {
 			const goal = goals[event.goalId]
 			if (goal?.status !== 'agreed') return fail('That goal is not being worked on')
-			update(goal.id, { status: 'ready', timesPutBack: goal.timesPutBack + 1 })
+			const timesPutBack = goal.timesPutBack + (event.again ? 0 : 1)
+			update(goal.id, { status: 'ready', timesPutBack })
 			agreedId = null
 			break
 		}
@@ -334,58 +395,29 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 
 		case 'removed': {
 			const goal = goals[event.goalId]
+			if (event.ifUndone) {
+				if (!goal?.olderHaveIt) return fail('It is off the list everywhere')
+				update(goal.id, { olderHaveIt: false })
+				break
+			}
 			if (!goal || goal.status === 'removed') return fail('Unknown goal')
 			if (event.ifOpen && !isOpen(goal)) return fail('It has finished since')
-			if (event.asOf && goal.updatedAt !== event.asOf) return fail('It has changed since')
-			if (event.ifThere && !goals[event.ifThere]) return fail('What it makes way for is not there')
 			if (event.replacedBy && !goals[event.replacedBy])
 				return fail('What takes its place is not there')
 			const removeTree = (id: string) => {
 				const isResult = goals[id] && !isOpen(goals[id])
 				// What's been done stays done when the thing it was for becomes another kind.
-				if (event.replacedBy && isResult) update(id, { isClosed: true })
+				if (goals[id]?.olderHaveIt) update(id, { olderHaveIt: false })
+				else if (event.replacedBy && isResult) update(id, { isClosed: true })
 				else update(id, { status: 'removed', card: null })
 				if (agreedId === id) agreedId = null
 				for (const child of Object.values(goals)) {
-					if (child.parentId === id && child.status !== 'removed') removeTree(child.id)
+					const isThere = child.status !== 'removed' || child.olderHaveIt
+					if (child.parentId === id && isThere) removeTree(child.id)
 				}
 			}
 			removeTree(goal.id)
 			update(goal.id, { replacedBy: event.replacedBy ?? null })
-			break
-		}
-
-		case 'undone': {
-			const { back, never, parent } = event
-			if (back.some(({ was, now }) => !goals[was] || !goals[now]))
-				return fail('There is nothing to bring back')
-			const isBack = new Set(back.map(({ was }) => was))
-			for (const { was, now } of back) {
-				const { source, createdAt, startedAt, timesPutBack, stepsDone, retryOf } = goals[
-					was
-				] as Goal
-				update(now, { source, createdAt, startedAt, timesPutBack, stepsDone, retryOf })
-				order.splice(order.indexOf(now), 1)
-				order.splice(order.indexOf(was), 0, now)
-				// The steps it's had stay with it, as results that nothing more can happen to.
-				for (const step of Object.values(goals)) {
-					if (step.parentId !== was || isBack.has(step.id)) continue
-					const status = resultOf(step)
-					update(step.id, { parentId: now, ...(status ? { status, isClosed: true } : {}) })
-				}
-				const old = goals[was] as Goal
-				const bigger = old.parentId ? goals[old.parentId] : undefined
-				if (bigger && !isBack.has(bigger.id) && resultOf(old) === 'succeeded')
-					update(bigger.id, { stepsDone: withoutLast(bigger.stepsDone, old.title) })
-				update(was, { replacedBy: now, isUndone: true })
-			}
-			for (const id of never) if (goals[id]?.status === 'removed') update(id, { isUndone: true })
-			const bigger = parent && goals[parent.goalId]
-			if (bigger)
-				update(bigger.id, {
-					ideas: [...parent.ideas, ...bigger.ideas],
-					...(bigger.card?.id === parent.cardId ? { card: null } : {}),
-				})
 			break
 		}
 
@@ -394,6 +426,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const was = goals[event.goalId]
 			if (as.id !== event.goalId) return fail('A result belongs to its own goal')
 			if (was && isOpen(was)) return fail('It is still open, so it can finish as usual')
+			if (was?.isUndone && was.replacedBy)
+				return fail('It was undone, and what came back can finish as usual')
 			const parentId = was ? was.parentId : as.parentId
 			if (parentId && !goals[parentId]) return fail(`Unknown bigger goal ${parentId}`)
 			if (!was) order.push(as.id)
@@ -412,6 +446,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				reflection: reflection ?? was?.reflection ?? null,
 				updatedAt: event.at,
 				isClosed: isOff,
+				// A step that never was, but someone did it.
+				isUndone: false,
 			}
 			break
 		}

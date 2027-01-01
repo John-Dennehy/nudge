@@ -1,5 +1,6 @@
 import type { DecideContext, EventBody } from './decide'
 import { callIt } from './distress'
+import { whatHappened } from './elsewhere'
 import { guessDue } from './guess'
 import { apply, isOpen, listGoals } from './journal'
 import { kindOf, minutesOf } from './kinds'
@@ -33,20 +34,19 @@ export function undo(
 	const isAsLeft = (id: string) =>
 		JSON.stringify(state.goals[id]) === JSON.stringify(after.goals[id])
 	const swappedFor = after.goals[main.id]?.replacedBy
-	const parent = main.parentId ? state.goals[main.parentId] : undefined
-	const isParentDone = main.parentId !== null && parent?.status !== 'split'
-	if (isParentDone || ![...wentToo, ...(swappedFor ? [swappedFor] : [])].every(isAsLeft))
-		return { message: changedSince(main, state) }
+	const wentOrCame = [...wentToo, ...(swappedFor ? [swappedFor] : [])]
+	if (!isBiggerThere(main, state) || !wentOrCame.every(isAsLeft))
+		return { message: whyNotUndone(main, state) }
 
 	const at = ctx.now.toISOString()
 	const event = (body: EventBody) => ({ id: ctx.newId(), at, ...body }) as NudgeEvent
 	const copyIds = new Map(gone.map(({ id }) => [id, ctx.newId()]))
 	const copyId = (id: string) => copyIds.get(id) ?? id
+	const leftAt = (goalId: string) => ({ goalId, at: after.goals[goalId]?.updatedAt ?? at })
 	// Nothing that's been started since is pushed aside.
 	const isDoing = ({ id }: Goal) => before.agreedId === id && state.agreedId === null
-
-	const takeOff = (id: string, only: { ifOpen?: true; ifThere?: string } = {}) =>
-		event({ type: 'removed', goalId: id, asOf: after.goals[id]?.updatedAt, ...only })
+	/** For older versions, once it's in. */
+	const takeOff = (id: string) => event({ type: 'removed', goalId: id, ifUndone: true })
 	const copies = gone.map((goal) => ({
 		...asCopy(goal, isDoing(goal) ? null : ctx),
 		id: copyId(goal.id),
@@ -70,47 +70,59 @@ export function undo(
 		({ id }) => !before.goals[id] && id !== swappedFor && isAsLeft(id),
 	)
 	const wasParent = main.parentId ? before.goals[main.parentId] : undefined
-	const isParentAsLeft = after.goals[main.parentId ?? '']?.card?.id === parent?.card?.id
-	const isUsedIdea = ({ title }: { title: string }) =>
-		broughtUp.some((step) => step.title === title)
+	const parentAfter = main.parentId ? after.goals[main.parentId] : undefined
+	const broughtCard = parentAfter?.card?.id !== wasParent?.card?.id && parentAfter?.card?.id
+	const neverWas = broughtUp.map(({ id, title }) => {
+		const idea = wasParent?.ideas.find((each) => each.title === title)
+		return { ...leftAt(id), ...(idea ? { idea } : {}) }
+	})
 
 	return {
 		events: [
-			...(after.goals[main.id]?.status === 'removed' ? [] : [takeOff(main.id)]),
-			...(swappedFor ? [takeOff(swappedFor, { ifOpen: true })] : []),
 			event({
 				type: 'dumped',
 				text: '',
 				goals: [...copies, ...(passing ? [passing] : [])],
-				restores: main.id,
+				undoes: {
+					back: gone.map(({ id }) => ({ was: id, now: copyId(id) })),
+					ifSince: wentOrCame.map((id) => ({
+						...leftAt(id),
+						finishedAt: after.goals[id]?.finishedAt ?? null,
+					})),
+					never: neverWas,
+					...(swappedFor ? { swappedFor } : {}),
+					...(broughtCard ? { cardId: broughtCard } : {}),
+				},
 			}),
-			...(passing ? [event({ type: 'removed', goalId: passing.id, ifOpen: true })] : []),
 			...(passing && main.card
 				? [event({ type: 'asked', goalId: mainCopy, card: main.card })]
 				: []),
-			...broughtUp.map(({ id }) => takeOff(id, { ifOpen: true, ifThere: mainCopy })),
-			...gone.flatMap((goal) => startAgain(goal, copyId(goal.id), isDoing(goal), state).map(event)),
-			event({
-				type: 'undone',
-				back: gone.map(({ id }) => ({ was: id, now: copyId(id) })),
-				never: [...broughtUp.map(({ id }) => id), ...(passing ? [passing.id] : [])],
-				...(parent
-					? {
-							parent: {
-								goalId: parent.id,
-								cardId: isParentAsLeft ? (parent.card?.id ?? null) : null,
-								ideas: (wasParent?.ideas ?? []).filter(isUsedIdea),
-							},
-						}
-					: {}),
-			}),
+			...[
+				...(after.goals[main.id]?.status === 'removed' ? [] : [main.id]),
+				...(swappedFor ? [swappedFor] : []),
+				...(passing ? [passing.id] : []),
+				...broughtUp.map(({ id }) => id),
+			].map(takeOff),
+			// The one being done comes last, so that it still is.
+			...[...gone]
+				.sort((a, b) => Number(isDoing(a)) - Number(isDoing(b)))
+				.flatMap((goal) => startAgain(goal, copyId(goal.id), isDoing(goal), state))
+				.map(event),
 		],
 	}
 }
 
+const isBiggerThere = ({ parentId }: Goal, { goals }: NudgeState) =>
+	!parentId || goals[parentId]?.status === 'split'
+
 /** What to say when an undo would take someone's newer change with it. */
-export const changedSince = (goal: Goal, state: NudgeState) =>
-	`${callIt(goal, state)} has changed on another device or tab since, so Nudge left it as it is.`
+export function whyNotUndone(goal: Goal, state: NudgeState): string {
+	const bigger = goal.parentId && !isBiggerThere(goal, state) && whatHappened(goal.parentId, state)
+	const name = callIt(goal, state)
+	if (bigger) return `${bigger} So Nudge left ${name === 'That' ? 'that' : name} as it is.`
+	const isOff = state.goals[goal.id]?.status === 'removed'
+	return `${name} has changed on another device or tab since, so ${isOff ? 'it’s still off your list' : 'Nudge left it as it is'}.`
+}
 
 function afterAll(before: NudgeState, did: readonly NudgeEvent[]): NudgeState {
 	return did.reduce((state, event) => {
@@ -145,13 +157,14 @@ function asCopy(goal: Goal, ctx: DecideContext | null): Omit<NewGoal, 'id' | 'pa
  * Something that had been started is again, as a miss has to say whether it ever was. Whatever is
  * being done now still is after this.
  */
-function startAgain(goal: Goal, copyId: string, isDoing: boolean, state: NudgeState): EventBody[] {
+function startAgain(goal: Goal, goalId: string, isDoing: boolean, state: NudgeState): EventBody[] {
 	if (!goal.startedAt) return []
-	const started: EventBody = { type: 'agreed', goalId: copyId }
+	const ifDoing = isDoing ? null : state.agreedId
+	const started = { type: 'agreed', goalId, again: { since: goal.startedAt, ifDoing } } as const
 	if (isDoing) return [started]
 	return [
 		started,
-		{ type: 'putBack', goalId: copyId },
-		...(state.agreedId ? [{ type: 'agreed' as const, goalId: state.agreedId }] : []),
+		{ type: 'putBack', goalId, again: true },
+		...(ifDoing ? [{ type: 'agreed', goalId: ifDoing, ifStarted: goalId } as const] : []),
 	]
 }

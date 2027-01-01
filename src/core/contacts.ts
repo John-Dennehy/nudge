@@ -17,33 +17,53 @@ const LONGEST_LABEL = 36
 const EMAIL = /[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)+/gi
 const WEB_ADDRESS =
 	/\bhttps?:\/\/[^\s<>"“”]+|(?<![@\w.-])(?:[a-z\d-]+\.)+(?:com|org|net|uk|io|dev|eu|ie)\b(?:\/[^\s<>"“”]*)?/gi
-const NUMBER = /(?<![\w£$€#/.-])\+?\(?\d[\d\s().-]{6,20}\d(?![\w%/])/g
-/** Three figures are only a number to ring when that's what it says to do with them. */
+const NUMBER = /(?<![\w£$€#/.-])\(?\+?\(?\d[\d\s().-]{6,22}\d(?![\w%/])/g
+/** Short numbers anyone can ring. They're only that when it says to call them, or someone "on" them. */
 const SHORT_NUMBER =
-	/\b(?:call|ring|phone|dial|text)\s+(999|112|111|101|105|119|116 ?123)(?=$|[.,;!?]|\s+(?:about|to|and|for|if|or)\b)/gi
+	/\b(?:call|ring|phone|dial)\b(?:[^.,;:!?\n]*?\s(?:on|at))?\s+(999|112|111|101|105|119|116 ?123|0800 ?1111)(?=$|[.,;!?)]|\s+(?:about|to|and|for|if|or)\b)|\b(?:samaritans|childline|nhs)\s+(116 ?123|0800 ?1111|111)\b/gi
 /** What comes before a number that isn't for ringing. */
 const A_REFERENCE =
 	/\b(?:ref|reference|order|account|acct|policy|booking|invoice|customer|tracking|case|claim|card|parcel|sort code)(?:\s+(?:no|number|id|code))?[.:#]?\s*$/i
 
 const POSTCODE = /\b[a-z]{1,2}\d[a-z\d]?\s?\d[abd-hjlnp-uw-z]{2}\b/i
+/** With a name for the street, and nothing after it that would make it something else. */
 const STREET =
-	/\b\d+[a-z]?,?\s+(?!(?:more|minutes?|mins?|hours?|miles?|times?|days?|new|old|things?)\b)(?:[a-z’'-]+\s+){1,3}(?:street|st|road|rd|avenue|ave|lane|crescent|terrace|gardens|grove|mews|close|drive|square|court)\b/i
+	/\b\d+[a-z]?,?\s+(?:the\s+|(?:(?!(?:of|the|in|down|up|to|a|an|and|my|our|on|at|for|from|with|more|new|old|big|large|small|minutes?|mins?|hours?|days?|times?|things?|miles?|km|laps?|loads?)\b)[a-z’'-]+\s+){1,3})(?:street|st|road|rd|avenue|ave|lane|crescent|terrace|gardens|grove|mews|close|drive|square|court)\b(?=\s*(?:[.,;)]|$|in\s+\p{Lu}|[a-z]{1,2}\d))/iu
 
 const digitsOf = (words: string) => words.replace(/[^\d+]/g, '')
 
+/**
+ * The digits to dial. The 0 in "+44 (0)113" is only for ringing from inside the country, so it's
+ * left out, as it is from "+44 0113".
+ */
+function toDial(written: string): string {
+	const isWithCode = /^\(?(?:\+|00)/.test(written)
+	const number = digitsOf(isWithCode ? written.replace(/\(\s*0\s*\)/, '') : written)
+	return number.replace(/^(\+|00)440/, '$144')
+}
+
+/** Every digit has to be there. One that's short would ring a stranger. Ones that cost more are left. */
+const IN_THE_UK = /^0(?:[123]\d{9}|5[56]\d{8}|7[1-9]\d{8}|8\d{9}|800\d{6})$/
+
 function isRingable(digits: string) {
-	if (/^\+|^00/.test(digits)) return /^(?:\+|00)[1-9]\d{7,13}$/.test(digits)
-	return /^0[1-357-9]\d{8,9}$/.test(digits)
+	const inTheUK = digits.replace(/^(?:\+|00)44/, '0')
+	if (!/^\+|^00/.test(inTheUK)) return IN_THE_UK.test(inTheUK)
+	return /^(?:\+|00)[1-9]\d{7,13}$/.test(digits)
 }
 
 const WRITES = /^(?:text|message|whatsapp|dm|reply|send)\b/i
 
 function toNumber(written: string, title: string): Contact {
-	const isText = WRITES.test(title)
+	const number = toDial(written)
+	// A landline may not take a text.
+	const isText = WRITES.test(title) && /^(?:07|(?:\+|00)(?:447|(?!44)))/.test(number)
+	// Half of a pair of brackets around it belongs to the sentence.
+	const isHalf = written.split('(').length !== written.split(')').length
+	const shown = (isHalf ? written.replace(/[()]/g, '') : written).trim()
 	return {
 		kind: isText ? 'text' : 'call',
-		label: `${isText ? 'Text' : 'Call'} ${written.trim()}`,
-		href: `${isText ? 'sms' : 'tel'}:${digitsOf(written)}`,
+		label: `${isText ? 'Text' : 'Call'} ${shown}`,
+		href: `${isText ? 'sms' : 'tel'}:${number}`,
 		isAnotherPage: false,
 	}
 }
@@ -99,10 +119,12 @@ export function contactsIn(title: string, ...others: (string | null)[]): Contact
 		const rest = withoutEmails.replace(WEB_ADDRESS, ' ')
 		const numbers = [...rest.matchAll(NUMBER)]
 			.filter(({ 0: number, index }) => {
-				return isRingable(digitsOf(number)) && !A_REFERENCE.test(rest.slice(0, index))
+				return isRingable(toDial(number)) && !A_REFERENCE.test(rest.slice(0, index))
 			})
 			.map(([number]) => toNumber(number, title))
-		const short = [...rest.matchAll(SHORT_NUMBER)].map(([, number = '']) => toNumber(number, title))
+		const short = [...rest.matchAll(SHORT_NUMBER)].map(([, called, known]) =>
+			toNumber(called ?? known ?? '', title),
+		)
 		const place = placeIn(rest)
 		const map: Contact[] = place
 			? [

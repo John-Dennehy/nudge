@@ -259,7 +259,9 @@ describe('undoing when the list has moved on', () => {
 	it('leaves a step alone once all of it is done', () => {
 		const { s, did } = done()
 		s.run({ type: 'complete', goalId: open(s, 'Sort the garage').id })
-		expect(() => s.undo(did)).toThrow('has changed')
+		expect(() => s.undo(did)).toThrow(
+			/^“Sort the garage” was marked done on another device or tab. So Nudge left “.+” as it is.$/,
+		)
 	})
 
 	/** One device's unsaved changes, on top of what another saved first. */
