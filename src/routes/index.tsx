@@ -15,15 +15,17 @@ import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { WentBy } from '@/components/organisms/WentBy'
 import { QuietProgress } from '@/components/QuietProgress'
-import { addAgain, type LeftOut, wordsIn } from '@/core/crossed'
+import { addAgain, type LeftOut, notOnList, wordsIn } from '@/core/crossed'
 import type { Change, Command } from '@/core/decide'
 import { asNotMeant, type Distress, distressIn, isNotForAList, setAside } from '@/core/distress'
 import { listGoals, openSteps } from '@/core/journal'
+import { kindOf } from '@/core/kinds'
 import { missesToShow } from '@/core/misses'
 import { quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import { isNearlyDue, isResting } from '@/core/steps'
 import type { Goal, NudgeState, Reflection } from '@/core/types'
+import { readDump } from '@/core/untangle'
 import { untangleDump } from '@/lib/untangleDump'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useNotesToPick } from '@/lib/useNotesToPick'
@@ -59,6 +61,8 @@ function anotherWayIn({ parentId }: Goal, { goals }: NudgeState) {
 interface Aside {
 	found: Distress[]
 	words: string[]
+	/** What to give back if Nudge got it wrong. */
+	typed: string
 	/** Whether the words go back in the box if Nudge got it wrong, or are still where they were. */
 	isFromBox: boolean
 	/** Left off too, to be safe, until the person asks for them back. */
@@ -97,7 +101,7 @@ function useNow(everyMs = 60_000) {
 function Goals() {
 	const journal = useJournal()
 	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = journal
-	const { leftOut, tell, putAway, notBroughtOver } = journal
+	const { leftOut, putAway, notBroughtOver } = journal
 	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
@@ -107,8 +111,6 @@ function Goals() {
 	const [aside, setAsideWords] = useState<Aside | null>(null)
 	/** What the person says Nudge took the wrong way. It goes through the next time. */
 	const notMeant = useRef(new Set<string>())
-	/** What's typed in open forms, by goal. */
-	const typing = useRef(new Map<string, Change>())
 	const { hasNudged, nudged } = useNudgeOnce()
 	const page = useRef<HTMLDivElement>(null)
 	const now = useNow()
@@ -136,20 +138,21 @@ function Goals() {
 		setThought((typed) => [words, typed].filter(Boolean).join('\n'))
 
 	const onDump = async (said: string) => {
-		const { found, words, others, rest: text } = setAside(said, notMeant.current)
+		const options = { now: new Date(), comfortMinutes: calibration.comfortMinutes }
+		const read = readDump(said, options, notMeant.current)
+		const { found, words, others, typed, rest: text } = read
 		const isAside = found.length > 0
 		if (isAside) {
 			setThought('')
-			showAside({ found, words, others, isFromBox: true, keptTheRest: false, from: theBox() })
-			if (!text) return
+			const panel = { found, words, others, typed, isFromBox: true, keptTheRest: false }
+			showAside({ ...panel, from: theBox() })
+			if (!read.drafts.length) return null
 		}
-		const drafts = (await untangleDump(text, calibration, ai)).map((draft) =>
-			notMeant.current.size && distressIn(draft.title) ? asOrdinary(draft) : draft,
-		)
+		const drafts = await untangleDump(read, calibration, ai)
 		const result = dispatch({ type: 'dump', text, drafts })
 		if (!result.ok) {
 			if (isAside) giveBack(text)
-			return
+			return result.message
 		}
 		if (isAside) setAsideWords((panel) => panel && { ...panel, keptTheRest: true })
 		else setThought('')
@@ -158,15 +161,17 @@ function Goals() {
 				? 'Got it: one thing.'
 				: `Untangled into ${drafts.length} separate things.`,
 		)
+		return null
 	}
 
 	/** Shows the panel if anything typed about a goal isn't for a list. Nothing is saved then. */
-	const isSetAside = (typed: (string | undefined)[], isFromBox = false) => {
-		const each = typed.map((words) => setAside(words ?? '', notMeant.current))
+	const isSetAside = (boxes: (string | undefined)[]) => {
+		const each = boxes.map((words) => setAside(words ?? '', notMeant.current))
 		const found = each.flatMap((one) => one.found)
 		const words = each.flatMap((one) => one.words)
 		const from = document.activeElement as HTMLElement | null
-		if (found.length) showAside({ found, words, others: [], isFromBox, keptTheRest: false, from })
+		const panel = { found, words, others: [], typed: '', isFromBox: false, keptTheRest: false }
+		if (found.length) showAside({ ...panel, from })
 		return found.length > 0
 	}
 
@@ -174,6 +179,12 @@ function Goals() {
 		const { title } = change
 		if (isSetAside(wordsOf(change))) return ''
 		const named = title && distressIn(title) ? asOrdinary(change) : change
+		const goal = state.goals[goalId]
+		if (goal && ['succeeded', 'failed', 'removed'].includes(goal.status)) {
+			const gone = { goalId: null, title: goal.title, instead: { patch: {} }, nowhere: 'removed' }
+			const again = { ...gone, change: { kind: kindOf(goal), ...named } } as LeftOut
+			return putBackOn(again) ? null : 'Nudge couldn’t add that. What you typed is still here.'
+		}
 		const result = flushSync(() => dispatch({ type: 'edit', goalId, ...named }))
 		if (!result.ok) return result.message
 		// Another kind of thing is a new goal, in the same place on the list.
@@ -182,33 +193,14 @@ function Goals() {
 		return null
 	}
 
-	// A goal can go while its form is open, from another device or as its day passes. What was typed
-	// is shown then, unless the person took it off or finished it here themselves.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change to the list matters
-	useEffect(() => {
-		for (const [goalId, change] of typing.current) {
-			let goal = state.goals[goalId]
-			// The form carries on with what took its place.
-			while (goal?.replacedBy) goal = state.goals[goal.replacedBy]
-			if (goal && ['shaping', 'ready', 'agreed', 'split'].includes(goal.status)) continue
-			typing.current.delete(goalId)
-			if (!goal || isSetAside(wordsOf(change), true)) continue
-			const nowhere = goal.status === 'removed' ? 'removed' : 'finished'
-			tell([{ goalId: null, title: goal.title, change, instead: { patch: {} }, nowhere }])
-		}
-	}, [state])
-	const stopTyping = (goalId: string) => {
-		typing.current.delete(goalId)
-		for (const { id } of openSteps(state.goals, goalId)) typing.current.delete(id)
-	}
-
 	// From the first version of Nudge's own list, which is only brought over once.
 	useEffect(() => {
 		if (!notBroughtOver.length) return
 		setAsideWords({
-			found: notBroughtOver.flatMap((name) => distressIn(name) ?? []),
-			words: notBroughtOver,
+			found: notBroughtOver.flatMap(({ distress }) => distress ?? []),
+			words: notBroughtOver.map(({ title }) => title),
 			others: [],
+			typed: notBroughtOver.map(({ title }) => title).join('\n'),
 			isFromBox: true,
 			keptTheRest: false,
 			isFromBefore: true,
@@ -217,18 +209,28 @@ function Goals() {
 		})
 	}, [notBroughtOver])
 
-	const addLeftOut = (left: LeftOut) => {
+	// Once it's on the list after all, from here or another tab, there's nothing left to tell.
+	const stillOut = leftOut.filter((left) => notOnList(left, state).length)
+	useEffect(() => {
+		for (const left of leftOut) if (!notOnList(left, state).length) putAway(left)
+	}, [leftOut, state, putAway])
+
+	/** Puts words that lost their place back on the list, if there's anywhere for them. */
+	const putBackOn = (left: LeftOut) => {
 		const command = addAgain(left, state, new Date())
 		const result = command && flushSync(() => dispatch(command))
+		if (!command || !result?.ok) return false
+		const added = result.events.find((event) => event.type === 'dumped')?.goals[0]
+		// A draft has no place for a pace, so that goes on after.
 		const { pace } = left.change
-		if (result?.ok) {
-			const added = result.events.find((event) => event.type === 'dumped')?.goals[0]
-			// A draft has no place for a pace, so that goes on after.
-			if (added && pace) dispatch({ type: 'edit', goalId: added.id, pace, patch: {} })
-			setAnnouncement('That’s back on your list.')
-			const goalId = added?.id ?? (command?.type === 'edit' ? command.goalId : null)
-			if (goalId) setTimeout(() => focusOnName(goalId))
-		} else {
+		if (added && pace) dispatch({ type: 'edit', goalId: added.id, pace, patch: {} })
+		setAnnouncement('That’s back on your list.')
+		const goalId = added?.id ?? (command.type === 'edit' ? command.goalId : null)
+		if (goalId) setTimeout(() => focusOnName(goalId))
+		return true
+	}
+	const addLeftOut = (left: LeftOut) => {
+		if (!putBackOn(left)) {
 			giveBack(wordsIn(left))
 			theBox()?.focus()
 		}
@@ -247,6 +249,7 @@ function Goals() {
 			found,
 			words,
 			others: [],
+			typed: '',
 			isFromBox: false,
 			keptTheRest: false,
 			whenClosed: () => save([kept, ...others].filter(Boolean).join('\n')),
@@ -256,7 +259,6 @@ function Goals() {
 
 	/** Makes a change that swaps the screen, then carries on from whatever is now at the top. */
 	const changeScreen = (command: Command) => {
-		if (command.type === 'finish') stopTyping(command.goalId)
 		const result = flushSync(() => dispatch(command))
 		const heading = page.current?.querySelector<HTMLElement>('h1, h2')
 		if (!result.ok || !heading) return
@@ -294,7 +296,7 @@ function Goals() {
 					isAgain={aside.words.some((words) => notMeant.current.has(asNotMeant(words)))}
 					onPutBack={() => {
 						giveBack(aside.others.join('\n'))
-						setAsideWords({ ...aside, others: [] })
+						setAsideWords({ ...aside, others: [], typed: aside.words.join('\n') })
 					}}
 					onClose={() => {
 						setAsideWords(null)
@@ -303,7 +305,7 @@ function Goals() {
 					}}
 					onNotMeant={() => {
 						for (const words of aside.words) notMeant.current.add(asNotMeant(words))
-						if (aside.isFromBox) giveBack(aside.words.join('\n'))
+						if (aside.isFromBox) giveBack(aside.typed)
 						setAsideWords(null)
 						aside.from?.focus()
 					}}
@@ -317,7 +319,13 @@ function Goals() {
 				onTryAgain={tryAgain}
 				onUnderstood={understood}
 			/>
-			<LeftOutBox leftOut={leftOut} now={now} onAddAgain={addLeftOut} onLeave={putAway} />
+			<LeftOutBox
+				leftOut={stillOut}
+				state={state}
+				now={now}
+				onAddAgain={addLeftOut}
+				onLeave={putAway}
+			/>
 			{/* Before any older questions: it's what a tap on a note leads to. */}
 			{agreed && (
 				<AgreedTask
@@ -410,17 +418,9 @@ function Goals() {
 				state={state}
 				now={now}
 				onPick={start}
-				onRemove={(goalId) => {
-					stopTyping(goalId)
-					dispatch({ type: 'remove', goalId })
-				}}
-				onType={(goalId, change) => {
-					if (change) typing.current.set(goalId, change)
-					else typing.current.delete(goalId)
-				}}
+				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
 				onEdit={editGoal}
 				onComplete={(goalId) => {
-					stopTyping(goalId)
 					dispatch({ type: 'complete', goalId })
 					setAnnouncement(`Done: ${state.goals[goalId]?.title}`)
 					document.getElementById(FULL_LIST_ID)?.focus()

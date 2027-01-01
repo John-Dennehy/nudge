@@ -278,6 +278,22 @@ export function mendCrossing(
 	return { events, leftOut }
 }
 
+/** What of it isn't on the list. The rest may have been added since, here or in another tab. */
+export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note')[] {
+	const { title, kind, pace, patch } = left.change
+	const typed = { title, kind, pace, ...patch }
+	const name = title ?? left.title
+	const there = left.goalId
+		? sameThing(left.goalId, state, state)
+		: listGoals(state, isOpen).find((goal) => goal.title === name)
+	const isMissing = (part: Typed) =>
+		typed[part] !== undefined && (!there || partOf(there, part) !== typed[part])
+	const isNoteKept = Object.values(state.goals).some(
+		(goal) => goal.title === left.title && goal.reflection?.note?.includes(left.note ?? ''),
+	)
+	return [...TYPED.filter(isMissing), ...(left.note && !isNoteKept ? ['note' as const] : [])]
+}
+
 /**
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
  * has words, with nowhere on the list for them.
@@ -303,6 +319,7 @@ export function addAgain(
 		steps: [],
 		// It was on the list before, so the person has been asked about it already.
 		isOrdinary: true,
+		distress: null,
 	}
 	return { type: 'dump', text: '', drafts: [draft] }
 }

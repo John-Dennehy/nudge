@@ -248,6 +248,32 @@ test('a day on the end doesn’t get words past it, and nothing is saved or sent
 	expect(await everything()).not.toMatch(/end it/i)
 })
 
+test('two days together don’t hide anything, and the rest is counted right', async ({ page }) => {
+	const sent: string[] = []
+	page.on('request', (request) => sent.push(request.postData() ?? ''))
+	await page.goto('/')
+	const box = page.getByRole('textbox', { name: /on your mind/ })
+	await box.fill('buy milk\nI’m going to end it on Friday, 15/01\nring the dentist')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(page.getByRole('button', { name: 'Close this' })).toBeVisible()
+	await expect(page.getByText('Untangled into 2 separate things.')).toBeAttached()
+	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
+	const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }))
+	expect(kept).toContain('Buy milk')
+	expect([...sent, kept].join()).not.toContain('end it')
+})
+
+test('“That’s not what I meant” gives back every word', async ({ page }) => {
+	await page.goto('/')
+	const box = page.getByRole('textbox', { name: /on your mind/ })
+	await box.fill('I want it to be over by Friday, the decorating')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('button', { name: 'That’s not what I meant' }).click()
+	await expect(box).toHaveValue('I want it to be over by Friday, the decorating')
+	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await expect(page.getByRole('region', { name: /^Everything/ })).toContainText('the decorating')
+})
+
 test('words from the first version’s list bring it up, rather than going quietly', async ({
 	page,
 }) => {

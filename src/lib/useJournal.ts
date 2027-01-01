@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calibrate } from '@/core/calibration'
 import { type LeftOut, mendCrossing } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
-import { isForNoList } from '@/core/distress'
 import { apply, emptyState, goalsIn, replay } from '@/core/journal'
 import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
 import type { NudgeEvent, NudgeState } from '@/core/types'
+import type { Draft } from '@/core/untangle'
 import { appendEvents, loadJournal, wentQuiet } from './askServer'
 import {
 	type Copy,
@@ -189,7 +189,7 @@ export function useJournal() {
 	// What was still waiting when the server last refused something. It stays through another try.
 	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
 	const [leftOut, setLeftOut] = useState<LeftOut[]>(readLeftOut)
-	const [notBroughtOver, setNotBroughtOver] = useState<string[]>([])
+	const [notBroughtOver, setNotBroughtOver] = useState<Draft[]>([])
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
 	const ref = useRef(cache)
@@ -498,10 +498,10 @@ export function useJournal() {
 				if (cancelled) return
 				setAi(server.ai)
 				if (!server.events.length && !ref.current.pending.length) {
-					const drafts = legacyDrafts(new Date()) ?? []
+					const all = legacyDrafts(new Date()) ?? []
+					const drafts = all.filter(({ distress }) => !distress)
 					if (drafts.length) dispatch({ type: 'import', drafts })
-					const names = drafts.map(({ title }) => title)
-					setNotBroughtOver(names.filter((name) => isForNoList(name)))
+					setNotBroughtOver(all.filter(({ distress }) => distress))
 				}
 				setStatus('saved')
 				void flush()
@@ -556,7 +556,6 @@ export function useJournal() {
 		couldNotSave,
 		tryAgain,
 		leftOut,
-		tell,
 		putAway,
 		notBroughtOver,
 		ai,

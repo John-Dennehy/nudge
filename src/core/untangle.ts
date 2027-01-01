@@ -1,5 +1,14 @@
 import { startsWithVerb } from './actions'
-import { type Heard, hearMinutes, hearWhen, hearWhy, splitIdeas } from './ideas'
+import {
+	type Distress,
+	distressIn,
+	isNotMeant,
+	type NotMeant,
+	type SetAside,
+	saysPlainly,
+	setAside,
+} from './distress'
+import { type Heard, hearMinutes, hearWhen, hearWhy, ideasIn } from './ideas'
 import { isBiggerThanItLooks, soundsLikeAGoal, soundsLikeAJob } from './playbooks'
 import { knownTask } from './smallTasks'
 import type { GoalKind, Smart } from './types'
@@ -23,6 +32,11 @@ export interface Draft {
 	steps: { title: string; minutes: number }[]
 	/** The person says it's nothing worrying, though its name sounds like it could be (ADR 11). */
 	isOrdinary?: true
+	/**
+	 * What its name sounds like, if it isn't one for a list. It's found once, when the words are read,
+	 * and nothing later looks again. A draft with anything here is never added.
+	 */
+	distress: Distress | null
 }
 
 /** How a wish with no end or edges begins: "be happier", "drink more water", "find a hobby". */
@@ -66,19 +80,50 @@ export interface UntangleOptions {
 }
 
 /** The offline engine: brain dump in, drafts out. */
-export function untangle(text: string, { now, comfortMinutes }: UntangleOptions): Draft[] {
-	return splitIdeas(text).map((idea) => {
-		const { title, dueAt } = hearWhen(idea, now)
-		const { kind, isSure } = guessKind(title, comfortMinutes)
-		return {
-			title,
-			kind,
-			kindIs: isSure ? 'fair' : 'unsure',
-			said: whatTheySaid(title, dueAt, kind),
-			hunches: {},
-			steps: [],
-		}
+export const untangle = (text: string, options: UntangleOptions): Draft[] =>
+	ideasIn(text).map(({ idea }) => readIdea(idea, options))
+
+/** One idea's name, day, size and whether it's for a list. */
+function readIdea(idea: string, { now, comfortMinutes }: UntangleOptions): Draft {
+	const { title, dueAt } = hearWhen(idea, now)
+	const { kind, isSure } = guessKind(title, comfortMinutes)
+	return {
+		title,
+		kind,
+		kindIs: isSure ? 'fair' : 'unsure',
+		said: whatTheySaid(title, dueAt, kind),
+		hunches: {},
+		steps: [],
+		distress: distressIn(title),
+	}
+}
+
+/** What someone wrote, read once: what goes on the list, and what the panel has to account for. */
+export interface Read extends SetAside {
+	drafts: Draft[]
+}
+
+/** Reads a brain dump. Every thought in it ends up in `drafts`, `words` or `others`. */
+export function readDump(text: string, options: UntangleOptions, notMeant: NotMeant = new Set()) {
+	const aside = setAside(text, notMeant)
+	const all = ideasIn(aside.rest).map(({ idea, from }) => {
+		const draft = readIdea(idea, options)
+		const isOrdinary = draft.distress && isNotMeant(from, notMeant) && !saysPlainly(draft.title)
+		return { from, draft: isOrdinary ? { ...draft, isOrdinary, distress: null } : draft }
 	})
+	// Only its new name gave it away, once the day was out.
+	const more = all.filter(({ draft }) => draft.distress)
+	const kept = all.filter(({ draft }) => !draft.distress)
+	const wordsFrom = (some: typeof all) => [...new Set(some.map(({ from }) => from))]
+	const read: Read = { ...aside, drafts: kept.map(({ draft }) => draft) }
+	if (!more.length) return read
+	return {
+		...read,
+		found: [...new Set([...aside.found, ...more.flatMap(({ draft }) => draft.distress ?? [])])],
+		words: [...aside.words, ...wordsFrom(more)],
+		typed: [aside.typed, ...wordsFrom(more)].filter(Boolean).join('\n'),
+		rest: wordsFrom(kept).join('\n'),
+	}
 }
 
 function whatTheySaid(title: string, dueAt: Heard['dueAt'], kind: GoalKind): Partial<Smart> {
@@ -167,5 +212,6 @@ export function draftFromSuggestion(
 			...(kind === 'task' ? { minutes } : {}),
 		},
 		steps: kind === 'task' ? [] : steps.slice(0, 3),
+		distress: distressIn(title),
 	}
 }

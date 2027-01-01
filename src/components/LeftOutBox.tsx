@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import { LABELS } from '@/components/EditGoal'
-import type { LeftOut } from '@/core/crossed'
+import { type LeftOut, notOnList } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
+import type { NudgeState } from '@/core/types'
 import { useJustAppeared } from '@/lib/useJustAppeared'
 import { NEWS } from './organisms/SaveProblem'
 
 interface Props {
 	leftOut: LeftOut[]
+	state: NudgeState
 	now: Date
 	onAddAgain: (left: LeftOut) => void
 	onLeave: (left: LeftOut) => void
@@ -39,7 +41,7 @@ function inWords(change: Change, part: Part, now: Date): string | undefined {
 const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 
 /** Shows what someone typed that lost its place when two devices changed the same thing. */
-export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
+export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) {
 	const [left] = leftOut
 	const justAppeared = useJustAppeared(JSON.stringify(left))
 	const [isAnswered, setIsAnswered] = useState(false)
@@ -47,14 +49,16 @@ export function LeftOutBox({ leftOut, now, onAddAgain, onLeave }: Props) {
 		setIsAnswered(true)
 		if (left) how(left)
 	}
+	const missing = left ? notOnList(left, state) : []
 	const parts = PARTS.concat('kind').flatMap((part) => {
-		const words = left && inWords(left.change, part, now)
+		const words = left && missing.includes(part) && inWords(left.change, part, now)
 		if (!left || !words) return []
 		const label = part === 'kind' ? 'What kind of thing' : LABELS.task[part]
 		const instead = inWords(left.instead, part, now)
 		return [{ label: label ?? 'A pace that suits you', words, instead }]
 	})
-	if (left?.note) parts.push({ label: 'Your note', words: `“${left.note}”`, instead: undefined })
+	if (left?.note && missing.includes('note'))
+		parts.push({ label: 'Your note', words: `“${left.note}”`, instead: undefined })
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.
 	return (

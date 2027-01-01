@@ -193,17 +193,19 @@ export const thoughtsIn = (text: string): { sentence: string; thoughts: string[]
 				.filter((thought) => /\S/.test(thought)),
 		}))
 
-/** Breaks a brain dump into separate ideas. */
-export function splitIdeas(text: string): string[] {
+/** Breaks a brain dump into separate ideas, each with the words it came from. */
+export function ideasIn(text: string): { idea: string; from: string }[] {
 	const ideas = thoughtsIn(text)
 		.flatMap(({ thoughts }) => thoughts)
-		.map(cleanIdea)
-		.flatMap(splitPair)
-		.map(startWithCapital)
-		.filter((idea) => idea.length >= 2)
-	const toDo = ideas.filter((idea) => !JUST_TALK.test(plainQuotes(idea)))
+		.flatMap((from) =>
+			splitPair(cleanIdea(from)).map((idea) => ({ idea: startWithCapital(idea), from })),
+		)
+		.filter(({ idea }) => idea.length >= 2)
+	const toDo = ideas.filter(({ idea }) => !JUST_TALK.test(plainQuotes(idea)))
 	return toDo.length ? toDo : ideas
 }
+
+export const splitIdeas = (text: string): string[] => ideasIn(text).map(({ idea }) => idea)
 
 const startWithCapital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 const plainQuotes = (words: string) => words.replace(/’/g, "'")

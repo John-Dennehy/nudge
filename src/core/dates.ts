@@ -306,6 +306,9 @@ const RULES: Rule[] = [
 	},
 ]
 
+/** Every way of saying a day that Nudge knows, for finding all of them in some words. */
+export const DAYS = RULES.map(({ pattern }) => new RegExp(pattern.source, 'gi'))
+
 export interface Due {
 	dueAt: Date
 	phrase: string

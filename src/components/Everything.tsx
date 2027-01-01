@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { EditGoal } from '@/components/EditGoal'
+import { EditGoal, type Form, hasTyped, newForm } from '@/components/EditGoal'
 import type { Change } from '@/core/decide'
 import { isNotForAList } from '@/core/distress'
 import { goalLine, isDayUnclear, isTimeToLookAgain, whereItStands } from '@/core/guess'
@@ -28,8 +28,6 @@ interface Props {
 	/** They say a bigger job or a long-term goal is done. Nudge never does. */
 	onComplete: (goalId: string) => void
 	onKeepWanting: (goalId: string) => void
-	/** What's typed in a goal's open form and not saved yet, or null once there's nothing. */
-	onType: (goalId: string, change: Change | null) => void
 }
 
 /**
@@ -45,33 +43,61 @@ function firstIds({ goals }: NudgeState) {
 	return firstId
 }
 
+const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'split', 'agreed'].includes(status)
+
 /** The full list, open below the focus cards: scroll past them to see everything. */
 export function Everything({ state, now, ...actions }: Props) {
+	/** Open forms, by the first id of what they're for. */
+	const [forms, setForms] = useState<Record<string, Form | undefined>>({})
 	const [renaming, setRenaming] = useState<string | null>(null)
-	const open = listGoals(
-		state,
-		(g) =>
-			['shaping', 'ready', 'split', 'agreed'].includes(g.status) &&
-			!(g.parentId && isNotForAList(g, state)),
-	)
-	if (!open.length) return null
 	const firstId = firstIds(state)
-	const children = (id: string) => open.filter((g) => g.parentId === id)
-	const leftAlone = open.filter((g) => isNotForAList(g, state))
-	const top = open.filter(
-		(g) => !g.parentId || !state.goals[g.parentId] || state.goals[g.parentId]?.status === 'removed',
+	const setForm = (goal: Goal, form?: Form) => {
+		setForms((all) => ({ ...all, [firstId(goal.id)]: form }))
+		if (!form) setRenaming(null)
+	}
+	/** Taken off or finished elsewhere, with words in its form that aren't saved anywhere. */
+	const isHeldOpen = (goal: Goal) => {
+		const form = forms[firstId(goal.id)]
+		return !isOpen(goal) && !goal.replacedBy && form !== undefined && hasTyped(goal, form)
+	}
+	const shown = listGoals(
+		state,
+		(g) => (isOpen(g) && !(g.parentId && isNotForAList(g, state))) || isHeldOpen(g),
 	)
+	if (!shown.length) return null
+	const open = shown.filter(isOpen)
+	const children = (id: string) => shown.filter((g) => g.parentId === id)
+	const leftAlone = open.filter((g) => isNotForAList(g, state))
+	const top = shown.filter((g) => !shown.some(({ id }) => id === g.parentId))
+	/** What they take off or finish here goes, with its steps and whatever was half typed. */
+	const closeAll = (goalId: string) => {
+		for (const goal of Object.values(state.goals))
+			if (goal.id === goalId || goal.parentId === goalId) setForm(goal)
+	}
 	const row = (goal: Goal) => (
 		<Row
 			goal={goal}
 			now={now}
 			isQuiet={leftAlone.includes(goal)}
+			form={forms[firstId(goal.id)]}
+			onForm={(form) => setForm(goal, form)}
 			isRenaming={renaming === firstId(goal.id)}
-			onRenamed={() => setRenaming(null)}
 			isPaused={isResting(goal.id, state, now)}
 			{...actions}
+			onRemove={(goalId) => {
+				closeAll(goalId)
+				actions.onRemove(goalId)
+			}}
+			onComplete={(goalId) => {
+				closeAll(goalId)
+				actions.onComplete(goalId)
+			}}
 		/>
 	)
+	const rename = (goal: Goal) => {
+		setForm(goal, forms[firstId(goal.id)] ?? newForm(goal))
+		setRenaming(firstId(goal.id))
+	}
 
 	return (
 		// The edges give way when text is so large that the words need the room.
@@ -91,7 +117,7 @@ export function Everything({ state, now, ...actions }: Props) {
 						<button
 							type="button"
 							className="btn-link text-sm"
-							onClick={() => setRenaming(firstId(leftAlone[0]?.id ?? ''))}
+							onClick={() => leftAlone[0] && rename(leftAlone[0])}
 						>
 							Rename it
 						</button>
@@ -136,31 +162,27 @@ function Row({
 	now,
 	isQuiet,
 	isPaused,
+	form,
+	onForm,
 	isRenaming,
-	onRenamed,
 	onPick,
 	onRemove,
 	onEdit,
 	onComplete,
 	onKeepWanting,
-	onType,
 }: {
 	goal: Goal
 	/** Just its name and a way to remove it, for words that were never for a list. */
 	isQuiet: boolean
 	/** Its steps have stopped for a while, as the last few were never started. */
 	isPaused: boolean
+	/** What's in its form, when that's open. */
+	form: Form | undefined
+	onForm: (form?: Form) => void
 	/** Open to change its name, from the line above the list. */
 	isRenaming: boolean
-	onRenamed: () => void
 } & Omit<Props, 'state'>) {
-	const [isOpen, setIsOpen] = useState(false)
-	const editing = isOpen || isRenaming
-	const setEditing = (opens: boolean) => {
-		setIsOpen(opens)
-		if (!opens) onType(goal.id, null)
-		onRenamed()
-	}
+	const gone = isOpen(goal) ? null : goal.status === 'removed' ? 'removed' : 'finished'
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)
 	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
@@ -176,8 +198,8 @@ function Row({
 						type="button"
 						id={nameId(goal.id)}
 						className="max-w-full text-left font-bold underline-offset-4 wrap-anywhere hover:underline"
-						aria-expanded={editing}
-						onClick={() => setEditing(!editing)}
+						aria-expanded={form !== undefined}
+						onClick={() => onForm(form ? undefined : newForm(goal))}
 					>
 						{line}
 					</button>
@@ -204,14 +226,16 @@ function Row({
 							{finishedWords(goal)}
 						</button>
 					)}
-					<button
-						type="button"
-						className="btn-ghost text-sm"
-						onClick={() => onRemove(goal.id)}
-						aria-label={`Remove “${goal.title}”`}
-					>
-						Remove
-					</button>
+					{!gone && (
+						<button
+							type="button"
+							className="btn-ghost text-sm"
+							onClick={() => onRemove(goal.id)}
+							aria-label={`Remove “${goal.title}”`}
+						>
+							Remove
+						</button>
+					)}
 				</div>
 			</div>
 			{asksAgain && (
@@ -229,17 +253,19 @@ function Row({
 					Give me a small step for this
 				</button>
 			)}
-			{editing && (
+			{form && (
 				<EditGoal
 					goal={goal}
+					form={form}
+					onForm={onForm}
+					gone={gone}
 					startsInName={isRenaming}
 					onSave={(change) => {
 						const problem = onEdit(goal.id, change)
-						if (problem === null) setEditing(false)
+						if (problem === null) onForm()
 						return problem
 					}}
-					onCancel={() => setEditing(false)}
-					onType={(change) => onType(goal.id, change)}
+					onCancel={() => onForm()}
 				/>
 			)}
 		</div>

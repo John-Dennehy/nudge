@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { calibrate } from '@/core/calibration'
 import { emptyState } from '@/core/journal'
+import { readDump } from '@/core/untangle'
 import { untangleDump } from './untangleDump'
 
 const suggested = (title: string) => ({
@@ -20,7 +21,7 @@ it('uses the person’s own words when the AI’s aren’t for a list', async ()
 	suggestGoals.mockResolvedValue({
 		suggestions: [suggested('Stop feeling worthless'), suggested('Buy milk')],
 	})
-	const text = 'feel like I am worth something\nbuy milk'
-	const drafts = await untangleDump(text, calibrate(emptyState()), true)
+	const read = readDump('feel like I am worth something\nbuy milk', { now: new Date() })
+	const drafts = await untangleDump(read, calibrate(emptyState()), true)
 	expect(drafts.map(({ title }) => title)).toEqual(['Feel like I am worth something', 'Buy milk'])
 })

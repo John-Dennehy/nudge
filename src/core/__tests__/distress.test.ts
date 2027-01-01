@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Command } from '../decide'
 import { asNotMeant, distressIn, isNotForAList, saysPlainly, setAside } from '../distress'
 import { splitIdeas } from '../ideas'
 import { listGoals, openSteps } from '../journal'
 import { missesToShow } from '../misses'
 import { readyGoals } from '../nudges'
-import { type Draft, untangle } from '../untangle'
+import { readDump, untangle } from '../untangle'
 import { FOUND, ORDINARY } from './distressPhrases'
 import { NOW, olderBigger, session } from './helpers'
 
@@ -14,8 +13,8 @@ describe.each(Object.entries(FOUND))('distress: %s', (kind, all) => {
 		expect(distressIn(words)).toBe(kind)
 		const { found, words: taken, others, rest } = setAside(words)
 		expect(found).toContain(kind)
-		expect([...taken, ...others].join(' ').length).toBeGreaterThan(words.length / 2)
-		expect(rest).toBe('')
+		expect([...taken, ...others, rest].join(' ').length).toBeGreaterThan(words.length / 2)
+		expect(rest).not.toContain(taken[0])
 	})
 })
 
@@ -63,7 +62,7 @@ describe('a day, a time or a word that only pads it out', () => {
 
 describe('everyday things that sound a little alike', () => {
 	it.each(ORDINARY)('%s', (words) => {
-		expect(setAside(words)).toEqual({ found: [], words: [], others: [], rest: words })
+		expect(setAside(words)).toEqual({ found: [], words: [], others: [], typed: '', rest: words })
 	})
 })
 
@@ -127,7 +126,7 @@ describe('words the person says they didn’t mean that way', () => {
 		'read up on suicide for the essay',
 	])('are an ordinary thing the second time: %s', (words) => {
 		expect(setAside(words).found).not.toEqual([])
-		expect(again(words)).toEqual({ found: [], words: [], others: [], rest: words })
+		expect(again(words)).toEqual({ found: [], words: [], others: [], typed: '', rest: words })
 	})
 
 	it.each([
@@ -151,8 +150,12 @@ describe('words the person says they didn’t mean that way', () => {
 		const s = session()
 		const words = 'say bye to grandma before I go'
 		const drafts = untangle(words, { now: NOW })
-		expect(() => s.run({ type: 'dump', text: words, drafts })).toThrow(/nothing to untangle/)
-		s.run({ type: 'dump', text: words, drafts: drafts.map((d) => ({ ...d, isOrdinary: true })) })
+		expect(() => s.run({ type: 'dump', text: words, drafts })).toThrow(/couldn’t add that/)
+		s.run({
+			type: 'dump',
+			text: words,
+			drafts: drafts.map((d) => ({ ...d, isOrdinary: true, distress: null })),
+		})
 		const [goal] = listGoals(s.state())
 		expect(goal && isNotForAList(goal, s.state())).toBe(false)
 		// Also as another kind of thing, and after a second try.
@@ -162,10 +165,10 @@ describe('words the person says they didn’t mean that way', () => {
 	})
 
 	it('can never make a plain statement a goal', () => {
-		const s = session()
-		const draft = { ...untangle('call mum', { now: NOW })[0], title: 'I want to die' } as Draft
-		const command = { type: 'dump', text: '', drafts: [{ ...draft, isOrdinary: true }] } as const
-		expect(() => s.run(command as unknown as Command)).toThrow(/nothing to untangle/)
+		const notMeant = new Set(['i want to die'])
+		const { found, drafts } = readDump('call mum\nI want to die', { now: NOW }, notMeant)
+		expect(found).toEqual(['danger'])
+		expect(drafts.map(({ title }) => title)).toEqual(['Call mum'])
 	})
 })
 
@@ -185,12 +188,5 @@ describe('a list from before Nudge knew better', () => {
 		expect(missesToShow(s.state()).toLookAt.map(({ title }) => title)).toEqual(['Walk'])
 		s.run({ type: 'remove', goalId: s.goal('Jot down what needs doing').id })
 		expect(openSteps(s.state().goals, s.goal('Die').id)).toEqual([])
-	})
-
-	it('isn’t brought over from the first version of Nudge', () => {
-		const s = session()
-		const drafts = ['I want to die', 'Call mum'].flatMap((text) => untangle(text, { now: NOW }))
-		s.run({ type: 'import', drafts })
-		expect(listGoals(s.state()).map(({ title }) => title)).toEqual(['Call mum'])
 	})
 })

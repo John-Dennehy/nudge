@@ -1,7 +1,7 @@
 import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard, nextCard } from './cards'
 import { describeMinutes, endOfDay, findDue, parseMinutes } from './dates'
-import { isForNoList, isNotForAList } from './distress'
+import { isNotForAList } from './distress'
 import { guessLookAgain, guessParts } from './guess'
 import { apply, isComplete, listGoals, openSteps, withoutGuesses } from './journal'
 import { isGuess, kindOf } from './kinds'
@@ -277,12 +277,11 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 	switch (command.type) {
 		case 'dump':
 		case 'import': {
-			// The screen sets these aside first. This is for any that the AI put into other words, and for
-			// a list from the first version of Nudge.
-			const drafts = command.drafts.filter(
-				({ title, isOrdinary }) => !isForNoList(title, isOrdinary),
-			)
+			const { drafts } = command
 			if (!drafts.length) return no('There was nothing to untangle there.')
+			// Whoever read them takes these out and says so. Leaving one off here would go unnoticed.
+			if (drafts.some(({ distress }) => distress))
+				return no('Nudge couldn’t add that. Nothing has been saved.')
 			const goals = draftsToGoals(drafts, state, ctx)
 			return {
 				ok: true,
@@ -533,7 +532,15 @@ function reshape(goal: Goal, asked: Change, { now, calibration }: DecideContext)
 		return { ...change, ...renamed, ...(pace ? { pace } : {}), patch, guesses }
 	}
 	const said = { ...whatIsTheirs(goal), ...patch }
-	const draft: Draft = { title, kind, kindIs: 'theirs', said, hunches: {}, steps: [] }
+	const draft: Draft = {
+		title,
+		kind,
+		kindIs: 'theirs',
+		said,
+		hunches: {},
+		steps: [],
+		distress: null,
+	}
 	const parts = guessParts(draft, now, calibration)
 	const newPace = pace ?? parts.pace
 	return {
@@ -595,6 +602,7 @@ function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): D
 		said: kind === 'task' && minutes ? { ...said, minutes } : said,
 		hunches: older,
 		steps: [],
+		distress: null,
 		...(change.isOrdinary || goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
 }

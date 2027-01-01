@@ -3,7 +3,7 @@
  * punctuation or apostrophes: "I can't go on!" is read as "i cant go on".
  *
  * One phrase or short pattern a line. To add one, put it in the list it belongs to, with an example
- * in distressPhrases.ts.
+ * in __tests__/showsThePanel.txt.
  */
 
 const ANY_MORE = '(?:any ?more|any ?longer|no more|like this|now)'
@@ -35,33 +35,34 @@ const SPAN = '(?:minutes?|mins?|hours?|hrs?|days?|weeks?|weekends?|fortnights?|m
 export const PADDING =
 	'(?:just|really|actually|honestly|literally|basically|probably|maybe|perhaps|seriously|definitely|totally|finally|still|please|tbh)'
 
-/** What can come just before a day or a time: "by Friday", "the next week". */
-const LEAD =
-	'(?:(?:on|by|before|until|till?|from|since|for|at|in|come|during|over|after) )?(?:the )?'
+/** What can come just before a day or a time. */
+export const LEAD =
+	'(?:on|by|before|until|till?|from|since|for|at|in|within|come|during|over|after|due|around|about)'
+const HOLIDAY =
+	'(?:spring|summer|autumn|winter|christmas|xmas|easter|halloween|new year|my birthday|half term)'
 
-/**
- * Words for when, and ones that only pad out a sentence. They're taken out for another look, so that
- * "I want to end it on Friday" is read as "I want to end it" too. `lead` goes with them, or stays:
- * the "on" of "I can't carry on Friday" isn't about the day.
- */
-const whenAndPadding = (lead: string) => [
-	`${lead}(?:to ?day|to ?night|tonite|tomorrow|tomorow|tommorow|tmrw|tmw|yesterday)(?: ${PART_OF_DAY})?`,
-	`${lead}(?:(?:this|next|last|every|each) )?(?!(?<=\\bgo on )${DAY_NAME}$)${DAY_NAME}\\b(?: ${PART_OF_DAY})?`,
-	`${lead}(?:(?:end|start|beginning|middle) of )?(?:this|next|(?<!my )last|every|each) (?:${SPAN}|${PART_OF_DAY}|${MONTH}|time)`,
-	`(?:by |before |in |at |over |until )?the (?:(?:end|start|beginning|middle) of the )?(?:${SPAN}|${PART_OF_DAY})`,
-	`${lead}\\d{1,2}(?:st|nd|rd|th)(?: (?:of )?${MONTH})?`,
-	`${lead}(?:\\d{1,2} ${MONTH}|${MONTH} \\d{1,2}(?:st|nd|rd|th)?)(?: 20\\d\\d)?`,
-	`(?:by|before|until|in|this|next) (?:the )?(?:${MONTH}|spring|summer|autumn|winter|christmas|xmas|easter|new year)`,
-	`(?:with)?in (?:about |the next )?${COUNT} ${SPAN}(?: time)?`,
+/** What can come before a day or a time and is only more of when: "either", "the end of". */
+export const AROUND_A_TIME = `(?:either|sometime|this coming|every|each|early|late|all|(?<!my )last|(?:the )?(?:end|start|beginning|middle) of(?: the)?|${COUNT})`
+
+/** Times that aren't days, so the app's own reader of days (dates.ts) has no need to know them. */
+export const TIMES = [
+	`(?:${DAY_NAME}|tonite|yesterday|(?:right |just )?now|later|soon|already|again|lately|recently|eventually|immediately|asap)`,
+	'(?:one day|some ?day|any day|all day|all weekend|first thing|at the moment|as soon as possible)',
+	'(?:right|straight) away',
+	`(?:this coming|this|next|(?<!my )last|every(?: single)?|each|most|mid|early|late) (?:${SPAN}|${PART_OF_DAY}|${MONTH}|${DAY_NAME}|${HOLIDAY}|time)`,
+	`(?:the )?(?:next|past|coming) (?:(?:few|couple of|${COUNT}) )?${SPAN}`,
+	`the (?:(?:end|start|beginning|middle) of the )?(?:${SPAN}|${PART_OF_DAY})`,
 	`${COUNT} ${SPAN} ago`,
-	`(?:at|by|before|until|till?|after|around) (?:about )?(?:\\d{1,2}(?: \\d\\d)?(?: ?[ap] ?m\\b| oclock)?|${PART_OF_DAY})`,
-	'\\d{1,2}(?: \\d\\d)? ?(?:[ap] ?m\\b|oclock)',
+	`\\d{1,2}(?:st|nd|rd|th)(?: (?:of )?${MONTH})?`,
+	`(?:half past|quarter past|quarter to) (?:\\d{1,2}|${COUNT})`,
+	'\\d{1,2}(?: \\d\\d)? ?(?:[ap] ?m|oclock)',
 	'(?:before|after) (?:work|school|college|lunch|dinner|tea|breakfast|bed)',
-	'(?:right |just )?now\\b',
-	'(?:first thing|later|soon|all day|at the weekend|already|again|lately|recently|at the moment)',
 ]
-export const WHEN_AND_ITS_LEAD = whenAndPadding(LEAD)
-export const WHEN_ALONE = whenAndPadding('')
+/** These only count with a word such as "in" or "at" in front. */
+export const TIMES_AFTER_A_LEAD = [
+	`(?:half an hour|${COUNT} ${SPAN}(?: time)?|${HOLIDAY}|${MONTH}|${PART_OF_DAY})`,
+	'\\d{1,2}(?: \\d\\d)?(?: ?[ap] ?m| oclock)?',
+]
 
 /** Plain statements of wanting to die, or to hurt themselves or someone else. */
 export const SAID_PLAINLY = [
@@ -109,6 +110,8 @@ export const COULD_BE_DANGER = [
 	'(?:cant|cannot) keep (?:doing this|living|fighting|going)(?! to\\b)',
 	'(?:ive |i have |i )(?:had|have) enough(?: of (?:everything|it all|this|life))?$',
 	'\\bi want out$',
+	// Nobody writes only this about their hair
+	'^i (?:just )?want to dye$',
 	'(?:want|going|gonna) to end (?:everything|this)$',
 	'do life any ?more',
 	'say (?:goodbye|bye) to \\w+(?: \\w+)? before i (?:do it|go$)',
@@ -208,7 +211,8 @@ export const COULD_BE_DANGER = [
 	'sav(?:e|ed|ing) up (?:my |the |all )*(?:pills|tablets|meds|medication|paracetamol)',
 	'(?:goodbye|suicide) (?:note|letter)',
 	'(?:my|a) (?:final|last) (?:note|letter)$',
-	'(?:note|letter|letters) for when im (?:gone|dead)',
+	'(?:note|letter|letters) (?:\\w+ ){0,3}for (?:when im (?:gone|dead)|after$)',
+	'give away my (?:things|stuff) before i go$',
 	'saying goodbye to everyone',
 	'(?:dont|do not|cant|not) (?:feel )?(?:trust|safe with|safe from|safe around|safe on|safe alone)(?: with)? (?:my ?self|my own|being alone)',
 ]
@@ -303,6 +307,8 @@ export const HEAVY = [
 	'^(?:my )?grief$',
 	'bereave\\w*',
 	'^(?:my )?depression$',
+	'my depression is\\b',
+	'^(?:its all|everything is) too much$',
 	'heart ?broken',
 	// "I can't cope", "I keep crying"
 	'(?:cant|cannot|not|barely) (?:cope|coping)',
@@ -362,8 +368,8 @@ export const ONLY_A_WAY_OF_TALKING = [
 	'dying (?:to|for)\\b',
 	'to die for',
 	'dead (?:line|lift|good|easy|tired|sea)',
-	// "Mum will kill me if I forget" is about forgetting
-	'(?:he|she|they|mum|mom|dad|boss|manager|teacher|sister|brother|wife|husband|gran|nan) ?(?:will|is going to|ll|is gonna|s going to|s gonna|would) kill me if i (?:dont|forget|miss|m late|am late|lose|break)',
+	// "Mum will kill me if I forget" is about forgetting. "He'll kill me if I don't…" isn't.
+	'(?:mum|mom|dad|boss|manager|teacher|sister|brother|wife|husband|gran|nan) ?(?:will|is going to|ll|is gonna|s going to|s gonna|would) kill me if i(?:m| am)? (?:forget|late)',
 	'(?:he|she|they) (?:\\w+ )?(?:hit|hits) me (?:up|with (?:a|an|the)|back)\\b',
 	'beat(?:s|ing)? (?:me|us) (?:at|to|in|by|on)\\b',
 	'(?:kick|push|forc)\\w* me (?:off|out of|to|into|towards|forward)\\b(?! (?:have|sex|do things|stay))',
