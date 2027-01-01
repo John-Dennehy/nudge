@@ -167,7 +167,7 @@ const splitPair = (text: string): string[] => {
 export const thoughtsIn = (text: string): { sentence: string; thoughts: string[] }[] =>
 	text
 		.split(/\r?\n|;/)
-		.map((line) => line.replace(/^\s*(?:[-*•·–]|\d+[.)])\s*/, '').trim())
+		.map((line) => line.replace(/^\s*(?:[-*•·–]|\d+[.)](?!\d))\s*/, '').trim())
 		.flatMap((line) => line.split(SENTENCE_END))
 		.filter((sentence) => /\S/.test(sentence))
 		.map((sentence) => ({
@@ -193,12 +193,22 @@ export const thoughtsIn = (text: string): { sentence: string; thoughts: string[]
 				.filter((thought) => /\S/.test(thought)),
 		}))
 
+/** "9.30am dentist" is "Dentist at 9.30am", so that its name starts with what it is. */
+const timeLast = (idea: string) =>
+	idea.replace(
+		/^(\d{1,2}(?:[.:]\d\d)? ?[ap]m) (?!(?:to|till|until|or|and|is|for|on|at)\b|.*\b(?:because|cos|so)\b)([a-z’']+(?: [a-z’']+){0,4})$/i,
+		'$2 at $1',
+	)
+
 /** Breaks a brain dump into separate ideas, each with the words it came from. */
 export function ideasIn(text: string): { idea: string; from: string }[] {
 	const ideas = thoughtsIn(text)
 		.flatMap(({ thoughts }) => thoughts)
 		.flatMap((from) =>
-			splitPair(cleanIdea(from)).map((idea) => ({ idea: startWithCapital(idea), from })),
+			splitPair(timeLast(cleanIdea(from))).map((idea) => ({
+				idea: startWithCapital(idea),
+				from,
+			})),
 		)
 		.filter(({ idea }) => idea.length >= 2)
 	const toDo = ideas.filter(({ idea }) => !JUST_TALK.test(plainQuotes(idea)))

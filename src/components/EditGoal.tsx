@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 import { Choice } from '@/components/molecules/Choice'
+import { type LeftOut, withWhatTheyGave } from '@/core/crossed'
 import { describeDue, fromDateInput, toDateInput } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { KIND_NAMES, kindOf } from '@/core/kinds'
@@ -90,6 +91,48 @@ const isTypedIn = (goal: Goal, { typed }: Form, field: Field) =>
 export const hasTyped = (goal: Goal, form: Form) =>
 	(Object.keys(form.typed) as Field[]).some((field) => isTypedIn(goal, form, field))
 
+/** What's typed in a form, as a change to save, and what's wrong with any of it. */
+function changeIn(goal: Goal, form: Form): { change: Change; problem: string | null } {
+	const kind = form.picked ?? kindOf(goal)
+	const typed = (field: Field) =>
+		LABELS[kind][field] && isTypedIn(goal, form, field) ? form.typed[field]?.trim() : undefined
+	const patch: EditPatch = {}
+	let problem: string | null = null
+	for (const part of ['specific', 'measurable', 'relevant'] as const) {
+		const words = typed(part)
+		if (words) patch[part] = words
+	}
+	const minutes = typed('minutes')
+	if (minutes) {
+		const count = Math.round(Number(minutes))
+		if (Number.isFinite(count) && count >= 1) patch.minutes = count
+		else problem = 'Minutes needs to be a number.'
+	}
+	const day = typed('dueAt')
+	if (day) {
+		const dueAt = fromDateInput(day)
+		if (dueAt) patch.dueAt = dueAt.toISOString()
+		else problem ??= 'Pick a day from the calendar.'
+	}
+	const isAnotherKind = kind !== kindOf(goal)
+	const change = { title: typed('title'), pace: typed('pace'), patch }
+	return { change: isAnotherKind ? { ...change, kind } : change, problem }
+}
+
+/** What's typed in the form of something that's gone, for the box that outlasts the page. */
+export function leftIn(goal: Goal, form: Form): LeftOut[] {
+	if (!hasTyped(goal, form)) return []
+	const left = withWhatTheyGave(goal, changeIn(goal, form).change)
+	// The kind it is now may have no box for some of it.
+	const labels = LABELS[form.picked ?? kindOf(goal)]
+	const note = (['specific', 'pace'] as const)
+		.filter((field) => !labels[field] && isTypedIn(goal, form, field))
+		.map((field) => form.typed[field])
+		.join('\n')
+	const noRoom = { ...left, change: { patch: {} }, note, nowhere: 'noRoom' as const }
+	return note ? [left, noRoom] : [left]
+}
+
 /** How sure Nudge is of a part it filled in. */
 const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }
 
@@ -138,40 +181,13 @@ export function EditGoal({ goal, form, onForm, gone, startsInName, onSave, onCan
 			)
 		: []
 
-	/** What there is to save, or what's wrong with it. */
-	const change = (): Change | string => {
-		const changed = (field: Field) => {
-			const words = now[field].trim()
-			return labels[field] && isTyped(field) ? words : null
-		}
-		const patch: EditPatch = {}
-		for (const part of ['specific', 'measurable', 'relevant'] as const) {
-			const words = changed(part)
-			if (words) patch[part] = words
-		}
-		const minutes = changed('minutes')
-		if (minutes) {
-			const count = Math.round(Number(minutes))
-			if (!Number.isFinite(count) || count < 1) return 'Minutes needs to be a number.'
-			patch.minutes = count
-		}
-		const day = changed('dueAt')
-		if (day) {
-			const dueAt = fromDateInput(day)
-			if (!dueAt) return 'Pick a day from the calendar.'
-			patch.dueAt = dueAt.toISOString()
-		}
-		const title = changed('title') ?? undefined
-		const pace = changed('pace') ?? undefined
-		return { title, pace, patch, ...(isAnotherKind ? { kind } : {}) }
-	}
 	const hasWords = ({ title, pace, patch }: Change) =>
 		Boolean(title || pace || Object.keys(patch).length)
 
 	const save = (e: FormEvent) => {
 		e.preventDefault()
-		const toSave = change()
-		if (typeof toSave === 'string') return setProblem(toSave)
+		const { change: toSave, problem } = changeIn(goal, form)
+		if (problem) return setProblem(problem)
 		if (!gone && !isAnotherKind && !hasWords(toSave)) return onCancel()
 		setProblem(onSave(toSave))
 	}

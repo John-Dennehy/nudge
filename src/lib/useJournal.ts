@@ -556,6 +556,7 @@ export function useJournal() {
 		couldNotSave,
 		tryAgain,
 		leftOut,
+		tell,
 		putAway,
 		notBroughtOver,
 		ai,

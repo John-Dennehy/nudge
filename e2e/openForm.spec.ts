@@ -118,6 +118,76 @@ test('every word stays in the form when the thing itself has gone', async ({ con
 	await expect(here.getByLabel('Minutes')).toHaveValue('20')
 })
 
+const aDay = (ahead: number) => {
+	const day = new Date()
+	day.setDate(day.getDate() + ahead)
+	return day.toLocaleDateString('en-CA')
+}
+const again = (page: Page) => form(page).getByRole('button', { name: 'Add it again' })
+
+test('adding it again keeps everything they ever gave it', async ({ context }) => {
+	const { here, other } = await twoTabs(context)
+	await here.getByLabel('Why it matters').fill('Mum asked me to')
+	await here.getByLabel('Minutes').fill('45')
+	await here.getByLabel('Done by').fill(aDay(40))
+	await save(here)
+	await openForm(here)
+	await here.getByLabel('Done when').fill('The tap is dry')
+	await remove(other)
+	await expect(form(here)).toContainText('What you typed is still here.')
+	// A day that has been is never swapped for a guess.
+	await here.getByLabel('Done by').fill(aDay(-1))
+	await again(here).click()
+	await expect(form(here).getByRole('alert')).toHaveText('Pick today or a later day.')
+	await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
+	await here.getByLabel('Done by').fill(aDay(40))
+	await again(here).click()
+	await expect(form(here)).toHaveCount(0)
+	await openForm(here)
+	await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
+	await expect(here.getByLabel('Why it matters')).toHaveValue('Mum asked me to')
+	await expect(here.getByLabel('Minutes')).toHaveValue('45')
+	await expect(here.getByLabel('Done by')).toHaveValue(aDay(40))
+})
+
+for (const [how, leave] of [
+	[
+		'going to another page',
+		async (page: Page) => {
+			await page
+				.getByRole('link', { name: /^Progress/ })
+				.first()
+				.click()
+			await expect(list(page)).toHaveCount(0)
+			await page
+				.getByRole('link', { name: /^Today/ })
+				.first()
+				.click()
+		},
+	],
+	['reloading', (page: Page) => page.reload()],
+] as const)
+	test(`${how} keeps the words of something that’s gone`, async ({ context }) => {
+		const { here, other } = await twoTabs(context)
+		await here.getByLabel('Done when').fill('The tap is dry')
+		await here.getByLabel('Why it matters').fill('I can’t cope')
+		await remove(other)
+		await expect(form(here)).toContainText('What you typed is still here.')
+		// Its name doesn't close it.
+		await openForm(here)
+		await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
+		await leave(here)
+		await expect(left(here)).toContainText('“Call the plumber” came off your list')
+		await expect(left(here)).toContainText('The tap is dry')
+		// Words that aren't for a list are never saved.
+		expect(await here.evaluate(() => JSON.stringify(localStorage))).not.toContain('cope')
+		await here.waitForTimeout(600)
+		await left(here).getByRole('button', { name: 'Add it again' }).click()
+		await expect(left(here).getByRole('button')).toHaveCount(0)
+		await openForm(here)
+		await expect(here.getByLabel('Done when')).toHaveValue('The tap is dry')
+	})
+
 test('leaving out what was typed closes the form for good', async ({ context }) => {
 	const { here, other } = await twoTabs(context)
 	await here.getByLabel('Why it matters').fill('The ceiling is wet')

@@ -31,7 +31,7 @@ Everything was kept as the same kind of goal. "Get fit" became a 15-minute task 
 
 **A day Nudge can't read is flagged.** "By 31 Feb" stays in the name and shows as "day not clear". It gets a week, so it can't fail over a day nobody gave.
 
-**Two devices can change the same thing at once.** Nothing typed, and no result, goes missing without a word. `src/core/crossed.ts` puts back what still fits. The rest is shown in a box, with a way to add it again. A form that's open when a change arrives keeps what's typed in it, and saves only the boxes the person typed in. If the thing itself goes, the form stays, with "Add it again" and "Leave it out".
+**Two devices can change the same thing at once.** Nothing typed, and no result, goes missing without a word. `src/core/crossed.ts` puts back what still fits. The rest is shown in a box, with a way to add it again. A form that's open when a change arrives keeps what's typed in it, and saves only the boxes the person typed in. If the thing itself goes, the form stays, with "Add it again" and "Leave it out". Adding it again keeps everything the person ever gave it. If they leave the page first, the words go in that box.
 
 **Only the person ends a bigger job or a long-term goal.** A missed step never fails it, and neither does its date: Nudge asks "Still want this?" instead.
 

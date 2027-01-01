@@ -474,7 +474,7 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			if (!goal) return no('That goal is not there any more.')
 			const change = whatChanged(goal, command)
 			if (change.patch.dueAt && Date.parse(change.patch.dueAt) <= ctx.now.getTime())
-				return no('Pick today or a later day.')
+				return no(PASSED_DAY)
 			const { title, patch, kind, pace } = change
 			if (!title && !kind && !pace && !Object.keys(patch).length) return { ok: true, events: [] }
 
@@ -498,6 +498,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		}
 	}
 }
+
+/** What to say about a day that has been. */
+export const PASSED_DAY = 'Pick today or a later day.'
 
 /** Only what's really different from before. */
 function whatChanged(goal: Goal, { title, patch, kind, pace, isOrdinary }: Change): Change {

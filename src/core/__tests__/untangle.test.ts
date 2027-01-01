@@ -227,3 +227,15 @@ describe('what the AI suggests', () => {
 		expect(draft('the thing', { title: 'The thing' }).kind).toBe('task')
 	})
 })
+
+it.each([
+	['9.30am dentist', 'Dentist at 9.30am'],
+	['9:30 am dentist tomorrow', 'Dentist at 9:30 am'],
+	['9.30 dentist', '9.30 dentist'],
+	['9am to 11am yoga', '9am to 11am yoga'],
+	['9am dentist because my tooth hurts', '9am dentist because my tooth hurts'],
+	['1. buy milk', 'Buy milk'],
+	['2)ring mum', 'Ring mum'],
+])('a time at the start of a line is kept, and a list number isn’t: “%s”', (said, title) => {
+	expect(untangle(said, { now: NOW }).map((draft) => draft.title)).toEqual([title])
+})

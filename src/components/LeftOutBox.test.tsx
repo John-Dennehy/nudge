@@ -103,3 +103,23 @@ it('says nothing when nothing was left out', () => {
 	expect(screen.getByRole('status')).toBeEmptyDOMElement()
 	expect(screen.queryByRole('button')).toBeNull()
 })
+
+it('says so when a day has been, as adding it again can’t keep it', () => {
+	const gone: LeftOut = {
+		...WHY,
+		goalId: null,
+		change: { patch: { dueAt: new Date(2026, 0, 6, 23, 59).toISOString() } },
+		instead: { patch: {} },
+		nowhere: 'finished',
+	}
+	render(
+		<LeftOutBox
+			state={emptyState()}
+			leftOut={[gone]}
+			now={now}
+			onAddAgain={vi.fn()}
+			onLeave={vi.fn()}
+		/>,
+	)
+	expect(screen.getByText(/yesterday/)).toHaveTextContent('so Nudge will guess a new one')
+})

@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import { AgreedTask, DOING_NOW_ID } from '@/components/AgreedTask'
 import { BrainDump, NEW_THOUGHT_ID } from '@/components/BrainDump'
 import { ClarificationDeck } from '@/components/ClarificationDeck'
+import { type Form, leftIn } from '@/components/EditGoal'
 import { Everything, FULL_LIST_ID, focusOnName } from '@/components/Everything'
 import { Feedback } from '@/components/Feedback'
 import { LeftOutBox } from '@/components/LeftOutBox'
@@ -15,11 +16,17 @@ import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { ScatteredNotes } from '@/components/organisms/ScatteredNotes'
 import { WentBy } from '@/components/organisms/WentBy'
 import { QuietProgress } from '@/components/QuietProgress'
-import { addAgain, type LeftOut, notOnList, wordsIn } from '@/core/crossed'
-import type { Change, Command } from '@/core/decide'
-import { asNotMeant, type Distress, distressIn, isNotForAList, setAside } from '@/core/distress'
+import { addAgain, type LeftOut, notOnList, withWhatTheyGave, wordsIn } from '@/core/crossed'
+import { type Change, type Command, PASSED_DAY } from '@/core/decide'
+import {
+	asNotMeant,
+	type Distress,
+	distressIn,
+	isNotForAList,
+	saysPlainly,
+	setAside,
+} from '@/core/distress'
 import { listGoals, openSteps } from '@/core/journal'
-import { kindOf } from '@/core/kinds'
 import { missesToShow } from '@/core/misses'
 import { quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
@@ -101,7 +108,7 @@ function useNow(everyMs = 60_000) {
 function Goals() {
 	const journal = useJournal()
 	const { state, events, calibration, dispatch, status, couldNotSave, tryAgain, ai } = journal
-	const { leftOut, putAway, notBroughtOver } = journal
+	const { leftOut, tell, putAway, notBroughtOver } = journal
 	const { notSaved, understood } = useNotSaved(couldNotSave, state)
 	const [later, setLater] = useState<string[]>([])
 	const [announcement, setAnnouncement] = useState('')
@@ -181,8 +188,9 @@ function Goals() {
 		const named = title && distressIn(title) ? asOrdinary(change) : change
 		const goal = state.goals[goalId]
 		if (goal && ['succeeded', 'failed', 'removed'].includes(goal.status)) {
-			const gone = { goalId: null, title: goal.title, instead: { patch: {} }, nowhere: 'removed' }
-			const again = { ...gone, change: { kind: kindOf(goal), ...named } } as LeftOut
+			const again = withWhatTheyGave(goal, named)
+			const { dueAt } = again.change.patch
+			if (dueAt && Date.parse(dueAt) <= Date.now()) return PASSED_DAY
 			return putBackOn(again) ? null : 'Nudge couldn’t add that. What you typed is still here.'
 		}
 		const result = flushSync(() => dispatch({ type: 'edit', goalId, ...named }))
@@ -191,6 +199,15 @@ function Goals() {
 		const replacement = result.events.find((event) => event.type === 'dumped')?.goals[0]?.id
 		setTimeout(() => focusOnName(replacement ?? goalId))
 		return null
+	}
+
+	/** Keeps the words in a form that's about to go. Any that aren't for a list are never saved. */
+	const keepTyped = (goal: Goal, form: Form) => {
+		if (saysPlainly(goal.title)) return
+		const isForAList = ([, words]: [string, string]) =>
+			!setAside(words, notMeant.current).found.length
+		const typed = Object.fromEntries(Object.entries(form.typed).filter(isForAList))
+		tell(leftIn(goal, { ...form, typed }))
 	}
 
 	// From the first version of Nudge's own list, which is only brought over once.
@@ -420,6 +437,7 @@ function Goals() {
 				onPick={start}
 				onRemove={(goalId) => dispatch({ type: 'remove', goalId })}
 				onEdit={editGoal}
+				onLeaveTyped={keepTyped}
 				onComplete={(goalId) => {
 					dispatch({ type: 'complete', goalId })
 					setAnnouncement(`Done: ${state.goals[goalId]?.title}`)

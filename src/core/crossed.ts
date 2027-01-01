@@ -77,6 +77,36 @@ const asChange = (goal: Goal, parts: readonly Typed[]): Change => {
 
 const NOTHING: Change = { patch: {} }
 
+/**
+ * Something that's gone, to add again: everything the person ever gave it that the kind they want
+ * has a place for, with what they've typed since on top.
+ */
+export function withWhatTheyGave(goal: Goal, change: Change): LeftOut {
+	const { kind = kindOf(goal), patch, ...typed } = change
+	const isGiven = (part: Typed) =>
+		part !== 'title' &&
+		part !== 'kind' &&
+		isTheirs(goal, part) &&
+		partOf(goal, part) !== null &&
+		hasRoomFor({ ...goal, kind }, part) &&
+		// The first thing to do is often only its name again, and the name can change.
+		partOf(goal, part) !== goal.title
+	const before = asChange(goal, TYPED.filter(isGiven))
+	return {
+		goalId: null,
+		title: goal.title,
+		change: {
+			...before,
+			...(typed.title && { title: typed.title }),
+			...(typed.pace && { pace: typed.pace }),
+			kind,
+			patch: { ...before.patch, ...patch },
+		},
+		instead: NOTHING,
+		nowhere: goal.status === 'removed' ? 'removed' : 'finished',
+	}
+}
+
 interface Crossing {
 	/** What both sides knew. */
 	before: NudgeState

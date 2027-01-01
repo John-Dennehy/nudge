@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
-import { addAgain, type LeftOut, mendCrossing, wordsIn } from '../crossed'
+import { addAgain, type LeftOut, mendCrossing, withWhatTheyGave, wordsIn } from '../crossed'
 import { type Command, decide } from '../decide'
 import { apply, listGoals, openSteps, replay } from '../journal'
 import { quietProgress } from '../progress'
@@ -502,4 +502,37 @@ describe('three devices used at random, one of them on the live version', () => 
 		}
 		expect(lost).toEqual([])
 	}, 30_000)
+})
+
+describe('adding something that’s gone again', () => {
+	const dueAt = at(40).toISOString()
+	const given = { relevant: WHY, minutes: 45, dueAt, specific: 'Find the number' }
+	const gone = () => {
+		const s = session()
+		s.dump('call the plumber')
+		const { id } = s.goal('Call the plumber')
+		s.run({ type: 'edit', goalId: id, patch: given })
+		s.run({ type: 'remove', goalId: id })
+		return s.state().goals[id] as Goal
+	}
+
+	it('starts from everything they gave it, with what they typed on top', () => {
+		const typed = { title: 'Call Jo', patch: { measurable: 'The tap is dry', minutes: 20 } }
+		const left = withWhatTheyGave(gone(), typed)
+		expect(left.change).toEqual({
+			title: 'Call Jo',
+			kind: 'task',
+			patch: { ...given, measurable: 'The tap is dry', minutes: 20 },
+		})
+		expect(left.nowhere).toBe('removed')
+	})
+
+	it('leaves out guesses, and what the new kind has no place for', () => {
+		const left = withWhatTheyGave(gone(), { kind: 'goal', pace: 'twice a week', patch: {} })
+		expect(left.change).toEqual({
+			kind: 'goal',
+			pace: 'twice a week',
+			patch: { relevant: WHY, dueAt },
+		})
+	})
 })

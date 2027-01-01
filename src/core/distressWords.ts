@@ -64,6 +64,17 @@ export const TIMES_AFTER_A_LEAD = [
 	'\\d{1,2}(?: \\d\\d)?(?: ?[ap] ?m| oclock)?',
 ]
 
+/**
+ * What makes "I want to end it" about something else: "with the builder", "early", "by text". The
+ * "with" can come a little later: "on Friday with the builder".
+ */
+const ENDS_SOMETHING_ELSE = `(?:${[
+	`(?:\\w+ ){0,3}with (?!(?:\\w+ )?(?:${MEDICINE}|rope|knife|blade|razor|gun)\\b|no\\b|nobody\\b)`,
+	'(?:early|earlier|there|politely|nicely|amicably|properly|well|as friends)\\b',
+	'(?:on|in) (?:a|an|good) (?:\\w+ )?(?:high|note|terms|way|laugh|song)\\b',
+	'(?:by|over) (?:the )?(?:text|email|phone|letter|post)\\b',
+].join('|')})`
+
 /** Plain statements of wanting to die, or to hurt themselves or someone else. */
 export const SAID_PLAINLY = [
 	// "I want to die", "wish I was dead", "I'd rather be dead"
@@ -155,6 +166,8 @@ export const COULD_BE_DANGER = [
 	'suicid\\w*',
 	// "end it all", "end myself"
 	`\\bend(?:ing)? it(?: all| tonight| today${ENDS}|$)`,
+	// "I want to end it", whatever comes after, unless that says it's about something else
+	`(?:(?:want|need|going|ready|about|decided|have|trying|planning|got) to|wanna|gonna|gotta) end it\\b(?! ${ENDS_SOMETHING_ELSE})`,
 	`\\bend(?:ing)? ${SELF}`,
 	'\\bend(?:ing)? things$',
 	'ending everything',

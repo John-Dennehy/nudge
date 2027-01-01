@@ -55,7 +55,10 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 		if (!left || !words) return []
 		const label = part === 'kind' ? 'What kind of thing' : LABELS.task[part]
 		const instead = inWords(left.instead, part, now)
-		return [{ label: label ?? 'A pace that suits you', words, instead }]
+		const { dueAt } = left.change.patch
+		const hasBeen = part === 'dueAt' && left.nowhere && dueAt && Date.parse(dueAt) <= now.getTime()
+		const more = hasBeen ? '. That day has been, so Nudge will guess a new one' : ''
+		return [{ label: label ?? 'A pace that suits you', words: words + more, instead }]
 	})
 	if (left?.note && missing.includes('note'))
 		parts.push({ label: 'Your note', words: `“${left.note}”`, instead: undefined })

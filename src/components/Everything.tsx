@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EditGoal, type Form, hasTyped, newForm } from '@/components/EditGoal'
 import type { Change } from '@/core/decide'
 import { isNotForAList } from '@/core/distress'
@@ -28,6 +28,8 @@ interface Props {
 	/** They say a bigger job or a long-term goal is done. Nudge never does. */
 	onComplete: (goalId: string) => void
 	onKeepWanting: (goalId: string) => void
+	/** They're leaving the page with words still in the form of something that's gone. */
+	onLeaveTyped: (goal: Goal, form: Form) => void
 }
 
 /**
@@ -46,7 +48,7 @@ function firstIds({ goals }: NudgeState) {
 const isOpen = ({ status }: Goal) => ['shaping', 'ready', 'split', 'agreed'].includes(status)
 
 /** The full list, open below the focus cards: scroll past them to see everything. */
-export function Everything({ state, now, ...actions }: Props) {
+export function Everything({ state, now, onLeaveTyped, ...actions }: Props) {
 	/** Open forms, by the first id of what they're for. */
 	const [forms, setForms] = useState<Record<string, Form | undefined>>({})
 	const [renaming, setRenaming] = useState<string | null>(null)
@@ -60,6 +62,24 @@ export function Everything({ state, now, ...actions }: Props) {
 		const form = forms[firstId(goal.id)]
 		return !isOpen(goal) && !goal.replacedBy && form !== undefined && hasTyped(goal, form)
 	}
+	const leave = useRef(() => {})
+	useEffect(() => {
+		leave.current = () => {
+			for (const goal of Object.values(state.goals)) {
+				const form = forms[firstId(goal.id)]
+				if (form && isHeldOpen(goal)) onLeaveTyped(goal, form)
+			}
+		}
+	})
+	useEffect(() => {
+		const leaveNow = () => leave.current()
+		// Closing or reloading the whole page doesn't take it apart first.
+		window.addEventListener('pagehide', leaveNow)
+		return () => {
+			window.removeEventListener('pagehide', leaveNow)
+			leaveNow()
+		}
+	}, [])
 	const shown = listGoals(
 		state,
 		(g) => (isOpen(g) && !(g.parentId && isNotForAList(g, state))) || isHeldOpen(g),
@@ -181,7 +201,7 @@ function Row({
 	onForm: (form?: Form) => void
 	/** Open to change its name, from the line above the list. */
 	isRenaming: boolean
-} & Omit<Props, 'state'>) {
+} & Omit<Props, 'state' | 'onLeaveTyped'>) {
 	const gone = isOpen(goal) ? null : goal.status === 'removed' ? 'removed' : 'finished'
 	const isBigger = goal.status === 'split'
 	const name = startOf(goal.title)
@@ -199,7 +219,8 @@ function Row({
 						id={nameId(goal.id)}
 						className="max-w-full text-left font-bold underline-offset-4 wrap-anywhere hover:underline"
 						aria-expanded={form !== undefined}
-						onClick={() => onForm(form ? undefined : newForm(goal))}
+						// Something that's gone only has its form left, and that closes with its own buttons.
+						onClick={() => gone || onForm(form ? undefined : newForm(goal))}
 					>
 						{line}
 					</button>
