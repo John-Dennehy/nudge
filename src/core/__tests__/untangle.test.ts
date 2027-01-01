@@ -46,6 +46,11 @@ describe('splitIdeas', () => {
 		expect(hearWhy(said)).toBe('So the kids can play')
 	})
 
+	it('doesn’t take a reason for another thing to do', () => {
+		expect(splitIdeas('set an alarm so I don’t miss the bus')).toHaveLength(1)
+		expect(splitIdeas("set an alarm so I don't miss the bus")).toHaveLength(1)
+	})
+
 	it('keeps words with nothing to do in them if there’s nothing else', () => {
 		expect(splitIdeas("I don't know where to start")).toHaveLength(1)
 	})

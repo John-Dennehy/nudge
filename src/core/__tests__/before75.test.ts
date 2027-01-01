@@ -14,7 +14,7 @@ import { session } from './helpers'
 /** A list saved by Nudge as it was before ADR 10: wins, misses, steps and waiting questions. */
 const SAVED = saved as NudgeEvent[]
 /** Just after the last change in it. */
-const LATER = new Date(2025, 10, 7, 12)
+const LATER = new Date(Date.UTC(2025, 10, 7, 12))
 
 const open = () => session(LATER, SAVED)
 type Session = ReturnType<typeof open>
@@ -50,8 +50,8 @@ describe('a list saved before ADR 10', () => {
 	})
 
 	it('takes its days as the person’s own, as nobody knows which were guessed', () => {
-		const s = session(new Date(2025, 10, 5, 12), SAVED.slice(0, 1))
-		expect(moreDueSoon(s.state(), [], new Date(2025, 10, 5, 12))).toMatch(/more due/)
+		const s = session(new Date(Date.UTC(2025, 10, 5, 12)), SAVED.slice(0, 1))
+		expect(moreDueSoon(s.state(), [], new Date(Date.UTC(2025, 10, 5, 12)))).toMatch(/more due/)
 		for (const goal of listGoals(s.state())) {
 			expect(goal.guesses).toBeNull()
 			expect(goalLine(goal, LATER)).not.toMatch(/maybe/)
@@ -103,7 +103,7 @@ describe('everything the person can do to a list saved before ADR 10', () => {
 		call(s, goal, kindOf(goal) === 'goal' ? 'job' : 'goal')
 	function leave(s: Session) {
 		for (let days = 0; days < 30; days++) {
-			s.setNow(new Date(2025, 10, 8 + days, 12))
+			s.setNow(new Date(Date.UTC(2025, 10, 8 + days, 12)))
 			s.run({ type: 'expire' })
 		}
 	}

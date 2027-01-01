@@ -96,6 +96,15 @@ describe('the next step', () => {
 		expect(s.stepOf('Get fit').guesses?.dueAt).toBe('unsure')
 	})
 
+	it('isn’t hurried by the day Nudge guessed for looking at its goal again', () => {
+		const s = session()
+		s.dump('get fit')
+		s.setNow(at(27))
+		finish(s, s.stepOf('Get fit'), 'succeeded')
+		const { dueAt } = s.stepOf('Get fit').smart
+		expect(Date.parse(dueAt ?? '')).toBeGreaterThan(at(29).getTime())
+	})
+
 	it('is held to a day the person gave', () => {
 		const s = session()
 		s.dump('plan the party by tomorrow')
