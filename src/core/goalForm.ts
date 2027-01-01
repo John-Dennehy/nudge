@@ -8,7 +8,7 @@ import type { EditPatch, Goal, GoalKind, Part } from './types'
 
 /**
  * What's in the form for changing a goal, and what it would change. Checking a goal and changing it
- * later both use this (components/GoalFields.tsx).
+ * later both use this (components/organisms/GoalForm.tsx).
  */
 
 /** The most letters a part of a goal usually has. */

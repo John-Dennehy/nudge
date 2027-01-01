@@ -11,7 +11,7 @@ Unstructured text from the user. Nudge splits it into separate goals and guesses
 _Avoid_: Task creation form, ticket submission
 
 **Checking**:
-Going through what Nudge understood, one thing at a time: "Is that right?" A yes makes the guesses the person's own. It can stop at any point (ADR 12).
+Going through what Nudge understood, one thing at a time: "Is that right?" A yes makes the guesses the person's own, apart from the day, which stays a guess until they pick one. It can stop at any point (ADR 12).
 _Avoid_: Review queue, triage, onboarding, confirmation step
 
 **SMART Goal**:
