@@ -172,7 +172,7 @@ function Goals() {
 	}
 
 	const addLeftOut = (left: LeftOut) => {
-		const command = addAgain(left, new Date())
+		const command = addAgain(left, state, new Date())
 		const result = command && flushSync(() => dispatch(command))
 		const { pace } = left.change
 		if (result?.ok) {
@@ -180,7 +180,7 @@ function Goals() {
 			// A draft has no place for a pace, so that goes on after.
 			if (added && pace) dispatch({ type: 'edit', goalId: added.id, pace, patch: {} })
 			setAnnouncement('That’s back on your list.')
-			const goalId = added?.id ?? left.goalId
+			const goalId = added?.id ?? (command?.type === 'edit' ? command.goalId : null)
 			if (goalId) setTimeout(() => focusOnName(goalId))
 		} else {
 			giveBack(wordsIn(left))

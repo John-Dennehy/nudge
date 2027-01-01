@@ -107,7 +107,9 @@ export function guessParts(draft: Draft, now: Date, calibration: Calibration): P
 		smart: {
 			// With nothing better, the name is what to do, in their own words.
 			specific:
-				startWith || hunches.specific ? fill('specific', [startWith ?? title, trust]) : title,
+				startWith || hunches.specific || said.specific
+					? fill('specific', [startWith ?? title, trust])
+					: title,
 			measurable: fill('measurable', [doneWhen, isTimed ? 'fair' : trust]),
 			minutes,
 			relevant: fill('relevant', [WHY.task, 'unsure']),

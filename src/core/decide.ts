@@ -14,6 +14,7 @@ import {
 	makeStep,
 	missesInARow,
 	nextStep,
+	PART_OF,
 	suits,
 } from './steps'
 import type {
@@ -221,7 +222,12 @@ function betterStep(
 	const goal = result.ok && result.state.goals[goalId]
 	const [step, ...others] = openSteps(state.goals, goalId)
 	if (!goal || !step || others.length) return []
-	const isNudges = isGuess(step, 'specific') && step.status === 'ready' && !step.startedAt
+	// Once the person has started it, or changed anything about it, it's theirs.
+	const isNudges =
+		step.status === 'ready' &&
+		!step.startedAt &&
+		(['specific', 'measurable', 'minutes'] as const).every((part) => isGuess(step, part)) &&
+		(step.smart.relevant ?? PART_OF).startsWith(PART_OF)
 	if (!isNudges || suits(step.title, goal)) return []
 	const removed: NudgeEvent = {
 		id: ctx.newId(),
@@ -470,7 +476,11 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 
 			const isSplit = goal.status === 'split'
 			if (kind && (kind === 'task' || !isSplit)) {
-				const goals = draftsToGoals([asAnotherKind(goal, change, kind, ctx.now)], state, ctx)
+				const draft = asAnotherKind(goal, change, kind, ctx.now)
+				// A quick task has no steps, so what they said about the open one goes to the task.
+				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
+				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
+				const goals = draftsToGoals([draft], state, ctx)
 				return check(state, [
 					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
 					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
@@ -547,6 +557,19 @@ function whatIsTheirs(goal: Goal): Partial<Smart> {
 	const isTheirDay =
 		dueAt && Date.parse(dueAt) - Date.parse(goal.createdAt) > FURTHER_THAN_OLDER_GUESSES
 	return isTheirDay ? { dueAt } : {}
+}
+
+/** The same for a step, where Nudge also gives the name and the reason. */
+function whatIsTheirsInStep(step: Goal): Partial<Smart> {
+	if (!step.guesses) return {}
+	const { relevant, ...theirs } = whatIsTheirs(step)
+	const { minutes } = step.smart
+	return {
+		...theirs,
+		...(relevant && !relevant.startsWith(PART_OF) ? { relevant } : {}),
+		...(isGuess(step, 'specific') ? {} : { specific: step.title }),
+		...(minutes && !isGuess(step, 'minutes') ? { minutes } : {}),
+	}
 }
 
 /** The same thing, started afresh as a different kind, with what the person said kept. */

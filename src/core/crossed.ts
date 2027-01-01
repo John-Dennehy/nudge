@@ -282,9 +282,15 @@ export function mendCrossing(
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
  * has words, with nowhere on the list for them.
  */
-export function addAgain({ goalId, title, change, nowhere }: LeftOut, now: Date): Command | null {
+export function addAgain(
+	{ goalId, title, change, nowhere }: LeftOut,
+	state: NudgeState,
+	now: Date,
+): Command | null {
 	if (nowhere === 'noRoom') return null
-	if (goalId) return { type: 'edit', goalId, ...change }
+	// It may have become another kind of thing since, or gone.
+	const there = goalId ? sameThing(goalId, state, state) : undefined
+	if (there && isOpen(there)) return { type: 'edit', goalId: there.id, ...change }
 	const { dueAt, ...patch } = change.patch
 	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
 	const name = change.title ?? title

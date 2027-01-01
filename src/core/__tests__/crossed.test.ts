@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
-import { type LeftOut, mendCrossing } from '../crossed'
+import { addAgain, type LeftOut, mendCrossing, wordsIn } from '../crossed'
 import { type Command, decide } from '../decide'
 import { apply, listGoals, openSteps, replay } from '../journal'
 import { quietProgress } from '../progress'
@@ -161,6 +161,55 @@ describe('words typed on one device while the other made it another kind of thin
 	})
 })
 
+describe('adding words again', () => {
+	const shown = (both: NudgeEvent[], id: string, other: Command) => {
+		const phone = away(both, 'phone', NOW, [other])
+		const computer = away(both, 'computer', NOW, [makeIt(id, 'goal', WHY)])
+		const { state, leftOut, list } = catchUp(both, phone, computer)
+		return { state, left: leftOut[0] as LeftOut, list }
+	}
+	const add = (list: NudgeEvent[], left: LeftOut) => {
+		const command = addAgain(left, replay(list), NOW)
+		if (!command) throw new Error('nothing to add')
+		return replay([...list, ...away(list, 'again', NOW, [command])])
+	}
+
+	it('puts them in, even if it has become another kind of thing since', () => {
+		const { both, id } = plumber()
+		const { state, left, list } = shown(both, id, makeIt(id, 'job', 'Mum asked me to'))
+		const jobId = open(state)[0]?.id ?? ''
+		list.push(...away(list, 'later', NOW, [makeIt(jobId, 'task')]))
+		const [goal] = open(add(list, left))
+		expect([goal?.kind, goal?.smart.relevant]).toEqual(['goal', WHY])
+	})
+
+	it('makes a new one when it’s gone, without a day that has passed', () => {
+		const { both, id } = plumber()
+		const { left, list } = shown(both, id, { type: 'remove', goalId: id })
+		left.change.patch.dueAt = at(-1).toISOString()
+		const [goal] = open(add(list, left))
+		expect([goal?.title, goal?.kind, goal?.smart.relevant]).toEqual([
+			'Call the plumber',
+			'goal',
+			WHY,
+		])
+		expect(Date.parse(goal?.smart.dueAt ?? '')).toBeGreaterThan(NOW.getTime())
+	})
+
+	it('gives back the words alone when there’s no room for them', () => {
+		const { both, id } = plumber()
+		const phone = away(both, 'phone', NOW, [makeIt(id, 'job')])
+		const specific = 'Look up their number'
+		const computer = away(both, 'computer', NOW, [
+			{ type: 'edit', goalId: id, patch: { specific } },
+		])
+		const { leftOut } = catchUp(both, phone, computer)
+		expect(leftOut.map(({ nowhere }) => nowhere)).toEqual(['noRoom'])
+		expect(addAgain(leftOut[0] as LeftOut, replay(both), NOW)).toBeNull()
+		expect(wordsIn(leftOut[0] as LeftOut)).toBe(specific)
+	})
+})
+
 describe('a result recorded on one device', () => {
 	const DONE: Command['type'] = 'finish'
 	it.each(['succeeded', 'failed'] as const)(
@@ -249,6 +298,35 @@ describe('a result recorded on one device', () => {
 	})
 })
 
+describe('a change of kind, on one device', () => {
+	it('keeps a step as the first thing to do, if they named it', () => {
+		const s = session()
+		s.dump('sort the garage')
+		const title = 'Ring Dave about his van'
+		s.run({ type: 'edit', goalId: s.stepOf('Sort the garage').id, title, patch: {} })
+		s.run(makeIt(s.goal('Sort the garage').id, 'task'))
+		expect(open(s.state())[0]?.smart.specific).toBe(title)
+	})
+
+	it('keeps what they said about a step, when its job becomes a quick task', () => {
+		const s = session()
+		s.dump('sort the garage')
+		s.run(typeWhy(s.stepOf('Sort the garage').id))
+		s.run(makeIt(s.goal('Sort the garage').id, 'task'))
+		expect(open(s.state())[0]?.smart.relevant).toBe(WHY)
+	})
+
+	it('leaves a step alone once they’ve said something about it', () => {
+		const s = session()
+		s.dump('call the plumber')
+		s.run(makeIt(s.goal('Call the plumber').id, 'job'))
+		const { id } = openSteps(s.state().goals, open(s.state())[0]?.id ?? '')[0] as Goal
+		s.run(typeWhy(id))
+		s.run(makeIt(open(s.state())[0]?.id ?? '', 'goal'))
+		expect(s.state().goals[id]).toMatchObject({ status: 'ready', smart: { relevant: WHY } })
+	})
+})
+
 describe('finished steps, on one device', () => {
 	it('stay done, and on Progress, when their job becomes a quick task', () => {
 		const s = session()
@@ -275,7 +353,7 @@ describe('three devices used at random, one of them on the live version', () => 
 	}
 	const THINGS = ['call the plumber', 'get fit', 'sort the garage', 'buy milk', 'learn Spanish']
 	const isOn = ({ status }: Goal) => ['ready', 'agreed', 'split'].includes(status)
-	const wordsIn = (goals: Goal[]) =>
+	const typedIn = (goals: Goal[]) =>
 		new Set(
 			JSON.stringify(
 				goals.map(({ smart, title, pace, reflection }) => [smart, title, pace, reflection]),
@@ -371,7 +449,7 @@ describe('three devices used at random, one of them on the live version', () => 
 			/** What the live version took off or wrote over, which looks just like meaning to. */
 			const byLive = new Set<string>()
 			const onRecord = (state: NudgeState) => [
-				...wordsIn(onShow(state)),
+				...typedIn(onShow(state)),
 				...listGoals(state, ({ finishedAt }) => finishedAt !== null)
 					.filter(({ status }) => status !== 'removed')
 					.map(({ id }) => id),
@@ -401,14 +479,14 @@ describe('three devices used at random, one of them on the live version', () => 
 
 			const end = replay([...both, ...saved])
 			const found = new Set([
-				...wordsIn(onShow(end)),
+				...typedIn(onShow(end)),
 				...(JSON.stringify(leftOut).match(/typed-\w+/g) ?? []),
 			])
 			const wasBefore = new Set(onRecord(replay(both)))
 			/** Something from before they parted can go because one of them meant it to. */
 			const isOnAll = (each: string) => sides.every((side) => onRecord(side).includes(each))
 			for (const [at, side] of sides.entries()) {
-				for (const words of wordsIn(onShow(side))) {
+				for (const words of typedIn(onShow(side))) {
 					if (byLive.has(words)) continue
 					if (wasBefore.has(words) && !isOnAll(words)) continue
 					if (!found.has(words)) lost.push(`run ${run}: ${words} from ${['1st', '2nd', '3rd'][at]}`)
