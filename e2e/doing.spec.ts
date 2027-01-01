@@ -110,9 +110,10 @@ test.describe('doing', () => {
 		await button(page, 'Not this time').click()
 		await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeFocused()
 		await expect(note(page, 'Call mum')).toBeVisible()
-		const kindly = page.getByText('That’s back with the rest. No harm done.')
-		await expect(kindly.first()).toBeVisible()
-		await expect(page.locator('[role=status]').filter({ has: kindly })).toHaveCount(0)
+		const hasText = 'That’s back with the rest. No harm done.'
+		await expect(page.locator('p:not([role=status])', { hasText })).toBeVisible()
+		// Said once to screen readers, however it's shown.
+		await expect(page.locator('[role=status]', { hasText })).toHaveCount(1)
 		await expect(page.getByTestId('feedback')).toHaveCount(0)
 		await expect(page.getByRole('main')).not.toContainText(/fail|lesson|miss/i)
 	})
