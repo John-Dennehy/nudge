@@ -876,8 +876,15 @@ test('a half-written note is given back when what it was about goes', async ({ p
 	await page.goto('/')
 	await add(page, 'bathroom')
 	await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
-	await page.getByRole('button', { name: 'Failed' }).click()
-	await page.getByLabel('Anything to remember for next time?').fill('The sink was full')
+	for (const name of [
+		'It failed',
+		/^(?:It was something else|I know why)$/,
+		'Say it in my own words',
+	]) {
+		await page.waitForTimeout(600)
+		await page.getByRole('button', { name }).click()
+	}
+	await page.getByLabel('In your own words').fill('The sink was full')
 	await saved(page)
 	const other = await context.newPage()
 	await other.goto('/')

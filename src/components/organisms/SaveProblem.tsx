@@ -18,7 +18,7 @@ export const NEWS = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-nea
 interface Props {
 	isOffline: boolean
 	notSaved: NotSaved | null
-	/** Something more important is above the notes, so there's no room for being offline. */
+	/** Something more important is above the notes, so the header says they're offline instead. */
 	isOutranked?: boolean
 	/** Keeps the news short, to leave room for the task being done just below it. */
 	isBrief: boolean
@@ -48,16 +48,17 @@ export function SaveProblem({
 	}
 
 	let words = ''
-	if (isOffline)
+	if (isOffline && !isOutranked)
 		words = isBrief
 			? 'Offline. It’s all kept on this device.'
 			: 'Offline. Changes are kept on this device and saved when you’re back.'
+	else if (isOffline) words = ''
 	else if (isNews) words = `${notSaved?.what} couldn’t be saved.`
 	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on this device.`
 
 	let look = 'sr-only'
 	if (isNews) look = NEWS
-	else if (words && !isOutranked) look = 'flex flex-wrap items-center gap-x-2'
+	else if (words) look = 'flex flex-wrap items-center gap-x-2'
 
 	// Always here, as screen readers only read out words that turn up in a place they already know.
 	return (

@@ -17,7 +17,8 @@ const aMoment = (page: Page) => page.waitForTimeout(600)
 const shown = (page: Page, words: string) =>
 	expect(page.locator('[data-slip]', { hasText: words })).toBeVisible()
 
-async function open(page: Page, words: string) {
+async function open(page: Page, words: string, daysAgo = 0) {
+	if (daysAgo) await page.clock.setSystemTime(Date.now() - daysAgo * DAY)
 	await page.goto('/')
 	await add(page, words)
 	await expect(notes(page).first()).toBeVisible()
@@ -35,9 +36,9 @@ async function fail(page: Page, name: string) {
 	await press(page, 'It failed')
 }
 
-/** The same browser, with the clock moved on. */
-async function later(page: Page, days: number) {
-	await page.clock.setSystemTime(Date.now() + days * DAY)
+/** Opens it again so many days ago, or now. The server won't take a change from the future. */
+async function openAgain(page: Page, daysAgo = 0) {
+	await page.clock.setSystemTime(Date.now() - daysAgo * DAY)
 	await page.reload()
 	await expect(list(page)).toBeVisible()
 	await aMoment(page)
@@ -135,8 +136,9 @@ test.describe('the one thing above the notes', () => {
 		await open(
 			page,
 			'ring the garage today\nbuy milk today\nemail Sam today\ntidy the desk\ntext Jo\nget fit',
+			3,
 		)
-		await later(page, 2)
+		await openAgain(page, 1)
 		await expect(failedLine(page)).toContainText('and 1 more failed. It happens.')
 		await expect(page.getByRole('heading', { name: 'Fancy one of these?' })).toBeInViewport({
 			ratio: 1,
@@ -149,7 +151,7 @@ test.describe('the one thing above the notes', () => {
 		await expect(list(page)).toBeVisible()
 		await expect(failedLine(page)).toHaveCount(0)
 
-		await later(page, 3)
+		await openAgain(page)
 		await press(page, 'Let them go')
 		await shown(page, 'Gone, all of them. No hard feelings.')
 		await press(page, 'Undo')
@@ -158,8 +160,8 @@ test.describe('the one thing above the notes', () => {
 	})
 
 	test('leads to the same screen for one that failed by its date', async ({ page }) => {
-		await open(page, 'ring the garage today\ntidy the desk')
-		await later(page, 2)
+		await open(page, 'ring the garage today\ntidy the desk', 2)
+		await openAgain(page)
 		await expect(failedLine(page)).toContainText('“Ring the garage” failed. It happens.')
 		await press(page, 'What next?')
 		await expect(failed(page)).toContainText('Its day went by. That’s allowed.')
@@ -171,12 +173,12 @@ test.describe('the one thing above the notes', () => {
 	})
 
 	test('asks once about something whose guessed days keep going by', async ({ page }) => {
-		await open(page, 'move the blue box')
-		for (const days of [5, 15, 30]) {
-			await later(page, days)
+		await open(page, 'move the blue box', 46)
+		for (const daysAgo of [41, 31, 16]) {
+			await openAgain(page, daysAgo)
 			await expect(page.getByTestId('still-wanted')).toHaveCount(0)
 		}
-		await later(page, 45)
+		await openAgain(page)
 		await expect(page.getByTestId('still-wanted')).toContainText(
 			'Still want to do “Move the blue box”?',
 		)

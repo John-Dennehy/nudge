@@ -35,9 +35,13 @@ import { useUndo } from '@/lib/useUndo'
 
 export const Route = createFileRoute('/')({ component: Goals })
 
-/** What the header says about saving. Trouble has a place of its own (SaveProblem). */
-function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
+/**
+ * What the header says about saving. Trouble has a place of its own (SaveProblem), and being offline
+ * is only said up here when something more important has that place.
+ */
+function savingNow(status: SyncStatus, isAnythingNotSaved: boolean, isOutranked: boolean) {
 	if (status === 'loading') return 'opening'
+	if (status === 'offline') return isOutranked ? 'offline' : null
 	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
 	return status
 }
@@ -145,11 +149,12 @@ function Goals() {
 		changing.stillOut[0],
 	]
 
+	const isOfflineOutranked = isHome && status === 'offline' && above !== 'offline'
 	const saveProblem = (
 		<SaveProblem
 			isOffline={status === 'offline'}
 			notSaved={notSaved}
-			isOutranked={isHome && status === 'offline' && above !== 'offline'}
+			isOutranked={isOfflineOutranked}
 			isBrief={isDoing}
 			isTrying={status === 'saving'}
 			onTryAgain={journal.tryAgain}
@@ -175,7 +180,7 @@ function Goals() {
 	return (
 		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
 			<InHeader>
-				<SavingNote saving={savingNow(status, notSaved !== null)} />
+				<SavingNote saving={savingNow(status, notSaved !== null, isOfflineOutranked)} />
 			</InHeader>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
