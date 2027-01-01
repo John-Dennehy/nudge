@@ -238,7 +238,11 @@ async function takeOver() {
 	await navigator.locks.request(TAKE_OVER_LOCK, async () => {
 		for (const id of storedIds()) {
 			if (id === tabId) continue
-			const wait = (readStored(id)?.leftAt ?? 0) + RELOAD_MS - Date.now()
+			const leftAt = readStored(id)?.leftAt ?? 0
+			// One that went after this page opened is most likely reloading, however long that takes.
+			// If it was closed, the next page to open picks it up.
+			if (leftAt > performance.timeOrigin) continue
+			const wait = leftAt + RELOAD_MS - Date.now()
 			if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(wait, RELOAD_MS)))
 			const { held = [], pending = [] } = await navigator.locks.query()
 			if ([...held, ...pending].some(({ name }) => name === LOCK_PREFIX + id)) continue

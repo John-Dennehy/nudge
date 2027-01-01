@@ -111,6 +111,37 @@ test.describe('typing', () => {
 		await expect(box(two)).toHaveValue('buy milk')
 	})
 
+	test('a tab that’s slow to reload keeps its words to itself', async ({ context }) => {
+		const [one, two] = [await context.newPage(), await context.newPage()]
+		await two.goto('/')
+		await box(two).fill('buy milk')
+		await aMoment(two)
+		// This one is still loading when the other starts to reload, and is ready long before it.
+		let goOne = () => {}
+		let goTwo = () => {}
+		const heldOne = new Promise<void>((resolve) => {
+			goOne = resolve
+		})
+		const heldTwo = new Promise<void>((resolve) => {
+			goTwo = resolve
+		})
+		const hold = (page: Page, held: Promise<void>) =>
+			page.route(/\.js(\?|$)/, async (route) => {
+				await held
+				await route.continue()
+			})
+		await hold(one, heldOne)
+		await hold(two, heldTwo)
+		await one.goto('/', { waitUntil: 'commit' })
+		await two.reload({ waitUntil: 'commit' })
+		goOne()
+		await saved(one)
+		await one.waitForTimeout(2000)
+		await expect(box(one)).toHaveValue('')
+		goTwo()
+		await expect(box(two)).toHaveValue('buy milk')
+	})
+
 	test('words that aren’t for a list are never stored while they’re half typed', async ({
 		page,
 	}) => {
