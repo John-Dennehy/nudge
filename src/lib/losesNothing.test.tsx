@@ -325,12 +325,17 @@ it('a change left behind on an old list by the version before this one is cleare
 
 const SEEDS = Number(process.env.SEEDS ?? 40)
 const FROM = Number(process.env.FROM ?? 0)
+/** With ROOMY set, storage never fills up, so that what's only lost without room can be told apart. */
+const IS_ROOMY = Boolean(process.env.ROOMY)
 /** Each of these lost something, or never stopped asking, before a part of the rules was put right. */
 const ONCE_LOST = [
 	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084, 7100095,
 	8100018, 8300464, 9900625,
 ]
-const RENAMING_ONCE_LOST = [17, 77, 147, 20103, 50178, 200270, 400420, 3000426, 3000481, 3000739]
+const RENAMING_ONCE_LOST = [
+	17, 77, 147, 20103, 50178, 200270, 400420, 600485, 600567, 600623, 600745, 700344, 1300386,
+	3000426, 3000481, 3000739,
+]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
 const onShow = (state: NudgeState) =>
@@ -512,8 +517,10 @@ describe.each([
 				else if (what < 0.6) await there(anEnd)
 				else if (what < 0.67) await here(() => dump('call the plumber'))
 				else if (what < 0.75) server.isDown = !server.isDown
-				else if (what < 0.84) room.left = oneOf([null, 0, 250, 600, 1500])
-				else if (what < 0.87) server.losesAnswers = !server.losesAnswers
+				else if (what < 0.84) {
+					const left = oneOf([null, 0, 250, 600, 1500])
+					room.left = IS_ROOMY ? null : left
+				} else if (what < 0.87) server.losesAnswers = !server.losesAnswers
 				else if (what < 0.91) oneOf(tabs).tab.isAsleep = true
 				else if (what < 0.94) {
 					const closing = oneOf(tabs)

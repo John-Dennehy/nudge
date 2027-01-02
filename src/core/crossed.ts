@@ -451,7 +451,10 @@ export function mendCrossing(
 		// Unless this is the very result that was undone.
 		const isOther = there?.isUndone && there.finishedAt !== goal.finishedAt
 		const back = isOther && isNews ? sameThing(goal.id, side, state) : undefined
-		const goalId = back && isOpen(back) ? back.id : goal.id
+		// If what came back has been taken off since, the result stays all the same, as it does for
+		// anything else that's finished in one place and taken off in another.
+		const isThere = back && !back.isUndone && (isOpen(back) || back.status === 'removed')
+		const goalId = isThere ? back.id : goal.id
 		const tellNote = (title: string) => {
 			const note = reflection?.note
 			const nothing = { change: NOTHING, instead: NOTHING }

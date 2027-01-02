@@ -277,3 +277,92 @@ it('two tabs that each make another kind of thing of the same one leave nothing 
 	for (const words of ['Decorate the hall', 'Learn about damp', 'The ceiling is dripping'])
 		expect(all).toContain(words)
 })
+
+describe('with no room in storage, nothing is lost by the order things got saved in', () => {
+	const other = [...list, ...change(list, why(milkId, 'For the cat'))]
+	const allOf = ({ next, leftOut }: ReturnType<typeof putTogether>) =>
+		JSON.stringify([listGoals(replay([...next.confirmed, ...next.pending])), leftOut])
+
+	it('what stood here is told, when it was saved ahead of something that was under it', () => {
+		const theirs = change(list, why(plumberId, 'It’s noisy'))
+		const mine = change(list, why(plumberId, 'The ceiling is dripping'))
+		const both = [...theirs, ...mine]
+		const result = go(here(list, both), stored(list, both), fromServer([...list, ...mine]))
+		expect(saidOf(result)).toBe('It’s noisy')
+		expect(result.leftOut[0]?.change.patch).toEqual({ relevant: 'The ceiling is dripping' })
+	})
+
+	it('what’s saved further on than the news isn’t taken for being gone back on', () => {
+		const first = [...list, ...change(list, why(plumberId, 'It’s noisy'))]
+		const saved = change(first, why(plumberId, 'The ceiling is dripping'))
+		const waiting = change([...first, ...saved], dump('water the plants'))
+		const later = change([...first, ...saved], dump('post the letter'))
+		const news = change(first, why(milkId, 'For the cat'))
+		const pending = [...saved, ...waiting, ...later]
+		const rightTo = new Map(pending.map(({ id }) => [id, last(first)]))
+		for (const id of ids(later)) rightTo.set(id, last(news))
+		const result = go(
+			here(first, pending, { rightTo }),
+			stored(first, pending, { rightTo }),
+			fromServer([...first, ...news, ...saved]),
+		)
+		expect(saidOf(result)).toBe('The ceiling is dripping')
+		expect(result.leftOut).toEqual([])
+	})
+
+	it('what was done with something another tab let go of is told, whatever else is compared first', () => {
+		const waiting = change(list, dump('water the plants'))
+		const moved = change(list, { type: 'edit', goalId: plumberId, patch: {}, kind: 'goal' })
+		const newId = idOf([...list, ...moved], 'Call the plumber')
+		const after = change([...list, ...moved], why(newId, 'The ceiling is dripping'))
+		const pending = [...waiting, ...moved, ...after]
+		const rightTo = new Map(pending.map(({ id }) => [id, last(other)]))
+		for (const id of ids(waiting)) rightTo.set(id, last(list))
+		const result = go(
+			here(list, pending, { rightTo, onlyHere: new Set(ids(after)) }),
+			stored(other, waiting, { rightTo, letGo: new Map(ids(moved).map((id) => [id, 'never'])) }),
+		)
+		expect(allOf(result)).toContain('The ceiling is dripping')
+	})
+
+	it('what another tab typed about something only this one has as unsaved is told when that’s undone', () => {
+		const named = change(list, {
+			...{ type: 'edit', goalId: plumberId, patch: {}, title: 'Get fit' },
+		})
+		const both = [...list, ...named]
+		const typed = change(both, why(idOf(both, 'Get fit'), 'So I can keep up'))
+		const undone = change(both, { type: 'undo', before: replay(list), did: named })
+		const pending = [...named, ...undone]
+		const result = go(
+			here(list, pending, { onlyHere: new Set(ids(pending)) }),
+			stored(list, typed, { rightTo: new Map(ids(typed).map((id) => [id, 'not heard of yet'])) }),
+		)
+		expect(allOf(result)).toContain('So I can keep up')
+	})
+
+	it('what has only just been put back is compared with what another tab typed', () => {
+		const named = change(list, {
+			...{ type: 'edit', goalId: plumberId, patch: {}, title: 'Get fit' },
+		})
+		const before = [...list, ...named]
+		const goalId = idOf(before, 'Get fit')
+		const typed = change(before, why(goalId, 'The ceiling is dripping'))
+		const yes = change([...before, ...typed], {
+			...{ type: 'confirm', each: [{ goalId, seen: { kind: 'goal' } }] },
+		})
+		const undone = change(before, { type: 'undo', before: replay(list), did: named })
+		const saved = [...before, ...undone]
+		const back = listGoals(replay(saved)).find(
+			(goal) => goal.title === 'Call the plumber' && goal.status === 'ready',
+		)
+		const theirs = change(saved, {
+			...{ type: 'edit', goalId: back?.id ?? '', patch: {}, title: 'Ring the gas man' },
+		})
+		const mine = [...typed, ...yes]
+		const rightTo = new Map(ids(mine).map((id) => [id, last(before)]))
+		for (const id of ids(theirs)) rightTo.set(id, last(saved))
+		const result = go(here(before, mine), stored(saved, [...mine, ...theirs], { rightTo }))
+		for (const words of ['The ceiling is dripping', 'Ring the gas man'])
+			expect(allOf(result)).toContain(words)
+	})
+})

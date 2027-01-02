@@ -924,3 +924,30 @@ it('what was said about a step before an undo is told with its name from after i
 	expect(JSON.stringify(leftOut)).toContain('Find the torch')
 	expect(JSON.stringify(leftOut)).toContain('Open the big door')
 })
+
+it.each(['saved first', 'saved last'])(
+	'a result stays when its new name was undone elsewhere, and then it was taken off: %s',
+	(when) => {
+		const s = session()
+		s.dump('get fit')
+		const { id: goalId } = s.goal('Get fit')
+		const named = away(s.events, 'named', NOW, [
+			{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+		])
+		const both = [...s.events, ...named]
+		const id = open(replay(both))[0]?.id ?? ''
+		const undone = away(both, 'undo', NOW, [{ type: 'undo', before: replay(s.events), did: named }])
+		const back = open(replay([...both, ...undone]))[0]?.id ?? ''
+		const gone = away([...both, ...undone], 'gone', NOW, [{ type: 'remove', goalId: back }])
+		const done = away(both, 'done', NOW, [
+			{ type: 'edit', goalId: id, title: 'Ring the pool', patch: {} },
+			{ type: 'finish', goalId: id, outcome: 'succeeded' },
+		])
+		const offList = [...undone, ...gone]
+		const { state } =
+			when === 'saved last' ? catchUp(both, offList, done) : catchUp(both, done, offList)
+		const results = listGoals(state, ({ status }) => status === 'succeeded')
+		expect(results.map(({ title }) => title)).toEqual(['Ring the pool'])
+		expect(open(state)).toEqual([])
+	},
+)
