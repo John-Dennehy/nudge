@@ -190,7 +190,7 @@ export const FRESH: [
 	['take the cat carrier to the rescue centre', 'task', null, 'unsure'],
 	["wash the dog's towel", 'task', null, 'unsure'],
 	['throw the hamster cage out', 'task', null, 'unsure'],
-	['clean the rabbit hutch', 'task', null, 'unsure'],
+	['clean the rabbit hutch', 'task', 'Get a bin bag', 'unsure'],
 	["give the dog's medicine back to the vet", 'job', 'Jot down what needs doing', 'unsure'],
 	["move dad's tools into my shed", 'task', null, 'unsure'],
 	["charge mum's phone", 'task', null, 'unsure'],

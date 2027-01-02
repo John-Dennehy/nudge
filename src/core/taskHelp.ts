@@ -85,6 +85,94 @@ const FINDING = {
 	startWith: 'Look in the last place I had it',
 }
 
+/** A child who's here to be looked after. People seldom type the apostrophe in "the kids' tea". */
+const A_CHILD = `(?:(?:the|my|our) )?(?:kids?|children|child|boys|girls|twins|toddler|baby|babies|little ones?)`
+const A_CHILDS = `${A_CHILD}(?:'s|s'|s|')?`
+const A_MEAL = `(?:${MEALS})`
+
+/**
+ * Looking after someone who's here, a day at a time. Nobody does these for someone who's gone, and
+ * what Nudge says is only what anyone would reach for first, so it's all right around a baby's or a
+ * pet's things. `waysFor` doesn't know these, which keeps the failing screen plain. Sorting, clearing out and parting with are never in here.
+ */
+const LOOKING_AFTER: Known[] = [
+	{
+		fits: andSoOn(
+			`feed ${A_CHILD}|give ${A_CHILD} (?:(?:a|the|their|his|her) )?(?:bottle|feed|milk)`,
+		),
+		doneWhen: 'They’ve been fed',
+		startWith: 'Put what I need within reach',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|make up|warm|warm up|prep|prepare) (?:${A_CHILDS} |a |the )?(?:bottles?|formula)(?: for ${A_CHILD})?|get ${A_CHILDS} bottles?(?: ready)?`,
+		),
+		doneWhen: 'It’s ready',
+		startWith: 'Get a clean bottle out',
+	},
+	{
+		fits: andSoOn(
+			`(?:wash|wash up|clean|do) ${A_CHILDS} bottles|sterili[sz]e (?:${A_CHILDS} |the )?bottles`,
+		),
+		doneWhen: 'They’re clean and dry',
+		startWith: 'Put them all by the sink',
+	},
+	{
+		fits: andSoOn(`(?:change|do) (?:${A_CHILDS}|a|the) (?:nappy|nappies)`),
+		doneWhen: 'There’s a clean nappy on',
+		startWith: 'Get a nappy and the wipes',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|cook|do|start|prep|prepare|get|sort) ${A_CHILDS} (?:some )?${A_MEAL}|(?:make|cook|do|start) (?:some )?${A_MEAL} for ${A_CHILD}`,
+		),
+		doneWhen: 'It’s on the table',
+		startWith: 'See what’s in the fridge',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|do|prep|prepare|pack|sort) (?:${A_CHILDS} (?:packed |school )?|(?:the )?(?:packed|school) )(?:lunch|lunches|lunch ?box(?:es)?|sandwiches)`,
+		),
+		doneWhen: 'It’s made',
+		startWith: 'Get the bread or a plate out',
+	},
+	{
+		fits: andSoOn(`(?:bath|bathe) ${A_CHILD}|give ${A_CHILD} (?:a|their|his|her) bath`),
+		doneWhen: 'They’re clean and dry',
+		startWith: 'Get a towel out',
+	},
+	{
+		fits: andSoOn(`dress ${A_CHILD}|get ${A_CHILD} dressed|(?:help )?${A_CHILD} (?:get )?dressed`),
+		doneWhen: 'They’re dressed',
+		startWith: 'Get their clothes out',
+	},
+	{
+		fits: andSoOn(
+			`(?:put|get) ${A_CHILD} (?:to|ready for|in) bed|put ${A_CHILD} (?:down )?for (?:a|their|his|her) nap|(?:do )?${A_CHILDS} bedtime`,
+		),
+		doneWhen: 'They’re in bed',
+		startWith: 'Close the curtains in their room',
+	},
+	{
+		fits: andSoOn(`(?:brush|clean|do) ${A_CHILDS} teeth`),
+		doneWhen: 'They’re brushed',
+		startWith: 'Get the toothbrush out',
+	},
+	{
+		fits: andSoOn(`(?:brush|do|plait) ${A_CHILDS} hair`),
+		doneWhen: 'It’s done',
+		startWith: 'Get the brush out',
+	},
+	{
+		// It's what's done every week, and it has to be right if it's being done for the last time.
+		fits: andSoOn(
+			`(?:clean|clean out|muck out) (?:${THE})?(?:dog|rabbit|hamster|guinea pig|gerbil|mouse|mice|rat|bird|budgie|parrot|snake|chicken|hen|horse|pony)(?:'s|s'|s)? (?:cage|hutch|coop|run|kennel|stable)`,
+		),
+		doneWhen: 'It’s clean',
+		startWith: 'Get a bin bag',
+	},
+]
+
 /** In order: the first that fits is used. */
 const KNOWN: Known[] = [
 	// Getting people and things from one place to another
@@ -1122,6 +1210,7 @@ export const plainly = (title: string) =>
 			.replace(WHEN, ''),
 	)
 const knownAs = wholePhrases(KNOWN)
+const lookingAfter = wholePhrases(LOOKING_AFTER)
 
 /** Other ways to do this, for after it has failed. Null if it's nothing Nudge knows. */
 export function waysFor(title: string): WayOn[] | null {
@@ -1148,12 +1237,14 @@ export function helpFor(title: string): TaskHelp | null {
 	if (isHard(title) && !isLost(plain)) return null
 	const writingTo = WRITE_TO.exec(plain)?.[1]
 	// It's still one small thing to do. There's only nothing that's safe to say about it.
-	if (needsCare(plain)) return isToSend(plain) || knownAs(plain) ? help(null) : null
+	const isCareful = needsCare(plain)
+	if (isCareful && !lookingAfter(plain))
+		return isToSend(plain) || knownAs(plain) ? help(null) : null
 	if (writingTo ? isPerson(writingTo) : isToSend(plain)) return help(SENT)
 	const said = TO_SAY.exec(plain)?.[1]
 	if (said) return isToSomeone(said) ? help(SAID) : null
 	if (isPayingBack(plain)) return help(PAID, TO_PAY)
-	const known = knownAs(plain)
+	const known = (isCareful ? undefined : knownAs(plain)) ?? lookingAfter(plain)
 	if (!known) return isAVisit(plain) ? help(SEEN) : null
 	return {
 		doneWhen: known.doneWhen ?? null,
@@ -1164,9 +1255,9 @@ export function helpFor(title: string): TaskHelp | null {
 
 /** Every line here that Nudge can show, for checking that it's all plain English. */
 export const allHelpText = (): string[] => [
-	...KNOWN.flatMap(({ doneWhen, startWith, movement }) => [doneWhen, startWith, movement]).filter(
-		(words) => words != null,
-	),
+	...[...KNOWN, ...LOOKING_AFTER]
+		.flatMap(({ doneWhen, startWith, movement }) => [doneWhen, startWith, movement])
+		.filter((words) => words != null),
 	...[SAID, SENT, CALLED, SEEN, PAID, TO_PAY, A_CALL, A_MESSAGE],
 ]
 
