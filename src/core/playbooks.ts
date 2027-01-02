@@ -1,6 +1,7 @@
 import { BIGGER_THAN_THEY_LOOK, JOBS } from './biggerJobs'
 import { clearTone } from './clearWords'
 import { GOALS } from './longTermGoals'
+import { isChangingMedicine } from './medicine'
 import { wholePhrases } from './phrases'
 import { alone, type Playbook, type Step, step } from './playbook'
 import { needsCare } from './theirThings'
@@ -74,7 +75,8 @@ export function ideasFor(title: string, kind: Exclude<GoalKind, 'task'>): Ideas 
 	const known = bookFor(title)
 	// What kind of thing it is stays the same. Its steps could hurt: "Delete ten I don't want".
 	const book = known && (GOALS.includes(known) || !needsCare(title)) ? known : undefined
-	const { sign, steps, again } = book ?? (kind === 'goal' ? ANY_GOAL : ANY_JOB)
+	const { sign, steps, again } =
+		book ?? (kind === 'goal' && !isChangingMedicine(title) ? ANY_GOAL : ANY_JOB)
 	return {
 		sign: typeof sign === 'string' ? sign : sign(title),
 		steps: steps(title),

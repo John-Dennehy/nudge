@@ -10,6 +10,7 @@ import {
 } from './distress'
 import { type Heard, hearMinutes, hearWhen, hearWhy, ideasIn } from './ideas'
 import { MAX_PIECE } from './limits'
+import { isChangingMedicine } from './medicine'
 import { knownAs } from './playbooks'
 import { knownTask } from './smallTasks'
 import type { GoalKind, Smart } from './types'
@@ -68,6 +69,8 @@ const A_HABIT = /\b(?:daily|(?:a|each|every|per) (?:day|week|morning|evening|nig
 export function guessKind(title: string, comfortMinutes = 20): { kind: GoalKind; isSure: boolean } {
 	const minutesSaid = hearMinutes(title)
 	if (minutesSaid && !A_HABIT.test(title)) return { kind: 'task', isSure: true }
+	// Never something to work towards, or to take a step at a time.
+	if (isChangingMedicine(title)) return { kind: 'task', isSure: false }
 	const book = knownAs(title)
 	if (book === 'goal') return { kind: 'goal', isSure: isMoreThanAWord(title) }
 	if (book === 'bigger') return { kind: 'job', isSure: startsWithVerb(title) }
@@ -235,14 +238,17 @@ export function draftFromSuggestion(
 
 	const guess = guessKind(title, comfortMinutes)
 	// Built-in rules know a life goal when they see one. Otherwise the AI has understood more.
+	// Nudge has nothing to say about changing a medicine, and nor does the AI through it.
+	const isNotOurs = isChangingMedicine(title)
 	const isGoal = guess.kind === 'goal' && (guess.isSure || suggestion.big)
-	const isBig = suggestion.big || (minutes > comfortMinutes && !knownTask(title)?.isOneGo)
+	const isBig =
+		!isNotOurs && (suggestion.big || (minutes > comfortMinutes && !knownTask(title)?.isOneGo))
 	const kind = isGoal ? 'goal' : isBig ? 'job' : 'task'
 
 	const dueAt = heard?.dueAt?.toISOString()
 	const why = meaningful(relevant)
-	const specific = meaningful(suggestion.specific)
-	const measurable = meaningful(suggestion.measurable)
+	const specific = isNotOurs ? null : meaningful(suggestion.specific)
+	const measurable = isNotOurs ? null : meaningful(suggestion.measurable)
 	return {
 		title,
 		kind,

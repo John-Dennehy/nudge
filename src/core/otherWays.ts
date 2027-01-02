@@ -1,6 +1,7 @@
 import { clearTone } from './clearWords'
 import { couldBeHeavy } from './couldBeHeavy'
 import { hearMinutes } from './ideas'
+import { isChangingMedicine } from './medicine'
 import { JUST_START } from './olderSteps'
 import { isAllOrdinary, isKnownButForAName } from './ordinary'
 import { wholePhrases } from './phrases'
@@ -122,7 +123,7 @@ function knownWays(title: string): WayOn[] | null {
 	if (name.length > LONGEST_PHRASE || clearTone(name)) return null
 	const plain = plainly(name)
 	// A way round telling someone, or packing it all up, isn't Nudge's to think of.
-	if (couldBeHeavy(plain)) return null
+	if (couldBeHeavy(plain) || isChangingMedicine(plain)) return null
 	// What's said to someone has to be fine in every word, as the wrong idea there could do harm.
 	const isFine = reaching(name) || SAY_IT.test(name) ? isAllOrdinary : isKnownButForAName
 	return isFine(plain) ? waysByPhrase(name) : null

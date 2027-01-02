@@ -1,7 +1,7 @@
 import { clearTone } from './clearWords'
 import { couldBeHeavy } from './couldBeHeavy'
 import { isGuess, parentOf } from './kinds'
-import { couldBeMedicine } from './medicine'
+import { couldBeMedicine, isStoppingMedicine } from './medicine'
 import { isAllOrdinary } from './ordinary'
 import { canBeInPart, isOrdinaryThing, otherWays, withoutStart } from './otherWays'
 import { soundsHard } from './reaching'
@@ -86,8 +86,10 @@ function readTone(goal: Goal, state: NudgeState): Tone {
 		...names,
 		...all.flatMap(({ smart }) => [smart.specific ?? '', smart.relevant ?? '']),
 	)
-	if (clear) return clear
 	const theirWords = [...names, ...all.flatMap(ownWords)]
+	// "Try again now" is right for taking a medicine, and never for stopping one.
+	if (clear === 'urgent' && theirWords.some(isStoppingMedicine)) return 'unsure'
+	if (clear) return clear
 	if (theirWords.some((words) => couldBeMedicine(words) || couldBeHeavy(words))) return 'unsure'
 
 	// A step that Nudge thought of is as ordinary as what it's for. One of theirs speaks for itself.
