@@ -1,5 +1,6 @@
 import { ANY_ACTION, actionFrom, startsWithVerb } from './actions'
 import { findDue, looksLikeADay } from './dates'
+import { couldBeIn } from './writeOut'
 
 /**
  * Hears the separate things in a brain dump, typed or spoken: lists, sentences, and rambles held
@@ -132,6 +133,7 @@ function splitAt(
 	where: RegExp,
 	belongs: (next: string, joint: string, before: string) => boolean = () => false,
 ) {
+	if (!couldBeIn(plainQuotes(text))(where.source)) return [text]
 	const parts: string[] = []
 	const anywhere = new RegExp(where.source, 'gi')
 	let start = 0

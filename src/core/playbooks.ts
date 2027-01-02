@@ -1,4 +1,5 @@
 import type { GoalKind } from './types'
+import { couldBeIn } from './writeOut'
 
 /**
  * Nudge's own ideas for bigger things: the sign that you've got there, and small first steps you
@@ -892,7 +893,10 @@ const ANY_GOAL: Omit<Playbook, 'matches'> = {
 	],
 }
 
-const find = (books: Playbook[], title: string) => books.find(({ matches }) => matches.test(title))
+function find(books: Playbook[], title: string): Playbook | undefined {
+	const couldBe = couldBeIn(title)
+	return books.find(({ matches }) => couldBe(matches.source) && matches.test(title))
+}
 
 export const soundsLikeAGoal = (title: string) => find(GOALS, title) !== undefined
 export const isBiggerThanItLooks = (title: string) =>

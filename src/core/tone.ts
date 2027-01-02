@@ -62,13 +62,12 @@ export function toneOf(goal: Goal, state: NudgeState): Tone {
 		...(goal.dumpedAs?.title === first ? [goal] : []),
 		...(parent && parent.dumpedAs?.title === parent.title ? [parent] : []),
 	].flatMap((each) => typedWords(each) ?? [])
-	const clear = [
-		...all.flatMap(({ title, smart }) => [title, smart.specific, smart.relevant]),
+	const clear = clearTone(
+		...all.flatMap(({ title, smart }) => [title, smart.specific ?? '', smart.relevant ?? '']),
 		first,
 		...typed.map(({ here }) => here),
-	].map((words) => clearTone(words ?? ''))
-	if (clear.includes('gentle')) return 'gentle'
-	if (clear.includes('urgent')) return 'urgent'
+	)
+	if (clear) return clear
 
 	// A step that Nudge thought of is as ordinary as what it's for. One of theirs speaks for itself.
 	const isTheirs = !parent || !isGuess(goal, 'specific')

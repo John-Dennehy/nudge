@@ -55,6 +55,8 @@ src/
 │   ├── ordinary.ts       The everyday words Nudge knows, as a word it doesn't could matter
 │   ├── clearWords.ts     Words that are sad or urgent by themselves
 │   ├── typedWords.ts     What they typed, before it got its shorter name
+│   ├── phrases.ts        Finds which phrase fits, quickly enough for a first go on a phone
+│   ├── writeOut.ts       Reads what a pattern could be, so most never have to be made
 │   ├── failedLine.ts     The line above the notes about what failed
 │   ├── guessedDays.ts    New days for what only had a guessed one, and when to ask
 │   ├── aboveNotes.ts     The one thing that can sit above the notes, in order

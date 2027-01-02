@@ -1,11 +1,13 @@
+import { anyPhrase } from './phrases'
+import { inSmallLetters } from './writeOut'
+
 /**
  * Words that say by themselves that something is sad or can't wait (ADR 14). Only clear ones, as a
  * serious screen for an everyday thing is wrong too. A word missing here costs little: whatever
  * Nudge doesn't know gets a plain screen that's right for anything.
  */
 
-const anyOf = (...all: string[]) =>
-	new RegExp(`(?<![\\p{L}\\d-])(?:${all.join('|')})(?![\\p{L}\\d])`, 'iu')
+const anyOf = (...all: string[]) => anyPhrase(all, ['(?<![\\p{L}\\d-])', '(?![\\p{L}\\d])'], 'u')
 
 const FAMILY =
 	'mum|mam|mom|dad|nan|nana|gran|granny|grandma|grandad|grandpa|brother|sister|son|daughter|husband|wife|partner'
@@ -37,5 +39,7 @@ const PRESSING = anyOf(
 )
 
 /** Sad beats pressing, whatever else is said. Null when nothing is clear. */
-export const clearTone = (words: string): 'gentle' | 'urgent' | null =>
-	SAD.test(words) ? 'gentle' : PRESSING.test(words) ? 'urgent' : null
+export function clearTone(...words: string[]): 'gentle' | 'urgent' | null {
+	const plain = [...new Set(words.map(inSmallLetters))]
+	return SAD.isIn(...plain) ? 'gentle' : PRESSING.isIn(...plain) ? 'urgent' : null
+}

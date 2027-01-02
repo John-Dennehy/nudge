@@ -1,5 +1,7 @@
 import { ANY_ACTION } from './actions'
 import * as THINGS from './everydayThings'
+import { nameFinder } from './phrases'
+import { choicesIn, inSmallLetters } from './writeOut'
 
 /**
  * Whether every word of something is an everyday one (ADR 14). It goes by what Nudge knows, rather
@@ -25,42 +27,31 @@ const PEOPLE =
 const AND_THE_REST =
 	'rake|pull|wrap|tape|name|tags?|tissue|plait|straighten|delete|jigsaw|crossword|sudoku|passwords?|newsletters|house ?plants?|weeds|blankets?|bath ?mats?|throws?|high ?chair|bed ?sheets?|bottles|bottle bank|asap|clients?|customers?|rid|have|unpack|repeat|done|get|needle|badges?|jewellery|screen|bush(?:es)?|budget|words|by heart|(?:tennis|squash|badminton) court|cat litter|box|developed|taken|printed|done|cut|fixed|serviced|checked|repaired|cleaned|looked|hoovering|sweeping|mopping|cleaning|dusting|tidying|weeding|filing|gardening|housework|unpacking|stick|scoop|brush|groom|trim|mow|weed|dig|plant|sand|strip|shave|moisturise|stretch|meditate|walk(?:ing)?|jog(?:ging)?|cycle|cycling|swim(?:ming)?|ride|stroll|walkies|km|k|miles?|pop|nip|head|grab|hand|shred|scan|edit|complete|build|polish|clip|play|sew|knit|dry|fill|attend|reach|bath|defrost|open|list|swap|keep|answer|rsvp|wish|happy|merry|match|pair|separate|label|bag|box|rearrange|unsubscribe|brew|cuppa|mug|cup|pot|something|anything|bite|load|wash(?:ing)?|dish(?:es)?|pots|plates|dry cleaning|click and collect|takeaway|donations?|charity shop|notes?|thank[- ]you|thanks|presents?|gifts?|invitations?|invites?|postcards?|envelopes?|packing|menu|meals?|lunch(?:es)?|dinners?|snacks?|sandwich(?:es)?|toast|packed|cakes?|cookies|brownies|scones|muffins|flapjacks?|pancakes|sausages|emails?|messages?|texts?|inbox|group|class|chat|photos?|albums?|receipts?|news|weather|forecast|calendar|diary|timetable|rota|shifts|route|address|number|recipes?|films?|movie|episodes?|series|videos?|lectures?|recording|webinar|podcasts?|album|audiobook|documentary|chapters?|articles?|comics?|magazines?|manual|instructions|leaflet|essay|blog|report|presentation|slides|story|novel|poem|assignment|dissertation|speech|coursework|homework|revision|theory|test|driving|cv|cover letter|accounts|admin|hair|face|hands?|teeth|toenails|fingernails|beard|legs|eyebrows|make-?up|dressed|haircut|yoga|stretches|stretching|exercises?|pilates|knitting|drawing|colouring|sewing|guitar|piano|violin|cello|drums|flute|clarinet|recorder|trumpet|keyboard|ukulele|scales|spanish|french|german|italian|welsh|song|lines|lawn|grass|garden|hedges?|flower ?beds?|beds?|borders?|greenhouse|leaves|bulbs|seedlings|herbs|hanging baskets?|vegetable patch|litter|litter tray|tray|tank|hutch|cage|bowl|coop|petrol|fuel|diesel|oil|screen ?wash|fire ?place|fire ?pit|smoke alarms?|gas|electric(?:ity)?|energy|internet|meters?|readings?|recycling|rubbish|bins?|bin bags?|duvet covers?|covers?|pillow ?cases|tv|telly|football|game|bus|train|car park|plans?|ideas?|outfit|colours?|date|name|day|deals|quotes|prices?|batter(?:y|ies)|buttons?|hem|hole|holes|tree|lights|decorations|tinsel|bunting|balloons|tennis|squash|badminton|football pitch|swimming lessons|pictures?|frames?|paint(?:ing)?|walls?|fence|ceiling|lego|toys|crumbs|spills?|pe kit|kit|gym kit|costume|book bag|reading|spellings|nit|lunch ?boxes?|water bottles?|ironing board|salt|rinse aid|filters?|hoover bag|lint|plug ?hole|extractor fan|grill|worktops|splashback|grout|tiles|limescale|cobwebs|blinds|cushions?|cushion covers|throws'
 
-const wordsIn = (...lists: string[]) =>
-	new RegExp(`(?<![\\p{L}\\d'’-])(?:${lists.join('|')})(?:['’]s|s['’])?(?![\\p{L}\\d-])`, 'giu')
-
-const NEVER_ORDINARY = wordsIn(NEVER)
-const MATTERS = wordsIn(COULD_MATTER)
-const ANY_MATTERS = new RegExp(MATTERS.source, 'iu')
-const ORDINARY = wordsIn(
+/** Never in the middle of a longer word, and "mum's" and "kids'" count as "mum" and "kids". */
+const NEVER_ORDINARY = new RegExp(`(?<![\\p{L}\\d'-])(?:${NEVER})(?:'s|s')?(?![\\p{L}\\d-])`, 'gu')
+const MATTERS = nameFinder([COULD_MATTER])
+const ORDINARY = nameFinder([
 	// "Credit card" before "card": the longest names are looked for first.
 	...Object.values(THINGS)
-		.join('|')
-		.split(/\|(?![^(]*\))/)
+		.flatMap(choicesIn)
 		.sort((a, b) => b.length - a.length),
 	AND_THE_REST,
 	ANY_ACTION,
 	PEOPLE,
 	TIMES,
 	LITTLE_WORDS,
-	'\\d+(?:[.:]\\d+)?(?:am|pm|k|th|st|nd|rd)?',
-)
-
-/** The words in it that Nudge doesn't know. */
-function unknownIn(words: string): string[] {
-	const marked = words.replace(NEVER_ORDINARY, ' ¿ ')
-	return (
-		marked
-			.replace(MATTERS, ' ')
-			.replace(ORDINARY, ' ')
-			.match(/[\p{L}\d¿'’-]+/gu) ?? []
-	)
-}
+])
+const NUMBERS = /(?<![\p{L}\d'-])\d+(?:[.:]\d+)?(?:am|pm|k|th|st|nd|rd)?(?:'s|s')?(?![\p{L}\d-])/gu
 
 /** Every word is one Nudge knows. */
-const isAllKnown = (words: string) => unknownIn(words).length === 0
+function isAllKnown(words: string): boolean {
+	const marked = inSmallLetters(words).replace(NEVER_ORDINARY, ' ¿ ')
+	return !/[\p{L}\d¿'-]/u.test(ORDINARY.takeOut(MATTERS.takeOut(marked)).replace(NUMBERS, ' '))
+}
 
 /** Every word is one Nudge knows, and none of them could matter more than it says. */
-export const isAllOrdinary = (words: string) => isAllKnown(words) && !ANY_MATTERS.test(words)
+export const isAllOrdinary = (words: string) =>
+	isAllKnown(words) && !MATTERS.isIn(inSmallLetters(words))
 
 /** One word that's the name of someone, in a place where nothing else could go. */
 const A_NAME = "[\\p{L}'’-]+"

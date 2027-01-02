@@ -3,6 +3,8 @@
  * of their Friday.
  */
 
+import { couldBeIn } from './writeOut'
+
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 const DAY = 24 * 60 * 60 * 1000
 /** Further off than this, a day needs its year to be clear. */
@@ -108,7 +110,7 @@ interface Rule {
 	lasting?: true
 }
 
-const phrase = (words: string) => new RegExp(`(?<![\\w’'-])${words}(?![\\w’'-])`, 'i')
+const phrase = (words: string) => new RegExp(`(?<![\\w’'-])${words}(?![\\w’'-])`, 'gi')
 
 const daysToSunday = (now: Date) => (7 - now.getDay()) % 7
 const lastDayOf = (year: number, month: number) => endOfDay(new Date(year, month + 1, 0))
@@ -306,8 +308,20 @@ const RULES: Rule[] = [
 	},
 ]
 
-/** Every way of saying a day that Nudge knows, for finding all of them in some words. */
-export const DAYS = RULES.map(({ pattern }) => new RegExp(pattern.source, 'gi'))
+/** Every way of saying a day that Nudge knows. */
+export const DAYS = RULES.map(({ pattern }) => pattern)
+
+/** Puts something in place of every day in some words, whichever way it's said. */
+export function replaceDays(words: string, instead: (said: string) => string): string {
+	let left = words
+	let couldBe = couldBeIn(left)
+	for (const day of DAYS) {
+		if (!couldBe(day.source)) continue
+		left = left.replace(day, instead)
+		couldBe = couldBeIn(left)
+	}
+	return left
+}
 
 export interface Due {
 	dueAt: Date
@@ -320,8 +334,9 @@ export interface Due {
 
 /** Finds a due date in text like "pay the bill by Friday". Returns the date and the matched words. */
 export function findDue(text: string, now: Date): Due | null {
+	const couldBe = couldBeIn(text)
 	for (const { pattern, read, lasting } of RULES) {
-		const match = pattern.exec(text)
+		const [match] = couldBe(pattern.source) ? text.matchAll(pattern) : []
 		const dueAt = match && read(match, now)
 		if (!match || !dueAt || dueAt <= now) continue
 		return {
@@ -340,7 +355,8 @@ const LOOKS_LIKE_A_DAY = new RegExp(
 	'i',
 )
 
-export const looksLikeADay = (text: string) => LOOKS_LIKE_A_DAY.test(text)
+export const looksLikeADay = (text: string) =>
+	couldBeIn(text)(LOOKS_LIKE_A_DAY.source) && LOOKS_LIKE_A_DAY.test(text)
 
 /** "today", "tomorrow", "Friday", "Friday 14 November". */
 export function describeDue(dueAt: string | Date, now: Date): string {

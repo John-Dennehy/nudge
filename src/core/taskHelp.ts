@@ -30,6 +30,7 @@ import {
 	WASHING,
 	WORKERS,
 } from './everydayThings'
+import { names, several, type Whole, wholePhrases } from './phrases'
 import { isHard, isPerson, isTheirPerson, reaching } from './reaching'
 import { FEW_MINUTES, WAYS, type WayOn, withoutWayOn } from './waysOn'
 
@@ -62,18 +63,15 @@ const AND_SO_ON = `(?: (?:upstairs|downstairs|outside))?(?: (?:for|from|at|in|on
 const WITH_SOMEONE = `(?: with [^,;:]{1,40})?`
 
 /** Any of these things, or several of them: "my red shoes and a coat". */
-function things(names: string): string {
-	const one = `(?:${THE}|${SOME})${LOOKS}(?:${names})`
-	return `${one}(?:(?:,| and|, and| &| or) ${one})*`
-}
+const things = (list: string) => several(`(?:${THE}|${SOME})${LOOKS}${names(list)}`)
 /** The same, but only as "the" or "my" something. "Mend fences" isn't "mend the fence". */
-const the = (names: string) => `(?:${THE}|an? )${LOOKS}(?:${names})`
-const whole = (phrase: string) => new RegExp(`^(?:${phrase})$`, 'iu')
-const withSomeone = (phrase: string) => whole(`(?:${phrase})${WITH_SOMEONE}${AND_SO_ON}`)
-const andSoOn = (phrase: string) => whole(`(?:${phrase})${AND_SO_ON}`)
+const the = (list: string) => `(?:${THE}|an? )${LOOKS}${names(list)}`
+const whole = (phrases: string): Whole => ({ phrases })
+const withSomeone = (phrases: string): Whole => ({ phrases, after: WITH_SOMEONE + AND_SO_ON })
+const andSoOn = (phrases: string): Whole => ({ phrases, after: AND_SO_ON })
 
 interface Known extends Partial<TaskHelp> {
-	fits: RegExp
+	fits: Whole
 	/** Other ways to do it once it has failed, the most different first. Left out if none suits. */
 	ways?: WayOn[] | ((said: string) => WayOn[])
 }
@@ -102,14 +100,14 @@ const KNOWN: Known[] = [
 	// Getting people and things from one place to another
 	{
 		fits: whole(
-			`(?:drop|take) (?:the|my|our) (?:${CHILDREN})(?: off)? (?:at|to) (?:the )?(?:school|nursery|college|playgroup|(?:breakfast|holiday|after[- ]school) club|childminder['’]?s?)|drop (?:the|my|our) (?:${CHILDREN}) off|(?:do )?(?:the )?school run`,
+			`(?:drop|take) (?:the|my|our) ${names(CHILDREN)}(?: off)? (?:at|to) (?:the )?(?:school|nursery|college|playgroup|(?:breakfast|holiday|after[- ]school) club|childminder['’]?s?)|drop (?:the|my|our) ${names(CHILDREN)} off|(?:do )?(?:the )?school run`,
 		),
 		doneWhen: 'They’re where they need to be',
 		startWith: 'Put the shoes and bags by the door',
 	},
 	{
 		fits: whole(
-			`(?:pick up|collect|fetch) (?:the|my|our) (?:${CHILDREN})(?: (?:from|at) .{2,40})?|pick (?:the|my|our) (?:${CHILDREN}) up(?: (?:from|at) .{2,40})?`,
+			`(?:pick up|collect|fetch) (?:the|my|our) ${names(CHILDREN)}(?: (?:from|at) .{2,40})?|pick (?:the|my|our) ${names(CHILDREN)} up(?: (?:from|at) .{2,40})?`,
 		),
 		doneWhen: 'They’re with me',
 		movement: 'Shoes on.',
@@ -126,14 +124,14 @@ const KNOWN: Known[] = [
 		startWith: 'Put my shoes on',
 	},
 	{
-		fits: andSoOn(`(?:walk|run|cycle) to (?:the )?(?:${PLACES}|work)`),
+		fits: andSoOn(`(?:walk|run|cycle) to (?:the )?${names(`${PLACES}|work`)}`),
 		doneWhen: 'I’ve been',
 		ways: [WAYS.podcast, WAYS.someone],
 		movement: 'Shoes on.',
 	},
 	{
 		fits: withSomeone(
-			`go to (?:${THE})?(?:${PLACES})|go (?:swimming|shopping|for a swim)|visit ${the(PLACES)}|(?:pop|nip|head) to (?:${THE})?(?:${PLACES})|take (?:the|my|our) (?:${CHILDREN}|${PETS}|car|van|bike) (?:to|for) (?:(?:the|a|an|its|his|her|their) )?(?:${PLACES}|swimming|mot|service|check[- ]?up|walk)`,
+			`go to (?:${THE})?${names(PLACES)}|go (?:swimming|shopping|for a swim)|visit ${the(PLACES)}|(?:pop|nip|head) to (?:${THE})?${names(PLACES)}|take (?:the|my|our) ${names(`${CHILDREN}|${PETS}|car|van|bike`)} (?:to|for) (?:(?:the|a|an|its|his|her|their) )?${names(`${PLACES}|swimming|mot|service|check[- ]?up|walk`)}`,
 		),
 		doneWhen: 'I’ve been',
 		ways: (said) =>
@@ -203,7 +201,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`cancel (?:${THE}|an? )?${LOOKS}(?:${TO_CANCEL})|stop ${the('subscription|membership|direct debit|standing order|free trial')}|unsubscribe from ${A_WORD}(?: ${A_WORD}){0,3}`,
+			`cancel (?:${THE}|an? )?${LOOKS}${names(TO_CANCEL)}|stop ${the('subscription|membership|direct debit|standing order|free trial')}|unsubscribe from ${A_WORD}(?: ${A_WORD}){0,3}`,
 		),
 		doneWhen: 'I have a message saying it’s cancelled',
 		ways: (said) => [/^unsubscribe/i.test(said) ? WAYS.tea : WAYS.online, WAYS.breakfast],
@@ -295,13 +293,13 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: whole(
-			`(?:${A_WORD} ){1,4}needs? (?:a|an|some|more|new|a new|some new) ${LOOKS}(?:${GROCERIES}|${CLOTHES}|${GOODS})`,
+			`(?:${A_WORD} ){1,4}needs? (?:a|an|some|more|new|a new|some new) ${LOOKS}${names(`${GROCERIES}|${CLOTHES}|${GOODS}`)}`,
 		),
 		doneWhen: 'It’s bought',
 		startWith: 'Check the size or sort that’s needed',
 	},
 	{
-		fits: whole(GROCERIES),
+		fits: whole(names(GROCERIES)),
 		doneWhen: 'It’s bought',
 		startWith: 'Put it on the shopping list',
 	},
@@ -372,7 +370,7 @@ const KNOWN: Known[] = [
 		] as const
 	).map(([verbs, movement]) => ({
 		fits: andSoOn(
-			`(?:${verbs})(?: up)?(?: (?:under |behind |round )?${things(`${ROOMS}|${FLOORS}|sofa|bed`)})?|do (?:the|some) (?:${verbs})ing`,
+			`(?:${verbs})(?: up)?|(?:${verbs})(?: up)? (?:under |behind |round )?${things(`${ROOMS}|${FLOORS}|sofa|bed`)}|do (?:the|some) (?:${verbs})ing`,
 		),
 		doneWhen: 'There are no bits left on the floor',
 		ways: [FEW_MINUTES, WAYS.music],
@@ -432,9 +430,13 @@ const KNOWN: Known[] = [
 		startWith: 'Take away the cups and rubbish',
 	},
 	{
-		fits: andSoOn(
-			`(?:tidy(?: up)?|clear(?! (?:out )?.*(?:house|flat)\\b)(?: up| out)?) ${things(`${ROOMS}|floor|toys`)}|tidy up|have a tidy(?: up)?|do (?:the|some) tidying(?: up)?`,
-		),
+		fits: {
+			...andSoOn(
+				`(?:tidy(?: up)?|clear(?: up| out)?) ${things(`${ROOMS}|floor|toys`)}|tidy up|have a tidy(?: up)?|do (?:the|some) tidying(?: up)?`,
+			),
+			// That's emptying someone's home.
+			unless: /^clear .*(?:house|flat)\b/,
+		},
 		doneWhen: 'Things are off the floor and put away',
 		ways: [FEW_MINUTES, WAYS.music, WAYS.help],
 		startWith: 'Pick up five things and put them away',
@@ -621,7 +623,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: withSomeone(
-			`(?:cook|make|prep|prepare|start) (?:${THE}|some |a )?${LOOKS}(?:${DISHES})|cook ${things(`${MEALS}|chicken|fish|rice|potatoes|eggs|sausages|vegetables|veg|food`)}|cook (?:something|anything) (?:${A_WORD} )?for (?:${MEALS})`,
+			`(?:cook|make|prep|prepare|start) (?:${THE}|some |a )?${LOOKS}${names(DISHES)}|cook ${things(`${MEALS}|chicken|fish|rice|potatoes|eggs|sausages|vegetables|veg|food`)}|cook (?:something|anything) (?:${A_WORD} )?for ${names(MEALS)}`,
 		),
 		doneWhen: 'It’s on the table',
 		ways: (said) =>
@@ -648,7 +650,7 @@ const KNOWN: Known[] = [
 		startWith: 'Get the bag out and put one thing in it',
 	},
 	{
-		fits: withSomeone(`(?:eat|have) (?:some |a |my )?(?:proper |quick )?(?:${MEALS})`),
+		fits: withSomeone(`(?:eat|have) (?:some |a |my )?(?:proper |quick )?${names(MEALS)}`),
 		doneWhen: 'The plate is empty',
 		ways: [WAYS.noCooking, WAYS.someone],
 		movement: 'Get a plate out.',
@@ -809,14 +811,14 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: whole(
-			`(?:check|find out|look up|see) (?:if|whether|when|what time) (?:${THE}|an? )?${LOOKS}(?:${PLACES}|trains?|bus|film|match|class|show|parcel|delivery|car park) (?:is|are|opens?|shuts?|closes?|starts?|finishes|goes|leaves|comes|gets here)(?: (?:open|shut|closed|on|here|due|running))?|find out how much .{2,40} (?:costs?|is|are)|(?:check|look up) ${things('bank balance|balance|weather|forecast|train times|bus times|times|opening times|calendar|diary|timetable|rota|shifts|emails?|messages|post|tyre pressures?|oil|meter|prices?|recipe|route|address|number|phone number')}|(?:compare|look up) (?:${A_WORD} ){0,3}(?:prices|quotes|deals)(?: for .{2,40})?`,
+			`(?:check|find out|look up|see) (?:if|whether|when|what time) (?:${THE}|an? )?${LOOKS}${names(`${PLACES}|trains?|bus|film|match|class|show|parcel|delivery|car park`)} (?:is|are|opens?|shuts?|closes?|starts?|finishes|goes|leaves|comes|gets here)(?: (?:open|shut|closed|on|here|due|running))?|find out how much .{2,40} (?:costs?|is|are)|(?:check|look up) ${things('bank balance|balance|weather|forecast|train times|bus times|times|opening times|calendar|diary|timetable|rota|shifts|emails?|messages|post|tyre pressures?|oil|meter|prices?|recipe|route|address|number|phone number')}|(?:compare|look up) (?:${A_WORD} ){0,3}(?:prices|quotes|deals)(?: for .{2,40})?`,
 		),
 		doneWhen: 'I know the answer',
 		ways: [WAYS.tea],
 	},
 	{
 		fits: andSoOn(
-			`find an? (?:${A_WORD} )?(?:${WORKERS}|dentist|doctor|gp|vet|garage|hairdresser|therapist|nursery|driving instructor)`,
+			`find an? (?:${A_WORD} )?${names(`${WORKERS}|dentist|doctor|gp|vet|garage|hairdresser|therapist|nursery|driving instructor`)}`,
 		),
 		doneWhen: 'A name or number is written down',
 		ways: [WAYS.askAround, WAYS.online],
@@ -912,9 +914,14 @@ const SENT = "It's sent"
 const CALLED = 'The call is made'
 const SEEN = 'I’ve seen them'
 /** Something to send, rather than someone to send it to. */
-const TO_SEND = whole(
-	`(?:send|email|forward|text)(?: (?:back|off))? ${things('invoices?|forms?|photos?|pictures?|files?|documents?|cv|report|email|emails|message|messages|text|letters?|cards?|invitations?|invites|receipts?|details|address|link|money|parcel|flowers|application|meter readings?|apology|quote|order|essay|homework')}(?: (?:to|for|about|from) .{2,60})?|(?:reply|respond) to ${things('emails?|messages?|texts?|letters?|invitations?|invites?|comments?')}(?: (?:from|about) .{2,60})?|write(?: back)? to (.{2,40}?)(?: about .{2,60})?`,
-)
+const isToSend = wholePhrases([
+	{
+		fits: whole(
+			`(?:send|email|forward|text)(?: (?:back|off))? ${things('invoices?|forms?|photos?|pictures?|files?|documents?|cv|report|email|emails|message|messages|text|letters?|cards?|invitations?|invites|receipts?|details|address|link|money|parcel|flowers|application|meter readings?|apology|quote|order|essay|homework')}(?: (?:to|for|about|from) .{2,60})?|(?:reply|respond) to ${things('emails?|messages?|texts?|letters?|invitations?|invites?|comments?')}(?: (?:from|about) .{2,60})?`,
+		),
+	},
+])
+const WRITE_TO = /^write(?: back)? to (.{2,40}?)(?: about .{2,60})?$/iu
 /** Something to write, rather than something to send with it. */
 const A_FEW_WORDS =
 	/^(?:reply|respond) to\b|^(?:send|text|email) (?:\S+ ){0,2}(?:emails?|messages?|texts?)\b/i
@@ -973,14 +980,14 @@ export const plainly = (title: string) =>
 			.replace(/[\s.!]+$/, '')
 			.replace(WHEN, ''),
 	)
-const knownAs = (plain: string) => KNOWN.find(({ fits }) => fits.test(plain))
+const knownAs = wholePhrases(KNOWN)
 
 /** Other ways to do this, for after it has failed. Null if it's nothing Nudge knows. */
 export function waysFor(title: string): WayOn[] | null {
 	const plain = plainly(title)
-	const sent = TO_SEND.exec(plain)
-	if (sent)
-		return sent[1] || A_FEW_WORDS.test(plain) ? [WAYS.oneLine, WAYS.breakfast] : [WAYS.breakfast]
+	if (WRITE_TO.test(plain)) return [WAYS.oneLine, WAYS.breakfast]
+	if (isToSend(plain))
+		return A_FEW_WORDS.test(plain) ? [WAYS.oneLine, WAYS.breakfast] : [WAYS.breakfast]
 	const known = knownAs(plain)
 	if (!known) return null
 	const { ways = [] } = known
@@ -998,8 +1005,8 @@ export function helpFor(title: string): TaskHelp | null {
 	if (hasContact && /^(?:text|message|email|whatsapp)\b/i.test(title)) return help(SENT)
 	if (isHard(title)) return null
 	const plain = plainly(title)
-	const sent = TO_SEND.exec(plain)
-	if (sent && (!sent[1] || isPerson(sent[1]))) return help(SENT)
+	const writingTo = WRITE_TO.exec(plain)?.[1]
+	if (writingTo ? isPerson(writingTo) : isToSend(plain)) return help(SENT)
 	const said = TO_SAY.exec(plain)?.[1]
 	if (said) return isToSomeone(said) ? help(SAID) : null
 	if (isPayingBack(plain)) return help(PAID, TO_PAY)
