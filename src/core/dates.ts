@@ -9,7 +9,8 @@ const DAY = 24 * 60 * 60 * 1000
 export function endOfDay(date: Date, plusDays = 0): Date {
 	const end = new Date(date)
 	end.setDate(end.getDate() + plusDays)
-	end.setHours(23, 59, 0, 0)
+	// The very end: stopping at 23:59:00 failed anything added for today in the last minute.
+	end.setHours(23, 59, 59, 999)
 	return end
 }
 

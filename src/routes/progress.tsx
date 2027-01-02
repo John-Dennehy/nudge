@@ -2,9 +2,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
+import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { quietProgress } from '@/core/progress'
-import { leaveSpace } from '@/lib/browserCopy'
+import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
+import { downloadText } from '@/lib/download'
+import { firstVersionTasks } from '@/lib/legacy'
+import { orLogin } from '@/lib/needsLogin'
+import { forgetWords } from '@/lib/typedWords'
 import { useJournal } from '@/lib/useJournal'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
@@ -20,7 +25,7 @@ const FAILED = 'That didn’t work. Try again.'
 const WAIT_MS = 15_000
 
 function ProgressPage() {
-	const { state, events, calibration } = useJournal()
+	const { state, events, calibration, gatherAll } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -122,16 +127,18 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices />
+			<Devices gatherAll={gatherAll} />
 		</div>
 	)
 }
 
-function Devices() {
+function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
 	const [confirming, setConfirming] = useState(false)
+	const [copying, setCopying] = useState(false)
+	const [copyNote, setCopyNote] = useState('')
 	const inputId = useId()
 	const [failed, setFailed] = useState<'code' | 'delete' | null>(null)
 	const waitUntil = useRef({ code: 0, delete: 0 })
@@ -161,26 +168,52 @@ function Devices() {
 	/** Nudge keeps only the newest code, so once another press is sent, this one's reply is ignored. */
 	const getCode = async () => {
 		const pressed = waitUntil.current.code
-		const answer = await createPairCode()
+		const answer = await orLogin(oneTabAtATime(() => createPairCode()))
 		if (typeof answer?.code !== 'string' || waitUntil.current.code !== pressed) throw answer
 		setCode(answer)
 	}
 
 	const join = async (e: FormEvent) => {
 		e.preventDefault()
-		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }), {
-			takeUnsaved: true,
-		})
+		const result = await orLogin(
+			leaveSpace(() => joinWithCode({ data: { code: entered } }), { takeUnsaved: true }),
+		)
 		if (result.ok) {
-			window.location.assign('/today')
+			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
 		}
 	}
 
 	const remove = async () => {
-		await leaveSpace(() => deleteEverything())
+		await orLogin(leaveSpace(() => deleteEverything()))
+		await forgetWords()
 		window.location.assign('/')
+	}
+
+	const download = async () => {
+		if (copying) return
+		setCopying(true)
+		setCopyNote('')
+		const all = await gatherAll()
+		setCopying(false)
+		if (!all) return
+		const old = firstVersionTasks()
+		if (all.events.length || old.length) {
+			const now = new Date()
+			downloadText(
+				exportFileName(now),
+				JSON.stringify(exportJournal(all.events, now, old), null, 2),
+			)
+			if (!all.complete) {
+				// Only what's in this browser: other devices may have saved more.
+				setCopyNote('Might not be all. Don’t delete yet.')
+			}
+		} else {
+			setCopyNote(
+				all.complete ? 'There’s nothing to download yet.' : 'Couldn’t get your goals. Try again.',
+			)
+		}
 	}
 
 	return (
@@ -200,7 +233,7 @@ function Devices() {
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Use Nudge on another device</h3>
 				{code ? (
-					<p>
+					<p data-half-done>
 						On the other device, open Progress and enter{' '}
 						<strong className="font-mono text-lg">{code.code}</strong>. It works once, for 15
 						minutes.
@@ -250,6 +283,23 @@ function Devices() {
 					</p>
 				)}
 			</form>
+
+			<div className="space-y-2">
+				<h3 className="text-lg font-bold">Keep a copy</h3>
+				<p className="text-sm text-muted">All your goals. Keep it private.</p>
+				<button
+					type="button"
+					className="btn-quiet"
+					aria-disabled={copying}
+					data-half-done={copying || undefined}
+					onClick={download}
+				>
+					{copying ? 'Getting everything…' : 'Download everything'}
+				</button>
+				<p role="status" className="text-sm text-apricot">
+					{copyNote}
+				</p>
+			</div>
 
 			<div className="space-y-2">
 				<h3 className="text-lg font-bold">Delete everything</h3>
