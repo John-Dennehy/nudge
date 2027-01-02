@@ -1,6 +1,7 @@
 import { act, render, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import type { Command } from '@/core/decide'
+import type { leaveSpace as leave } from '../browserCopy'
 import type { useAside } from '../useAside'
 import type { useChangingGoals } from '../useChangingGoals'
 import type { useJournal } from '../useJournal'
@@ -90,6 +91,7 @@ export function sharedStorage() {
 export async function openTab({ open, as, deliver }: ReturnType<typeof sharedStorage>) {
 	const tab: Listening = { hear: new Set(), waiting: [], isAsleep: false }
 	vi.resetModules()
+	let leaveSpace: typeof leave | undefined
 	vi.doMock('../browserCopy', async (original) => {
 		const all = Object.entries(await original<object>())
 		const mine = all.map(([name, it]) => [
@@ -97,6 +99,7 @@ export async function openTab({ open, as, deliver }: ReturnType<typeof sharedSto
 			typeof it === 'function' ? (...given: unknown[]) => as(tab, () => it(...given)) : it,
 		])
 		const { oneTabAtATime } = Object.fromEntries(mine)
+		leaveSpace = Object.fromEntries(mine).leaveSpace
 		return {
 			...Object.fromEntries(mine),
 			// Nothing in a tab runs once it's closed.
@@ -142,6 +145,15 @@ export async function openTab({ open, as, deliver }: ReturnType<typeof sharedSto
 		},
 		run: async (command: Command) => {
 			await act(async () => void now.journal.dispatch(command))
+			await pass(100)
+		},
+		/** Links this browser to another list, or deletes this one, as the Progress page does. */
+		leave: async (how: 'link' | 'delete', work: () => void) => {
+			const answer = async () => {
+				work()
+				return { ok: true }
+			}
+			await act(async () => void leaveSpace?.(answer, { takeUnsaved: how === 'link' }))
 			await pass(100)
 		},
 		/** Hears what it has missed. */

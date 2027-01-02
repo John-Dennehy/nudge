@@ -264,6 +264,56 @@ test('“Add it again” says it’s a second one, and leaves the one they’ve 
 	expect(said.sort()).toEqual(['The tap is dry', 'They have a date to come'])
 })
 
+test('linking says which unsaved changes would go first, and clears them from every tab', async ({
+	page,
+	context,
+	browser,
+}) => {
+	test.slow()
+	await page.goto('/')
+	await add(page, 'call the bank')
+	await expect(saved(page)).toBeAttached()
+
+	const phone = await (await browser.newContext()).newPage()
+	await phone.goto('/')
+	await add(phone, 'paint the fence')
+	await expect(saved(phone)).toBeAttached()
+	await phone.goto('/progress')
+	await phone.getByRole('button', { name: 'Get a linking code' }).click()
+	const code = (await phone.locator('strong').textContent()) ?? ''
+
+	await page.clock.install({ time: Date.now() + DAY })
+	await page.reload()
+	await row(page, 'Call the bank').click()
+	await page.getByLabel('Why it matters').fill('The card was charged twice')
+	await page.getByRole('button', { name: 'Save' }).click()
+	await expect(status(page, /can’t be saved yet/)).toBeVisible()
+
+	const progress = await context.newPage()
+	await progress.goto('/progress')
+	await progress.getByLabel('Have a code from another device?').fill(code)
+	const link = progress.getByRole('button', { name: 'Link this device' })
+	await link.click()
+	const told = progress.getByRole('alert')
+	await expect(told).toContainText('Some changes here haven’t been saved yet')
+	await expect(told.getByRole('listitem')).toHaveText(['Call the bank'])
+	await expectAccessible(progress)
+	await lookAt(progress, 'linking-unsaved')
+	const stored = () => progress.evaluate(() => JSON.stringify(localStorage))
+	await told.getByRole('button', { name: 'Not now' }).click()
+	await expect(told).toHaveCount(0)
+	expect(await stored()).toContain('charged twice')
+
+	await link.click()
+	await told.getByRole('button', { name: 'Link anyway' }).click()
+	for (const tab of [progress, page]) {
+		await expect(list(tab)).toContainText('Paint the fence')
+		await expect(list(tab)).not.toContainText('Call the bank')
+		await expect(left(tab).getByRole('button')).toHaveCount(0)
+	}
+	expect(await stored()).not.toContain('charged twice')
+})
+
 test('“Undo” after “Forget this one” is still there after a reload', async ({ page }) => {
 	await page.goto('/')
 	await tipOut(page, 'call mum\nbathroom')

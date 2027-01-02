@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
@@ -42,7 +42,7 @@ function fullName(goal: Goal, state: NudgeState) {
 }
 
 function ProgressPage() {
-	const { state, events, calibration, gatherAll } = useJournal()
+	const { state, events, calibration, gatherAll, goesIfLinked } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -150,15 +150,19 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices gatherAll={gatherAll} />
+			<Devices gatherAll={gatherAll} goesIfLinked={goesIfLinked} />
 		</div>
 	)
 }
 
-function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>) {
+type DevicesProps = Pick<ReturnType<typeof useJournal>, 'gatherAll' | 'goesIfLinked'>
+
+function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
+	/** What they've been told would go if they link this device, as it isn't saved. */
+	const [going, setGoing] = useState<string[]>([])
 	const [confirming, setConfirming] = useState(false)
 	const [copying, setCopying] = useState(false)
 	const [copyNote, setCopyNote] = useState('')
@@ -196,8 +200,12 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 		setCode(answer)
 	}
 
-	const join = async (e: FormEvent) => {
-		e.preventDefault()
+	/** `told` is what they've said is fine to lose. Another tab may have changed more since. */
+	const join = async (told: string[] = []) => {
+		const goes = goesIfLinked()
+		const isToTell = goes.some((name) => !told.includes(name))
+		setGoing(isToTell ? goes : [])
+		if (isToTell) return
 		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }), {
 			takeUnsaved: true,
 		})
@@ -276,8 +284,9 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 
 			<form
 				onSubmit={(e) => {
+					e.preventDefault()
 					setMessage(null)
-					join(e).catch(() => setMessage(FAILED))
+					join().catch(() => setMessage(FAILED))
 				}}
 				className="space-y-2"
 			>
@@ -292,6 +301,7 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 						onChange={(e) => {
 							setEntered(e.target.value)
 							setMessage(null)
+							setGoing([])
 						}}
 						placeholder="maple-otter-42"
 						className="min-h-11 flex-1 border-2 border-edge bg-paper px-4"
@@ -305,6 +315,33 @@ function Devices({ gatherAll }: Pick<ReturnType<typeof useJournal>, 'gatherAll'>
 					<p role="alert" className="text-sm font-bold text-ink">
 						{message}
 					</p>
+				)}
+				{going.length > 0 && (
+					<div role="alert" className="space-y-3 pt-2">
+						<p className="font-bold">
+							Some changes here haven’t been saved yet. They can’t come along to the other list:
+						</p>
+						<ul className="list-disc space-y-1 pl-5">
+							{going.map((name) => (
+								<li key={name} className="wrap-anywhere">
+									{name}
+								</li>
+							))}
+						</ul>
+						<p>To keep them, press “Not now”. “Download everything” below gives you a copy.</p>
+						<div className="flex flex-wrap gap-3">
+							<button
+								type="button"
+								className="btn-quiet"
+								onClick={() => join(going).catch(() => setMessage(FAILED))}
+							>
+								Link anyway
+							</button>
+							<button type="button" className="btn-ghost" onClick={() => setGoing([])}>
+								Not now
+							</button>
+						</div>
+					</div>
 				)}
 			</form>
 

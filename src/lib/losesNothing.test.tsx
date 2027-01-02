@@ -1,14 +1,15 @@
 import { act, cleanup } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { numbers } from '@/core/__tests__/devices'
 import { calibrate } from '@/core/calibration'
 import { type Command, decide } from '@/core/decide'
 import { isOpen, listGoals, replay } from '@/core/journal'
-import type { NudgeState } from '@/core/types'
+import type { NudgeEvent, NudgeState } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { standInLocks } from './__tests__/standInLocks'
 import { startServer } from './__tests__/standInServer'
 import { openTab, pass, sharedStorage } from './__tests__/tabs'
+import { standsAlone } from './unsaved'
 
 /**
  * Two tabs, each with its own code and memory, and another device, all changing the same things.
@@ -244,10 +245,77 @@ it('a tab that hasn’t heard something went doesn’t put away the words that w
 	expect(one.box()).toContain('The tap is dry')
 })
 
+/** A list that's been on another phone all along. */
+function anotherList(...commands: ((goalId: string) => Command)[]) {
+	const other = { list: [] as NudgeEvent[] } as ReturnType<typeof startServer>
+	phone(other, dump('paint the fence'))
+	const goalId = mine(replay(other.list))[0]?.id ?? ''
+	for (const command of commands) phone(other, command(goalId))
+	return { list: other.list, goalId }
+}
+const whyIs = (words: string) => (id: string) => edit(id, { relevant: words })
+
+it.each([
+	['the same words again', ['same', 'other', 'same']],
+	['newer words each time', ['one', 'two', 'three', 'four', 'five', 'six']],
+])(
+	'linking leaves nothing of the old list behind, and no box about the new one: %s',
+	async (_, said) => {
+		const { server, room, one, two, goalId, ...shared } = await twoTabs()
+		// This clock is a day ahead, so what's changed here is refused.
+		server.ahead = 24 * 60 * MINUTE
+		await one.run(edit(goalId, { relevant: 'An old reason' }))
+		phone(server, dump('buy eggs'))
+		await pass(3 * MINUTE)
+		await one.run(edit(goalId, { measurable: 'An old sign' }))
+		await one.run(dump('water the plants'))
+		expect(one.now.journal.goesIfLinked()).toEqual(['Call the plumber'])
+
+		const other = anotherList(...said.map(whyIs))
+		await one.leave('link', () => Object.assign(server, { list: other.list, ahead: 0 }))
+		// The page opens afresh then.
+		one.close()
+		const again = await openTab({ room, ...shared })
+		await pass(5 * MINUTE)
+		const saved = replay(server.list)
+		expect(saved.goals[other.goalId]?.smart.relevant).toBe(said.at(-1))
+		expect(mine(saved).map(({ title }) => title)).toEqual(['Paint the fence', 'Water the plants'])
+		for (const tab of [again, two]) {
+			expect(tab.box()).toBe('')
+			expect(mine(tab.now.journal.state)).toHaveLength(2)
+		}
+		expect(unsavedKeys()).toEqual([])
+		expect(JSON.stringify(localStorage)).not.toContain('An old')
+	},
+)
+
+it('linking is heard in every tab, even with storage full', async () => {
+	const { server, room, one, two } = await twoTabs()
+	room.left = 0
+	const other = anotherList()
+	await one.leave('link', () => Object.assign(server, { list: other.list }))
+	await pass(MINUTE)
+	for (const { now } of [one, two])
+		expect(mine(now.journal.state).map(({ title }) => title)).toEqual(['Paint the fence'])
+})
+
+it('a change left behind on an old list by the version before this one is cleared away', async () => {
+	const { server, room, one, two, goalId, ...shared } = await twoTabs()
+	const [event] = [{ id: 'stray', at: new Date().toISOString(), type: 'removed', goalId: 'old' }]
+	localStorage.setItem('nudge_unsaved_v1:stray', JSON.stringify({ n: 1, event, had: 1 }))
+	await openTab({ room, ...shared })
+	await pass(MINUTE)
+	expect(unsavedKeys()).toEqual([])
+	expect(server.list).toHaveLength(1)
+	expect(mine(one.now.journal.state)[0]?.id).toBe(goalId)
+	two.close()
+})
+
 const SEEDS = 40
 /** Each of these lost something, or never stopped asking, before a part of the rules was put right. */
 const ONCE_LOST = [
-	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084,
+	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084, 7100095,
+	8100018, 8300464,
 ]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
@@ -258,10 +326,11 @@ const onShow = (state: NudgeState) =>
 		),
 	)
 
-it.each([0, 1, 2, 3])(
-	'random changes and presses lose nothing: part %i',
-	{ timeout: 120_000 },
-	async (part) => {
+describe.each([
+	['random changes and presses lose nothing', false],
+	['nor does linking to other lists and deleting them, beyond what was said', true],
+] as const)('%s', (_, isMoving) => {
+	it.each([0, 1, 2, 3])('part %i', { timeout: 120_000 }, async (part) => {
 		const lost: string[] = []
 		const seeds = [
 			...ONCE_LOST.filter((_, i) => i % 4 === part),
@@ -339,6 +408,30 @@ it.each([0, 1, 2, 3])(
 				const command = pick(now())
 				return does(command, now, () => command && phone(server, command))
 			}
+			// Its own numbers, so that the rest of each history stays as it was.
+			const forMoves = numbers(seed * 7919)
+			/** Links this browser to another list, or deletes this one. */
+			const moves = async () => {
+				// What a tab had no room to store, no other can tell them of. It asks to be kept open.
+				if (tabs.some(({ now: { journal: j } }) => j.isOnlyOnPage || j.isLeftOutOnPage)) return
+				const tab = tabs[forMoves() < 0.5 ? 0 : 1]
+				if (!tab) return
+				await tab.wake()
+				const isLink = forMoves() < 0.7
+				const isTold = tab.now.journal.goesIfLinked().length > 0
+				const isNotSaved = ({ id }: NudgeEvent) => !server.list.some((e) => e.id === id)
+				const comesAlong = words(standsAlone(tab.now.journal.eventsNow().filter(isNotSaved)))
+				const isSaved = onShow(replay(server.list))
+				for (const each of typed)
+					if (!isLink || isSaved.has(each) || (isTold && !comesAlong.has(each))) meant.add(each)
+				Object.assign(server, { isDown: false, losesAnswers: false })
+				const { list } = anotherList(whyIs(`It’s ${word()}`))
+				await tab.leave(isLink ? 'link' : 'delete', () => {
+					server.list = isLink ? list : []
+				})
+				if (!isLink) meant.add(`w${typed.size}x`)
+				look('moving to another list')
+			}
 			const look = (when: string, isOver = false) => {
 				const found = new Set([
 					...onShow(replay(server.list)),
@@ -358,6 +451,7 @@ it.each([0, 1, 2, 3])(
 			}
 
 			for (let i = 0; i < 22; i++) {
+				if (isMoving && forMoves() < 0.08) await moves()
 				const what = random()
 				if (what < 0.3) await here(aChange)
 				else if (what < 0.4) await here(anEnd)
@@ -400,6 +494,7 @@ it.each([0, 1, 2, 3])(
 			}
 			await pass(5 * MINUTE)
 			look('all was saved', true)
+			expect(unsavedKeys(), `history ${seed}`).toEqual([])
 			for (const { now } of tabs) expect(now.journal.status, `history ${seed}`).toBe('saved')
 			vi.mocked(Storage.prototype.setItem).mockRestore()
 			vi.mocked(Storage.prototype.removeItem).mockRestore()
@@ -407,5 +502,5 @@ it.each([0, 1, 2, 3])(
 			vi.mocked(window.removeEventListener).mockRestore()
 		}
 		expect(lost).toEqual([])
-	},
-)
+	})
+})

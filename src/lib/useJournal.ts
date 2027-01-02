@@ -3,7 +3,6 @@ import { withRealDates } from '@/core/arranging'
 import { calibrate } from '@/core/calibration'
 import type { LeftOut } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
-import { goalsIn } from '@/core/journal'
 import { CLOCK_SLACK_MS } from '@/core/limits'
 import { withoutNeverSaved } from '@/core/neverSaved'
 import { failedChecks, isWhyRefused, type WhyRefused } from '@/core/refusals'
@@ -11,9 +10,7 @@ import type { NudgeEvent } from '@/core/types'
 import type { Draft } from '@/core/untangle'
 import { appendEvents, loadJournal } from './askServer'
 import {
-	type Copy,
 	dropLeftOutHere,
-	emptyCopy,
 	isLeftOutOnlyHere,
 	keepCopy,
 	keepForOld,
@@ -29,19 +26,16 @@ import {
 	readLeft,
 	readLeftOut,
 	readLetGo,
-	readMark,
 	without,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
 import { goToLogin, needsLogin } from './needsLogin'
+import { type Copy, type Here, putTogether, type Server } from './putTogether'
 import { tryingAgain } from './tryingAgain'
 import {
 	canSend,
 	dropOldPicks,
-	inOrder,
-	lengthHad,
-	mend,
-	mendTabs,
+	goesWithList,
 	oneSave,
 	type Refusal,
 	safeReplay,
@@ -54,9 +48,9 @@ import {
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
  * app opens straight away, and are sent to the server in order. If another device saved
- * first, this catches up and replays its own unsaved changes on top. If any no longer make sense,
- * what was typed in them is put back another way, or shown (core/crossed.ts). Tabs share one local
- * copy (browserCopy.ts) and pick up each other's changes.
+ * first, this catches up and replays its own unsaved changes on top. Tabs share one local copy
+ * (browserCopy.ts) and pick up each other's changes. What becomes of each change then is all worked
+ * out in putTogether.ts: this only connects that to storage, the server and the screen.
  *
  * If the server can't be reached, it's tried again by itself (tryingAgain.ts). What it refuses stays
  * here, with the reason (core/refusals.ts).
@@ -77,7 +71,7 @@ function ours<T>(answer: T, isOurs: (answer: T) => boolean): T {
 }
 
 export function useJournal() {
-	const [cache, setCache] = useState<Copy>(emptyCopy)
+	const [cache, setCache] = useState<Copy>({ seq: 0, confirmed: [], pending: [] })
 	const [status, setStatus] = useState<SyncStatus>('loading')
 	/** Null until the server says. Nothing is sent to an AI before that. */
 	const [ai, setAi] = useState<boolean | null>(null)
@@ -92,23 +86,15 @@ export function useJournal() {
 	const [notBroughtOver, setNotBroughtOver] = useState<Draft[]>([])
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
-	const ref = useRef(cache)
-	const mark = useRef<string | null | undefined>(undefined)
+	const ref = useRef<Here>({
+		...{ ...cache, mark: undefined, wrote: null },
+		...{ rightTo: new Map(), onlyHere: new Set() },
+	})
 	// Changes the server wouldn't take. They stay on the list here, and are tried again next time
 	// Nudge is opened or come back to, and once any that are dated ahead are due.
 	const refused = useRef(new Map<string, Refusal>())
-	// Let go of by this tab. It's in storage for the others too, but that can be full, and something
-	// the server refuses would then come back from the copy kept for older versions, again and again.
-	const letGoHere = useRef(new Set<string>())
-	// Unsaved changes there was no room to store, so no other tab can have put right what crossed with
-	// them. Even once they're stored, one may have saved its own before that. So they're in here until
-	// this tab has compared them with everything on the server.
-	const unseen = useRef(new Set<string>())
 	const oneAtATime = useRef(false)
 	const sent = useRef<NudgeEvent[]>([])
-	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
-	// of date, so it's only taken again once another tab has moved it on.
-	const stale = useRef<number | null>(null)
 	const flushing = useRef(false)
 	/** Whether the whole list has been loaded, since this opened or the list was swapped. */
 	const isLoaded = useRef(false)
@@ -118,30 +104,20 @@ export function useJournal() {
 	const bringOver = useRef((_: Draft[]) => {})
 	const [again] = useState(() => tryingAgain(() => flushNow.current()))
 
-	const show = useCallback((next: Copy) => {
+	const show = useCallback((next: Here) => {
+		const before = ref.current
 		ref.current = next
-		// Another tab may have got something saved after all. Then it's here to stay, even if the server
-		// loses the list and this has to send it again.
-		if (letGoHere.current.size || refused.current.size)
-			for (const { id } of next.confirmed) {
-				letGoHere.current.delete(id)
-				refused.current.delete(id)
-			}
+		if (sameCopy(before, next)) return
+		// Another tab may have got something saved after all.
+		if (refused.current.size) for (const { id } of next.confirmed) refused.current.delete(id)
 		setCache(next)
 	}, [])
 
-	/** Which of these no other tab can have put right, now that `confirmed` is saved. */
-	const aloneIn = useCallback((events: NudgeEvent[], confirmed: NudgeEvent[]) => {
-		const saved = new Set(confirmed.map(({ id }) => id))
-		return new Set(
-			events.flatMap(({ id }) => (unseen.current.has(id) && !saved.has(id) ? [id] : [])),
-		)
-	}, [])
-
-	/** Notes which changes there was no room to store. They go if this page does. */
-	const noteUnseen = useCallback((noRoom: string[]) => {
-		for (const id of noRoom) unseen.current.add(id)
+	/** Stores what isn't saved yet. What there's no room for goes if this page does. */
+	const keepWaiting = useCallback((next: Here): Here => {
+		const noRoom = keepUnsaved(next.pending, next.rightTo)
 		setIsOnlyOnPage(noRoom.length > 0)
+		return { ...next, onlyHere: new Set(noRoom) }
 	}, [])
 
 	/** Has the person told what couldn't be put back, once, however many tabs find it. */
@@ -163,122 +139,53 @@ export function useJournal() {
 	}, [])
 
 	/**
-	 * Takes in what other tabs have done. Returns every unsaved event this browser knows of, or
-	 * null if the list was deleted or swapped. This tab has then let go of all but new goals.
+	 * Takes in what other tabs have done, and the server's list if that has just come. Returns every
+	 * unsaved event this browser knows of, or null if the list was deleted or swapped. This tab has
+	 * then let go of all but new goals.
 	 */
-	const sync = useCallback((): NudgeEvent[] | null => {
-		noticeOldTabs()
-		const before = mark.current
-		const now = readMark()
-		if (now !== undefined) mark.current = now
-		// Only a new mark means it was cleared. Storage going missing is no reason to let go.
-		if (now && before !== undefined && now !== before) {
-			const letGo = readLetGo()
-			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
-			show({ ...emptyCopy(), pending: unsavedOn([], added) })
-			stale.current = null
-			isLoaded.current = false
-			dropLeftOutHere()
-			setLeftOut([])
-			setStatus('loading')
-			setRound((n) => n + 1)
-			return null
-		}
-		const mine = ref.current
-		const stored = readCopy()
-		// This tab's own list may not have fitted when it was saved. Later changes need it to sit on.
-		if (stored.seq < mine.seq && stored.seq === stale.current) {
-			keepSaved(mark.current ?? null, mine)
-			stale.current = readCopy().seq
-		}
-		// A tab with nothing saved takes a list that has some, even from a copy that says it's at the
-		// start. Otherwise an empty server could wipe the only copy.
-		const ahead = stored.seq > mine.seq || (!mine.confirmed.length && stored.confirmed.length > 0)
-		const newer = ahead && stored.seq !== stale.current
-		const { seq, confirmed } = newer ? stored : mine
-		const letGo = readLetGo()
-		const isKept = ({ id }: NudgeEvent) => letGo.get(id) !== 'never' && !letGoHere.current.has(id)
-		const inStorage = stored.pending.filter(isKept)
-		const own = mine.pending.filter(isKept)
-		const known = [...own, ...inStorage]
-		const fits = (events: NudgeEvent[]) =>
-			unsavedOn(confirmed, dropOldPicks(confirmed, events, refused.current))
-
-		// The tab that wrote the stored copy put right whatever crossed, for every change it could see.
-		// One on the version before this put nothing right.
-		const isPutRight = !newer || stored.isPutRight
-		const alone = isPutRight ? aloneIn(own, confirmed) : new Set(own.map(({ id }) => id))
-		const isStored = new Set(inStorage.map(({ id }) => id))
-		const isOwn = new Set([...mine.confirmed, ...own].map(({ id }) => id))
-		const others = inStorage.filter(({ id }) => !isOwn.has(id))
-		// Other tabs may have made these without seeing some of what this one has: changes there was no
-		// room to store, or a list that there was none for.
-		const all = mine.confirmed.length
-		const theirs = others.map((e) => lengthHad(e, confirmed, stored.had.get(e.id) ?? all))
-		const seen = Math.min(all, ...theirs)
-		const isCrossed =
-			others.length > 0 &&
-			(seen < all || own.some(({ id }) => unseen.current.has(id) && !isStored.has(id)))
-
-		const merged = { seq, confirmed, pending: fits(isCrossed ? own : known) }
-		let { next, leftOut } = alone.size
-			? mend(mine, mine.pending, merged, alone)
-			: { next: merged, leftOut: [] }
-		if (isCrossed) {
-			const both = mendTabs(next, fits(inOrder(next.pending, inStorage)), inStorage, {
-				seen,
-				length: Math.max(...theirs),
-			})
-			next = both.next
-			leftOut = [...leftOut, ...both.leftOut]
-			// Any that didn't fit has just been dealt with, so no tab need do it again. Unless it's about
-			// something this one hasn't heard of yet.
-			const { goals } = safeReplay([...next.confirmed, ...next.pending])
-			const isWaiting = new Set(next.pending.map(({ id }) => id))
-			const done = others.filter(
-				(event) => !isWaiting.has(event.id) && goalsIn(event).every((id) => goals[id]),
-			)
-			for (const { id } of done) letGoHere.current.add(id)
-			letGoOf(done.map(({ id }) => id))
-		}
-		tell(leftOut)
-		const isKnown = new Set(known.map(({ id }) => id))
-		const mended = next.pending.filter(({ id }) => !isKnown.has(id))
-		// Those from a tab on the first version need keys here, as it may write over them. So do any of
-		// this tab's that there was no room for before.
-		noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
-		if (!sameCopy(mine, next)) show(next)
-		// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
-		if (!next.pending.length) {
-			setCouldNotSave((before) => (before.length ? [] : before))
-			setStatus((before) => (before === 'problem' ? 'saved' : before))
-		}
-		return [...known, ...mended]
-	}, [aloneIn, noteUnseen, show, tell])
-
-	/** Takes the server's word for what's saved. Unsaved events that no longer fit are dropped. */
-	const settle = useCallback(
-		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
-			// Any from other tabs that this one hasn't taken in yet stay in storage for now. They're next.
-			const isOurs = new Set(
-				[...ref.current.confirmed, ...ref.current.pending, ...confirmed].map(({ id }) => id),
-			)
-			const theirs = readCopy().pending.filter(({ id }) => !isOurs.has(id))
-			const isTheirs = new Set(theirs.map(({ id }) => id))
-			const mine = pending.filter(({ id }) => !isTheirs.has(id))
-			const kept = dropOldPicks(confirmed, mine, refused.current)
-			const merged = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
-			const { next, leftOut } = mend(ref.current, mine, merged, aloneIn(mine, confirmed))
-			tell(leftOut)
-			const waiting = new Set([...next.pending, ...theirs].map((e) => e.id))
-			const done = new Set(known.map((e) => e.id).filter((id) => !waiting.has(id)))
-			unseen.current.clear()
-			noteUnseen(keepCopy(mark.current ?? null, next, done))
-			stale.current = readCopy().seq
-			show(next)
-			if (theirs.length) sync()
+	const sync = useCallback(
+		(server?: Server): NudgeEvent[] | null => {
+			noticeOldTabs()
+			const here = ref.current
+			const stored = readCopy()
+			const { next, groups, ...done } = putTogether(here, stored, refused.current, server)
+			letGoOf(done.letGo)
+			if (done.isOtherList) {
+				show(next)
+				isLoaded.current = false
+				dropLeftOutHere()
+				setLeftOut([])
+				setIsOnlyOnPage(next.onlyHere.size > 0)
+				setStatus('loading')
+				setRound((n) => n + 1)
+				return null
+			}
+			tell(done.leftOut)
+			const mark = next.mark ?? null
+			// This tab's own list may not have fitted when it was saved. Later changes need it to sit on.
+			const isBehind = stored.seq < next.seq && stored.seq === here.wrote
+			if (server) {
+				const saved = [...groups].flatMap(([id, group]) => (group === 'saved' ? [id] : []))
+				const noRoom = keepCopy(mark, next, new Set(saved), next.rightTo)
+				setIsOnlyOnPage(noRoom.length > 0)
+				show({ ...next, onlyHere: new Set(noRoom), wrote: readCopy().seq })
+			} else {
+				const kept = keepWaiting(next)
+				const isToWrite = done.hasPutRight || isBehind
+				if (isToWrite) keepSaved(mark, next, next.rightTo)
+				show(isToWrite ? { ...kept, wrote: readCopy().seq } : kept)
+			}
+			// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
+			if (!next.pending.length) {
+				setCouldNotSave((before) => (before.length ? [] : before))
+				setStatus((before) => (before === 'problem' ? 'saved' : before))
+			}
+			const isGone = (id: string) =>
+				['saved', 'let go', 'not for this list'].includes(groups.get(id) ?? '')
+			const known = [...here.pending, ...stored.pending].filter(({ id }) => !isGone(id))
+			return [...known, ...next.pending]
 		},
-		[aloneIn, noteUnseen, show, sync, tell],
+		[keepWaiting, show, tell],
 	)
 
 	/** Loads the whole journal and puts unsaved changes on top. */
@@ -287,21 +194,9 @@ export function useJournal() {
 			await loadJournal({ data: { afterSeq: 0 } }),
 			(a) => Array.isArray(a.events) && Number.isInteger(a.seq),
 		)
-		const known = sync()
-		if (known) {
-			// All of `known`, even ones that didn't fit on the copy here: they may fit on this one.
-			// A fresh server space but a local copy: put the local copy back (say, after clearing
-			// cookies). Another tab may have started to, so the server can hold part of it already.
-			const { confirmed } = ref.current
-			const held = new Set([...confirmed, ...known].map((e) => e.id))
-			const lost = server.events.every((e) => held.has(e.id))
-			const saved = new Set(server.events.map((e) => e.id))
-			const left = lost && confirmed.some((e) => !saved.has(e.id)) ? readLeft() : []
-			const pending = lost ? [...confirmed, ...known, ...left] : known
-			settle(server.seq, server.events, pending, known)
-		}
+		if (sync()) sync({ seq: server.seq, confirmed: server.events, left: readLeft() })
 		return server
-	}, [settle, sync])
+	}, [sync])
 
 	/** Keeps only `pending` of what's unsaved. Every tab lets go of the rest. */
 	const swapPending = useCallback(
@@ -309,14 +204,15 @@ export function useJournal() {
 			const staying = new Set(pending.map(({ id }) => id))
 			const gone = ref.current.pending.filter(({ id }) => !staying.has(id))
 			if (!gone.length) return
-			const next = { ...ref.current, pending: unsavedOn(ref.current.confirmed, pending) }
-			for (const { id } of gone) letGoHere.current.add(id)
-			noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
+			const next = keepWaiting({
+				...ref.current,
+				pending: unsavedOn(ref.current.confirmed, pending),
+			})
 			letGoOf(gone.map(({ id }) => id))
 			keepForOld(next)
 			show(next)
 		},
-		[noteUnseen, show],
+		[keepWaiting, show],
 	)
 
 	/**
@@ -373,17 +269,14 @@ export function useJournal() {
 			for (const { id } of all) refused.current.set(id, { why })
 			return true
 		}
-		const known = sync()
-		if (known) {
+		if (sync()) {
 			const now = ref.current
-			if (now.seq < result.seq) {
-				settle(result.seq, [...confirmed, ...batch], now.pending, known)
-			} else {
-				settle(now.seq, now.confirmed, now.pending, known)
-			}
+			const isBehind = now.seq < result.seq
+			const saved = isBehind ? [...confirmed, ...batch] : now.confirmed
+			sync({ seq: isBehind ? result.seq : now.seq, confirmed: saved, left: [] })
 		}
 		return true
-	}, [catchUp, setAsideAhead, settle, sync])
+	}, [catchUp, setAsideAhead, sync])
 
 	/** Sends the next few. Any the server refuses are set aside, so that the rest can go. */
 	const sendWhatFits = useCallback(async () => {
@@ -404,10 +297,10 @@ export function useJournal() {
 
 	/** Loads the whole list, in turn with other tabs, and whatever the first version left here. */
 	const load = useCallback(async () => {
-		const before = mark.current
+		const before = ref.current.mark
 		const server = await oneTabAtATime(catchUp)
 		// Deleted or swapped meanwhile, so this was the one before it.
-		if (mark.current !== before) return
+		if (ref.current.mark !== before) return
 		isLoaded.current = true
 		setAi(server.ai)
 		if (server.events.length || ref.current.pending.length) return
@@ -472,7 +365,7 @@ export function useJournal() {
 	}, [flush])
 
 	/** Whether a change with this id would never come back (core/addedAgain.ts). */
-	const hasLetGo = useCallback((id: string) => letGoHere.current.has(id) || readLetGo().has(id), [])
+	const hasLetGo = useCallback((id: string) => readLetGo().has(id), [])
 
 	/** Has another go at what the server refused. */
 	const tryAgain = useCallback(() => {
@@ -491,6 +384,16 @@ export function useJournal() {
 		sync()
 		return stateNow()
 	}, [stateNow, sync])
+	/** The names of what has changes that linking to another list would lose, in any tab by now. */
+	const goesIfLinked = useCallback(() => {
+		const unsaved = sync() ?? ref.current.pending
+		const { goals } = stateNow()
+		// Opened with no connection, this tab may not have the list that another tab's change is about.
+		const nameOf = (id: string) => goals[id]?.title ?? 'Something you changed in another tab'
+		// What's still in the box goes too.
+		const inBox = readLeftOut().map(({ title }) => title)
+		return [...new Set([...goesWithList(unsaved).map(nameOf), ...inBox])]
+	}, [stateNow, sync])
 	const eventsNow = useCallback(() => [...ref.current.confirmed, ...ref.current.pending], [])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
 	const calibration = useMemo(() => calibrate(state), [state])
@@ -505,15 +408,20 @@ export function useJournal() {
 				calibration: calibrate(current),
 			})
 			if (decision.ok && decision.events.length) {
-				const next = { ...ref.current, pending: [...ref.current.pending, ...decision.events] }
-				noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
+				const { confirmed, pending, rightTo } = ref.current
+				const last = confirmed.at(-1)?.id ?? null
+				const next = keepWaiting({
+					...ref.current,
+					pending: [...pending, ...decision.events],
+					rightTo: new Map([...rightTo, ...decision.events.map(({ id }) => [id, last] as const)]),
+				})
 				keepForOld(next)
 				show(next)
 				void flush()
 			}
 			return decision
 		},
-		[flush, noteUnseen, show, sync],
+		[flush, keepWaiting, show, sync],
 	)
 
 	useEffect(() => {
@@ -538,12 +446,12 @@ export function useJournal() {
 		try {
 			while (true) {
 				local()
-				const before = mark.current
+				const before = ref.current.mark
 				const signal = AbortSignal.timeout(COPY_WAIT_MS)
 				const server = await loadJournal({ data: { afterSeq: 0 }, signal })
 				const events = withLocal(server.events, local(server.events))
 				// If the list was deleted or swapped meanwhile, what came back is the one before it.
-				if (mark.current === before) return { events, complete: true }
+				if (ref.current.mark === before) return { events, complete: true }
 			}
 		} catch (error) {
 			if (needsLogin(error)) {
@@ -619,6 +527,7 @@ export function useJournal() {
 		state,
 		stateNow,
 		latest,
+		goesIfLinked,
 		events,
 		eventsNow,
 		calibration,

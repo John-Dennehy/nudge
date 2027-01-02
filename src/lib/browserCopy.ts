@@ -1,5 +1,7 @@
 import type { LeftOut } from '@/core/crossed'
 import type { NudgeEvent } from '@/core/types'
+import type { Copy, RightTo, Stored } from './putTogether'
+import { standsAlone } from './unsaved'
 
 /**
  * The copy of the journal kept in this browser, shared by every open tab.
@@ -31,12 +33,6 @@ const LOCK = 'nudge_save'
 const LOCK_WAIT_MS = 10_000
 const GATHER_MS = 50
 
-export interface Copy {
-	seq: number
-	confirmed: NudgeEvent[]
-	pending: NudgeEvent[]
-}
-
 interface Own {
 	/** The mark it was written under. */
 	mark: string | null
@@ -44,19 +40,16 @@ interface Own {
 	shared: boolean
 	seq: number
 	confirmed: NudgeEvent[]
-	/**
-	 * Whoever wrote it put right whatever crossed. Tabs on the version before this one don't, and share
-	 * this key.
-	 */
-	isPutRight?: boolean
+	/** The ids of Stored.putRight. Not there if a tab on the version before this one wrote it. */
+	putRight?: string[]
 }
 
 interface Unsaved {
 	/** Puts events in the order they were made. */
 	n: number
 	event: NudgeEvent
-	/** How much of the saved list the tab that stored it had. */
-	had?: number
+	/** How much of the list it had been put right with when it was stored (putTogether.ts). */
+	rightTo?: RightTo
 }
 
 /**
@@ -108,13 +101,22 @@ const remove = (key: string) => attempt(() => localStorage.removeItem(key), unde
 export const readMark = () =>
 	attempt<string | null | undefined>(() => localStorage.getItem(MARK_KEY), undefined)
 
+const storedLetGo = () => new Map(read<[string, LetGo][]>(LET_GO_KEY) ?? [])
+/** Those there was no room to tell the other tabs of yet. */
+let letGoHere = new Map<string, LetGo>()
 /** Everything let go each time the copy was cleared, less any that is back on the list. */
-export const readLetGo = () => new Map(read<[string, LetGo][]>(LET_GO_KEY) ?? [])
+export const readLetGo = () => new Map([...storedLetGo(), ...letGoHere])
+
+function keepLetGo(letGo: Map<string, LetGo>) {
+	write(LET_GO_KEY, [...letGo])
+	const stored = storedLetGo()
+	letGoHere = new Map([...letGo].filter(([id, how]) => stored.get(id) !== how))
+}
 
 const eventsIn = (copy: Copy | null) => (copy ? [...copy.confirmed, ...copy.pending] : [])
 
 /** Saved events, and where the server had got to. */
-function readSaved(): Pick<Own, 'seq' | 'confirmed' | 'isPutRight'> {
+function readSaved(): Pick<Own, 'seq' | 'confirmed' | 'putRight'> {
 	const mark = readMark() ?? null
 	const own = readList<Own>(OWN_KEY)
 	if (own) return own.mark === mark ? own : emptyCopy()
@@ -131,13 +133,15 @@ function newIn(old: Copy | null): NudgeEvent[] {
 
 function readUnsaved(): Unsaved[] {
 	const letGo = readLetGo()
+	// The other tabs have to hear first, or each would store again what this one takes away, for ever.
+	if (letGoHere.size) keepLetGo(letGo)
 	return attempt(() => Object.keys(localStorage), [])
 		.filter((key) => key.startsWith(UNSAVED_PREFIX))
 		.flatMap((key) => {
 			const entry = read<Unsaved>(key)
 			if (entry && !letGo.has(entry.event.id)) return [entry]
 			// Put back by a tab that hadn't noticed the copy was cleared.
-			remove(key)
+			if (!entry || !letGoHere.has(entry.event.id)) remove(key)
 			return []
 		})
 		.sort((a, b) => a.n - b.n)
@@ -148,22 +152,22 @@ interface Old extends Copy {
 	by?: string
 }
 
-interface StoredCopy extends Copy {
-	isPutRight: boolean
-	/** How much of the saved list each unsaved change was stored with, if that's known. */
-	had: ReadonlyMap<string, number>
-}
-
-export function readCopy(): StoredCopy {
-	const { seq, confirmed, isPutRight = false } = readSaved()
+export function readCopy(): Stored {
+	const { seq, confirmed, putRight } = readSaved()
 	const unsaved = readUnsaved()
 	const old = readList<Old>(OLD_KEY)
 	const fromOld = newIn(old)
-	const pending = [...fromOld, ...unsaved.map((entry) => entry.event)]
 	// There can have been room for the whole list and not for one change, if it took the place of another.
-	const had = new Map(old?.by ? fromOld.map(({ id }) => [id, old.confirmed.length]) : [])
-	for (const { event, had: length } of unsaved) if (length !== undefined) had.set(event.id, length)
-	return { seq, confirmed, pending, isPutRight, had }
+	const all = old?.by ? (old.confirmed.at(-1)?.id ?? null) : undefined
+	return {
+		...{ mark: readMark(), seq, confirmed, letGo: readLetGo() },
+		pending: [...fromOld, ...unsaved.map(({ event }) => event)],
+		rightTo: new Map([
+			...fromOld.map(({ id }) => [id, all] as const),
+			...unsaved.map(({ event, rightTo }) => [event.id, rightTo] as const),
+		]),
+		putRight: putRight ? new Set(putRight) : null,
+	}
 }
 
 /**
@@ -209,15 +213,21 @@ export function keepLeftOut(leftOut: LeftOut[]) {
 export const keepForOld = ({ seq, confirmed, pending }: Copy) =>
 	write(OLD_KEY, { seq, confirmed, pending, by: 'own' })
 
-/** Stores what's saved, without what isn't yet. */
-export function keepSaved(mark: string | null, { seq, confirmed }: Copy) {
+/** Stores what's saved, without what isn't yet. That has been put right with it, as far as it goes. */
+export function keepSaved(
+	mark: string | null,
+	{ seq, confirmed, pending }: Copy,
+	rightTo: ReadonlyMap<string, RightTo> = new Map(),
+) {
 	const shared = attempt(() => localStorage.getItem(OLD_KEY) !== null, false)
-	write(OWN_KEY, { mark, shared, seq, confirmed, isPutRight: true } satisfies Own)
+	const last = confirmed.at(-1)?.id ?? null
+	const putRight = pending.flatMap(({ id }) => (rightTo.get(id) === last ? [id] : []))
+	write(OWN_KEY, { mark, shared, seq, confirmed, putRight } satisfies Own)
 }
 
 /** Under a key that no tab listens to: storing some of them would set the others off. */
 function hasRoomFor(events: NudgeEvent[]) {
-	const each = { key: UNSAVED_PREFIX, n: Number.MAX_SAFE_INTEGER, had: Number.MAX_SAFE_INTEGER }
+	const each = { key: UNSAVED_PREFIX, n: Number.MAX_SAFE_INTEGER, rightTo: 'x'.repeat(40) }
 	const isRoom = write(
 		ROOM_KEY,
 		events.map((event) => ({ ...each, event, id: event.id })),
@@ -230,7 +240,10 @@ function hasRoomFor(events: NudgeEvent[]) {
  * Gives any unsaved event without a key of its own one. Never removes any. Returns the ids of those
  * there was no room for, which no other tab can see.
  */
-export function keepUnsaved(pending: NudgeEvent[], had?: number): string[] {
+export function keepUnsaved(
+	pending: NudgeEvent[],
+	rightTo: ReadonlyMap<string, RightTo> = new Map(),
+): string[] {
 	const places = new Map(readUnsaved().map(({ event, n }) => [event.id, n]))
 	const held = new Set(places.keys())
 	const noRoom = new Set<string>()
@@ -247,7 +260,8 @@ export function keepUnsaved(pending: NudgeEvent[], had?: number): string[] {
 		const next = after && places.get(after.id)
 		const last = Math.max(0, ...taken.filter((n) => next === undefined || n < next))
 		const n = next === undefined ? last + 1 : (last + next) / 2
-		if (!write(UNSAVED_PREFIX + event.id, { n, event, had } satisfies Unsaved)) return [event.id]
+		const entry: Unsaved = { n, event, rightTo: rightTo.get(event.id) }
+		if (!write(UNSAVED_PREFIX + event.id, entry)) return [event.id]
 		places.set(event.id, n)
 		return []
 	})
@@ -257,14 +271,19 @@ export function keepUnsaved(pending: NudgeEvent[], had?: number): string[] {
  * Records where the server has got to and what's still unsaved, and lets go of `settled` events:
  * ones the server has saved, or that it never will. Returns the same as keepUnsaved.
  */
-export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<string>): string[] {
+export function keepCopy(
+	mark: string | null,
+	copy: Copy,
+	settled: ReadonlySet<string>,
+	rightTo?: ReadonlyMap<string, RightTo>,
+): string[] {
 	// Linking back to an earlier list brings back what was let go with it.
 	const letGo = readLetGo()
 	const back = eventsIn(copy).filter((event) => letGo.delete(event.id))
-	if (back.length) write(LET_GO_KEY, [...letGo])
-	const noRoom = keepUnsaved(copy.pending, copy.confirmed.length)
+	if (back.length) keepLetGo(letGo)
+	const noRoom = keepUnsaved(copy.pending, rightTo)
 	keepForOld(copy)
-	keepSaved(mark, copy)
+	keepSaved(mark, copy, rightTo)
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
 	return noRoom
 }
@@ -275,8 +294,10 @@ export function letGoOf(ids: readonly string[]) {
 	const letGo = readLetGo()
 	for (const id of ids) letGo.set(id, 'never')
 	// First, so that a tab that still has one can't bring it back.
-	write(LET_GO_KEY, [...letGo])
+	keepLetGo(letGo)
 	for (const id of ids) remove(UNSAVED_PREFIX + id)
+	// That may have made the room for it.
+	if (letGoHere.size) keepLetGo(letGo)
 }
 
 /** Takes note of what tabs on the first version have done to the copy they share. */
@@ -366,8 +387,8 @@ export async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
 /**
  * Deletes this browser's space or swaps it for another, then clears the copy in every tab. Waits
  * for saves under way in other tabs, so none can land afterwards. Unsaved events go too if they
- * were here when this was called, unless `takeUnsaved` takes them along: then only those a tab
- * has recorded as saved stay behind. Later ones always stay in this browser.
+ * were here when this was called, unless `takeUnsaved` takes them along. Later ones come along as
+ * well. But only what needs nothing from the old list can: changes to what was on it always go.
  *
  * Something else can answer in the server's place, such as a Wi-Fi sign-in page, and a page's own
  * `ok` is true. That fails instead, and is thrown as it came, so a refusal still looks like one.
@@ -389,18 +410,25 @@ export function leaveSpace<T extends { ok: boolean }>(
 
 function clearCopy(going: ReadonlySet<string>, how: LetGo) {
 	const { confirmed, pending } = readCopy()
-	const staying = pending.filter((event) => !going.has(event.id))
+	// Changes to what was on this list mean nothing on another, so they never stay behind.
+	const staying = standsAlone(pending.filter((event) => !going.has(event.id)))
 	// Added to what earlier clears let go: a tab from before them may still write that back.
 	const letGo = readLetGo()
-	for (const id of [...going, ...confirmed.map((event) => event.id)]) letGo.set(id, how)
+	const left = [...confirmed, ...pending].map((event) => event.id)
+	for (const id of [...going, ...left]) letGo.set(id, how)
 	for (const event of staying) letGo.delete(event.id)
 
 	keepUnsaved(staying)
 	// Before the mark, so that a tab that sees the new mark knows what went.
-	write(LET_GO_KEY, [...letGo])
-	write(MARK_KEY, crypto.randomUUID())
+	keepLetGo(letGo)
+	const mark = crypto.randomUUID()
+	const isMarked = write(MARK_KEY, mark)
 	remove(OWN_KEY)
 	remove(OLD_KEY)
 	keepLeftOut([])
-	for (const id of going) remove(UNSAVED_PREFIX + id)
+	const stays = new Set(staying.map((event) => event.id))
+	for (const id of [...going, ...left]) if (!stays.has(id)) remove(UNSAVED_PREFIX + id)
+	// Storage was full, but that will have made the room. Otherwise the other tabs would never know.
+	if (letGoHere.size) keepLetGo(letGo)
+	if (!isMarked) write(MARK_KEY, mark)
 }
