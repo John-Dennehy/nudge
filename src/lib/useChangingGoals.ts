@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
+import { mainIdOf } from '@/core/addedAgain'
 import { asMeant, wordsIn as wordsInChange } from '@/core/asTyped'
 import {
 	addAgain,
@@ -42,7 +43,9 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 		const added = newGoalIn(result.events)
 		for (const more of restOfIt(left, result.events, new Date())) dispatch(more)
 		announce('That’s back on your list.')
-		return added?.id ?? (command.type === 'edit' ? command.goalId : null)
+		// Another tab may have put the very same thing back just before.
+		const isThere = command.type === 'dump' && command.again && mainIdOf(command.again)
+		return added?.id ?? (command.type === 'edit' ? command.goalId : isThere || null)
 	}
 
 	/** Saves a change. An empty problem means it wasn't saved, and that's explained elsewhere. */

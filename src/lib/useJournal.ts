@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { withRealDates } from '@/core/arranging'
 import { calibrate } from '@/core/calibration'
-import { type LeftOut, mendCrossing } from '@/core/crossed'
+import type { LeftOut } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
-import { apply, emptyState, goalsIn, replay } from '@/core/journal'
-import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
-import type { NudgeEvent, NudgeState } from '@/core/types'
+import { CLOCK_SLACK_MS } from '@/core/limits'
+import { withoutNeverSaved } from '@/core/neverSaved'
+import { failedChecks, isWhyRefused, type WhyRefused } from '@/core/refusals'
+import type { NudgeEvent } from '@/core/types'
 import type { Draft } from '@/core/untangle'
-import { appendEvents, loadJournal, wentQuiet } from './askServer'
+import { appendEvents, loadJournal } from './askServer'
 import {
 	type Copy,
 	emptyCopy,
@@ -14,73 +16,47 @@ import {
 	keepForOld,
 	keepLeftOut,
 	keepUnsaved,
+	letGoOf,
 	noticeOldTabs,
 	oneTabAtATime,
+	onLeftOutElsewhere,
 	onOtherTab,
 	readCopy,
 	readLeft,
 	readLeftOut,
 	readLetGo,
 	readMark,
+	without,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
 import { goToLogin, needsLogin } from './needsLogin'
+import { tryingAgain } from './tryingAgain'
+import {
+	canSend,
+	dropOldPicks,
+	mend,
+	oneSave,
+	type Refusal,
+	safeReplay,
+	sameCopy,
+	unsavedOn,
+	withLocal,
+} from './unsaved'
 
 /**
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
  * app opens straight away, and are sent to the server in order. If another device saved
  * first, this catches up and replays its own unsaved changes on top. If any no longer make sense,
  * what was typed in them is put back another way, or shown (core/crossed.ts). Tabs share one local copy (browserCopy.ts) and pick up each other's changes.
+ *
+ * If the server can't be reached, it's tried again by itself (tryingAgain.ts). What it refuses stays
+ * here, with the reason (core/refusals.ts).
  */
 
-const RETRY_MS = 10_000
 const EXPIRE_EVERY_MS = 60_000
 const COPY_WAIT_MS = 15_000
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
-
-/** Re-applies unsaved changes on top of newer saved ones, keeping only those that still fit. */
-function rebase(base: NudgeState, pending: NudgeEvent[]): NudgeEvent[] {
-	const kept: NudgeEvent[] = []
-	let state = base
-	for (const event of pending) {
-		const result = apply(state, event)
-		if (result.ok) {
-			state = result.state
-			kept.push(event)
-		}
-	}
-	return kept
-}
-
-function safeReplay(events: NudgeEvent[]): NudgeState {
-	try {
-		return replay(events)
-	} catch {
-		return emptyState()
-	}
-}
-
-/**
- * Everything saved on the server plus whatever only this browser has. If the saved part no longer
- * fits together, nothing is dropped: a copy should hold too much rather than too little.
- */
-function withLocal(saved: NudgeEvent[], local: NudgeEvent[]): NudgeEvent[] {
-	const seen = new Set(saved.map((e) => e.id))
-	const extra = local.filter((e) => !seen.has(e.id) && seen.add(e.id))
-	try {
-		return [...saved, ...rebase(replay(saved), extra)]
-	} catch {
-		return [...saved, ...extra]
-	}
-}
-
-/** Unsaved changes from this tab and any others, once each, that still fit on what's saved. */
-function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[] {
-	const seen = new Set(confirmed.map((e) => e.id))
-	const fresh = pending.filter((e) => !seen.has(e.id) && seen.add(e.id))
-	return fresh.length ? rebase(safeReplay(confirmed), fresh) : []
-}
 
 /**
  * Something else can answer in the server's place, such as a Wi-Fi sign-in page. Fails the call
@@ -91,98 +67,6 @@ function ours<T>(answer: T, isOurs: (answer: T) => boolean): T {
 	return answer
 }
 
-/**
- * Which of the changes sent didn't pass the server's checks (core/events.ts), from its error: a
- * list of what's wrong and where. Nothing if it failed for any other reason, such as no connection.
- */
-function failedChecks(error: unknown): number[] {
-	try {
-		const issues = JSON.parse((error as Error).message) as { path: [string, number?] }[]
-		return issues.flatMap(({ path: [key, at] }) => (key === 'events' ? [at ?? 0] : []))
-	} catch {
-		return []
-	}
-}
-
-/**
- * Unsaved changes that can go now: not those the server refused, nor later ones to the same goals,
- * so that a goal's changes stay in order.
- */
-function canSend({ confirmed, pending }: Copy, refused: ReadonlySet<string>): NudgeEvent[] {
-	if (!pending.some((e) => refused.has(e.id))) return pending
-	const stuck = new Set<string>()
-	let state = safeReplay(confirmed)
-	return pending.filter((event) => {
-		const goals = goalsIn(event)
-		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
-		const result = waits ? null : apply(state, event)
-		if (result?.ok) state = result.state
-		// Nothing ever waits for the order of the notes.
-		else if (event.type !== 'arranged') for (const id of goals) stuck.add(id)
-		return result?.ok
-	})
-}
-
-/** As many of these as fit in one save, and always at least one. */
-function oneSave(events: NudgeEvent[], most: number): NudgeEvent[] {
-	let size = 0
-	const over = events.slice(0, most).findIndex((event, i) => {
-		size += sizeOf(event) + 2
-		return i > 0 && size > MAX_SAVE_BYTES
-	})
-	return events.slice(0, over < 0 ? most : over)
-}
-
-/**
- * Lets go of a "Doing now" the server wouldn't take, once a newer one is saved. It would otherwise
- * go on top of the newer one and win. Kept if the goal was finished since, as that may need it.
- */
-function dropOldPicks(
-	confirmed: NudgeEvent[],
-	pending: NudgeEvent[],
-	refused: ReadonlySet<string>,
-): NudgeEvent[] {
-	const newest = confirmed.filter((e) => e.type === 'agreed').at(-1)
-	if (!refused.size || !newest) return pending
-	const waiting = new Set(pending.flatMap((e) => (refused.has(e.id) ? goalsIn(e) : [])))
-	for (const e of pending) if (e.type === 'finished') waiting.delete(e.goalId)
-	return pending.filter(
-		(e) =>
-			!(
-				(e.type === 'agreed' || e.type === 'putBack') &&
-				waiting.has(e.goalId) &&
-				Date.parse(e.at) < Date.parse(newest.at)
-			),
-	)
-}
-
-/**
- * Puts back what two devices changing the same thing would have lost, and lists what it can't.
- * `had` is what this browser knew before, with `known` unsaved, and `next` is the two together.
- */
-function mend(had: Copy, known: NudgeEvent[], next: Copy): { next: Copy; leftOut: LeftOut[] } {
-	const ids = new Set([...had.confirmed, ...known].map((e) => e.id))
-	const isNews = had.confirmed.length > 0 && next.confirmed.some((e) => !ids.has(e.id))
-	if (!isNews) return { next, leftOut: [] }
-	const after = safeReplay([...next.confirmed, ...next.pending])
-	const { events, leftOut } = mendCrossing(
-		{
-			before: safeReplay(had.confirmed),
-			mine: safeReplay([...had.confirmed, ...unsavedOn(had.confirmed, known)]),
-			theirs: safeReplay(next.confirmed),
-			after,
-		},
-		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(after) },
-	)
-	return { next: { ...next, pending: [...next.pending, ...events] }, leftOut }
-}
-
-const sameCopy = (a: Copy, b: Copy) =>
-	a.seq === b.seq &&
-	a.confirmed.length === b.confirmed.length &&
-	a.pending.length === b.pending.length &&
-	a.pending.every((event, i) => event.id === b.pending[i]?.id)
-
 export function useJournal() {
 	const [cache, setCache] = useState<Copy>(emptyCopy)
 	const [status, setStatus] = useState<SyncStatus>('loading')
@@ -190,6 +74,7 @@ export function useJournal() {
 	const [ai, setAi] = useState<boolean | null>(null)
 	// What was still waiting when the server last refused something. It stays through another try.
 	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
+	const [whyRefused, setWhyRefused] = useState<ReadonlyMap<string, WhyRefused>>(new Map())
 	const [leftOut, setLeftOut] = useState<LeftOut[]>(readLeftOut)
 	const [notBroughtOver, setNotBroughtOver] = useState<Draft[]>([])
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
@@ -197,15 +82,21 @@ export function useJournal() {
 	const ref = useRef(cache)
 	const mark = useRef<string | null | undefined>(undefined)
 	// Changes the server wouldn't take. They stay on the list here, and are tried again next time
-	// Nudge is opened or come back to.
-	const refused = useRef(new Set<string>())
+	// Nudge is opened or come back to, and once any that are dated ahead are due.
+	const refused = useRef(new Map<string, Refusal>())
 	const oneAtATime = useRef(false)
 	const sent = useRef<NudgeEvent[]>([])
 	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
 	// of date, so it's only taken again once another tab has moved it on.
 	const stale = useRef<number | null>(null)
 	const flushing = useRef(false)
-	const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+	/** Whether the whole list has been loaded, since this opened or the list was swapped. */
+	const isLoaded = useRef(false)
+	/** Whether the page this is for has gone. Another has most likely taken over. */
+	const isClosed = useRef(false)
+	const flushNow = useRef(() => {})
+	const bringOver = useRef((_: Draft[]) => {})
+	const [again] = useState(() => tryingAgain(() => flushNow.current()))
 
 	const show = useCallback((next: Copy) => {
 		ref.current = next
@@ -242,6 +133,7 @@ export function useJournal() {
 			const added = ref.current.pending.filter((e) => !letGo.has(e.id))
 			show({ ...emptyCopy(), pending: unsavedOn([], added) })
 			stale.current = null
+			isLoaded.current = false
 			setLeftOut([])
 			setStatus('loading')
 			setRound((n) => n + 1)
@@ -254,7 +146,8 @@ export function useJournal() {
 		const ahead = stored.seq > mine.seq || (!mine.confirmed.length && stored.confirmed.length > 0)
 		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
-		const known = [...mine.pending, ...stored.pending]
+		const letGo = readLetGo()
+		const known = [...mine.pending, ...stored.pending].filter(({ id }) => letGo.get(id) !== 'never')
 		const merged = {
 			seq,
 			confirmed,
@@ -316,27 +209,36 @@ export function useJournal() {
 		return server
 	}, [settle, sync])
 
+	/** Keeps only `pending` of what's unsaved. Every tab lets go of the rest. */
+	const swapPending = useCallback(
+		(pending: NudgeEvent[]) => {
+			const staying = new Set(pending.map(({ id }) => id))
+			const gone = ref.current.pending.filter(({ id }) => !staying.has(id))
+			if (!gone.length) return
+			const next = { ...ref.current, pending: unsavedOn(ref.current.confirmed, pending) }
+			keepUnsaved(next.pending)
+			letGoOf(gone.map(({ id }) => id))
+			keepForOld(next)
+			show(next)
+		},
+		[show],
+	)
+
 	/**
-	 * Catches up in turn with other tabs. If the server goes quiet, tries again until it answers,
-	 * even if a later try fails outright. Being refused (401) is an answer.
+	 * Sets aside everything from a clock that was ahead, all at once. The order of the notes needn't
+	 * wait for its date: it gets a real one instead.
 	 */
-	const firstLoad = useCallback(
-		async (left: () => boolean) => {
-			let quiet = false
-			while (true) {
-				try {
-					return await oneTabAtATime(catchUp)
-				} catch (error) {
-					quiet ||= wentQuiet(error)
-					const refused = error instanceof Response && error.status === 401
-					if (!quiet || refused || left()) throw error
-					setStatus('offline')
-					await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
-					if (left()) throw error
-				}
+	const setAsideAhead = useCallback(
+		(latest: number) => {
+			const { confirmed, pending } = ref.current
+			const serverNow = latest - CLOCK_SLACK_MS
+			swapPending(withRealDates(pending, safeReplay(confirmed).arranged, serverNow, latest))
+			for (const { id, at } of ref.current.pending) {
+				const ahead = Date.parse(at) - latest
+				if (ahead > 0) refused.current.set(id, { why: 'clockAhead', fineAt: Date.now() + ahead })
 			}
 		},
-		[catchUp],
+		[swapPending],
 	)
 
 	/** Sends the next few unsaved changes. Returns false if the server refused them. */
@@ -361,11 +263,19 @@ export function useJournal() {
 				server.events.every((e, i) => e.id === confirmed[i]?.id)
 			if (result.conflict || !same) return true
 			console.warn('Nudge could not save a change:', result.reason)
+			const { latest, at, why } = result
 			// A fast clock dates every change too far ahead. Set them all aside now, not one by one.
-			const { latest } = result
-			if (latest === undefined) return false
-			for (const event of ref.current.pending)
-				if (Date.parse(event.at) > latest) refused.current.add(event.id)
+			if (latest !== undefined) {
+				setAsideAhead(latest)
+				return true
+			}
+			// A server from before it gave reasons doesn't say which of them was the problem, either.
+			const wrong = batch[at]
+			if (!wrong || !isWhyRefused(why)) return false
+			// Once the list is full, nothing else will fit.
+			const fine = new Set(batch.slice(0, at).map(({ id }) => id))
+			const all = why === 'full' ? ref.current.pending.filter(({ id }) => !fine.has(id)) : [wrong]
+			for (const { id } of all) refused.current.set(id, { why })
 			return true
 		}
 		const known = sync()
@@ -378,50 +288,91 @@ export function useJournal() {
 			}
 		}
 		return true
-	}, [catchUp, settle, sync])
+	}, [catchUp, setAsideAhead, settle, sync])
 
 	/** Sends the next few. Any the server refuses are set aside, so that the rest can go. */
 	const sendWhatFits = useCallback(async () => {
-		const setAside = (events: NudgeEvent[]) => {
-			for (const event of events) refused.current.add(event.id)
-		}
 		try {
 			if (await sendNext()) return
-			// It doesn't say which of them was the problem.
 			if (sent.current.length > 1) oneAtATime.current = true
-			else setAside(sent.current)
+			else for (const { id } of sent.current) refused.current.set(id, { why: null })
 		} catch (error) {
-			const failed = failedChecks(error).flatMap((at) => sent.current[at] ?? [])
+			const failed = [...failedChecks(error)].flatMap(([at, why]) => {
+				const event = sent.current[at]
+				return event ? [[event.id, { why }] as const] : []
+			})
 			if (!failed.length) throw error
 			console.warn('Nudge could not save a change:', error)
-			setAside(failed)
+			for (const [id, refusal] of failed) refused.current.set(id, refusal)
 		}
 	}, [sendNext])
 
+	/** Loads the whole list, in turn with other tabs, and whatever the first version left here. */
+	const load = useCallback(async () => {
+		const before = mark.current
+		const server = await oneTabAtATime(catchUp)
+		// Deleted or swapped meanwhile, so this was the one before it.
+		if (mark.current !== before) return
+		isLoaded.current = true
+		setAi(server.ai)
+		if (server.events.length || ref.current.pending.length) return
+		const all = legacyDrafts(new Date()) ?? []
+		const drafts = all.filter(({ distress }) => !distress)
+		if (drafts.length) bringOver.current(drafts)
+		setNotBroughtOver(all.filter(({ distress }) => distress))
+	}, [catchUp])
+
+	/** Says how it stands once everything that can go has gone. */
+	const wrapUp = useCallback(() => {
+		const { confirmed, pending } = ref.current
+		if (pending.length) swapPending(withoutNeverSaved(safeReplay(confirmed), pending, Date.now()))
+		const left = ref.current.pending
+		const reasons = left.flatMap(({ id, type }) => {
+			const why = refused.current.get(id)?.why
+			return why && type !== 'arranged' ? [[id, why] as const] : []
+		})
+		setWhyRefused((before) => (before.size || reasons.length ? new Map(reasons) : before))
+		setCouldNotSave((before) => (before.length || left.length ? left : before))
+		setStatus(left.length ? 'problem' : 'saved')
+		const due = left.flatMap(({ id }) => refused.current.get(id)?.fineAt ?? [])
+		if (due.length) again.at(Math.min(...due) - Date.now())
+	}, [again, swapPending])
+
+	/**
+	 * Loads the list if it hasn't been yet, then sends whatever is waiting. If the server can't be
+	 * reached, this starts again by itself later on.
+	 */
 	const flush = useCallback(async () => {
 		if (flushing.current) return
 		flushing.current = true
 		try {
-			while (canSend(ref.current, refused.current).length) {
-				setStatus('saving')
-				await oneTabAtATime(sendWhatFits)
+			for (let isReached = false; ; isReached = true) {
+				const isToLoad = !isLoaded.current && !isClosed.current
+				if (isToLoad) await load()
+				else if (canSend(ref.current, refused.current).length) {
+					// It says it's offline until something gets through, or that would come and go with each try.
+					setStatus((now) => (now === 'offline' && !isReached ? now : 'saving'))
+					await oneTabAtATime(sendWhatFits)
+				} else break
 			}
-			if (ref.current.pending.length) {
-				setCouldNotSave(ref.current.pending)
-				setStatus('problem')
-				return
-			}
-			setCouldNotSave((before) => (before.length ? [] : before))
-			setStatus('saved')
+			again.reached()
+			wrapUp()
 		} catch {
 			setStatus('offline')
-			clearTimeout(retryTimer.current)
-			retryTimer.current = setTimeout(() => void flush(), RETRY_MS)
+			// With the page gone, only what may be nowhere else is worth another try from here.
+			if (!isClosed.current || ref.current.pending.length) again.failed()
 		} finally {
 			flushing.current = false
 			oneAtATime.current = false
 		}
-	}, [sendWhatFits])
+	}, [again, load, sendWhatFits, wrapUp])
+	useEffect(() => {
+		flushNow.current = () => {
+			for (const [id, { fineAt }] of refused.current)
+				if (fineAt !== undefined && fineAt <= Date.now()) refused.current.delete(id)
+			void flush()
+		}
+	}, [flush])
 
 	/** Has another go at what the server refused. */
 	const tryAgain = useCallback(() => {
@@ -459,6 +410,10 @@ export function useJournal() {
 		},
 		[flush, show, sync],
 	)
+
+	useEffect(() => {
+		bringOver.current = (drafts) => void dispatch({ type: 'import', drafts })
+	}, [dispatch])
 
 	/**
 	 * Every event for a copy to keep, fetched afresh because another device may have saved since
@@ -498,47 +453,47 @@ export function useJournal() {
 	// Load: show the local copy at once, then catch up with the server.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new round means load again
 	useEffect(() => {
+		isClosed.current = false
 		sync()
-		let cancelled = false
-		;(async () => {
-			try {
-				const server = await firstLoad(() => cancelled)
-				if (cancelled) return
-				setAi(server.ai)
-				if (!server.events.length && !ref.current.pending.length) {
-					const all = legacyDrafts(new Date()) ?? []
-					const drafts = all.filter(({ distress }) => !distress)
-					if (drafts.length) dispatch({ type: 'import', drafts })
-					setNotBroughtOver(all.filter(({ distress }) => distress))
-				}
-				setStatus('saved')
-				void flush()
-			} catch {
-				if (!cancelled) setStatus('offline')
-			}
-		})()
+		void flush()
 		return () => {
-			cancelled = true
+			isClosed.current = true
 		}
-	}, [dispatch, firstLoad, flush, round, sync])
+	}, [flush, round, sync])
 
 	// Other tabs: show their changes here, and send any they were closed too soon to send.
 	useEffect(
 		() =>
 			onOtherTab(() => {
 				if (sync() && ref.current.pending.length) void flush()
+				// That tab may have got through.
+				else again.maybeBack()
 			}),
-		[flush, sync],
+		[again, flush, sync],
+	)
+	useEffect(
+		() =>
+			onLeftOutElsewhere((gone, more) =>
+				setLeftOut((before) => [...without(before, gone), ...without(more, before)]),
+			),
+		[],
 	)
 
 	// Coming back to Nudge tries again what was refused: a change from a fast clock is fine by then.
+	// That and a new connection are signs that the server may be back, too.
 	useEffect(() => {
 		const onVisible = () => {
-			if (document.visibilityState === 'visible' && refused.current.size) tryAgain()
+			if (document.visibilityState !== 'visible') return
+			if (refused.current.size) tryAgain()
+			else again.maybeBack()
 		}
 		document.addEventListener('visibilitychange', onVisible)
-		return () => document.removeEventListener('visibilitychange', onVisible)
-	}, [tryAgain])
+		window.addEventListener('online', again.maybeBack)
+		return () => {
+			document.removeEventListener('visibilitychange', onVisible)
+			window.removeEventListener('online', again.maybeBack)
+		}
+	}, [again, tryAgain])
 
 	// Deadlines: goals fail by themselves once their date passes.
 	useEffect(() => {
@@ -565,6 +520,7 @@ export function useJournal() {
 		gatherAll,
 		status,
 		couldNotSave,
+		whyRefused,
 		tryAgain,
 		leftOut,
 		tell,

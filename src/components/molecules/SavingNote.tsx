@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface Props {
 	/** Null when there's nothing to say, or it's said somewhere clearer. */
@@ -16,14 +16,18 @@ const WORDS = {
 const SHOW_SAVED_MS = 2500
 
 /**
- * Says that a change is being saved, then for a moment that it was. After that it can't be seen,
- * but screen readers can still find it.
+ * Says that a change is being saved, then for a moment that it was. So too when trouble that was
+ * said somewhere clearer is over. After that it can't be seen, but screen readers can still find it.
  */
 export function SavingNote({ saving }: Props) {
 	const [isShown, setIsShown] = useState(false)
 
+	const before = useRef(saving)
+
 	useEffect(() => {
-		if (saving === 'saving') setIsShown(true)
+		const isOver = before.current === null && saving === 'saved'
+		before.current = saving
+		if (saving === 'saving' || isOver) setIsShown(true)
 		if (saving !== 'saved') return
 		const timer = setTimeout(() => setIsShown(false), SHOW_SAVED_MS)
 		return () => clearTimeout(timer)

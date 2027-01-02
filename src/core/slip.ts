@@ -1,6 +1,12 @@
 import { kindOf } from './kinds'
 import type { NudgeState } from './types'
 
+/** Long enough to notice a slip. An undo from days ago would only be a puzzle (ADR 13). */
+const UNDO_MS = 60 * 60_000
+
+/** Whether something done `at` can still be undone. Not if the clock has been put back since, either. */
+export const canStillUndo = (at: number, now: number) => Math.abs(now - at) < UNDO_MS
+
 /** How something left the list, when that can be undone: see undo.ts. */
 export type GoneWith = 'done' | 'failed' | 'removed' | 'becameATask'
 

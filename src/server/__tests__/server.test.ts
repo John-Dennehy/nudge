@@ -110,6 +110,8 @@ describe('acceptBatch', () => {
 		expect(acceptBatch([], s.events, NOW)).toEqual({
 			ok: false,
 			reason: 'A change is dated in the future',
+			why: 'clockAhead',
+			at: 0,
 			latest: NOW.getTime() + 5 * 60_000,
 		})
 	})

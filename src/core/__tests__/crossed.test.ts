@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
-import { addAgain, type LeftOut, mendCrossing, withWhatTheyGave, wordsIn } from '../crossed'
+import {
+	addAgain,
+	hasMore,
+	type LeftOut,
+	mendCrossing,
+	notOnList,
+	withWhatTheyGave,
+	wordsIn,
+} from '../crossed'
 import { type Command, decide } from '../decide'
 import { apply, listGoals, openSteps, replay } from '../journal'
 import { quietProgress } from '../progress'
@@ -123,6 +131,7 @@ describe('an undo that couldn’t go in, as another device got there first', () 
 				change: { kind: 'job', patch: { relevant: WHY } },
 				instead: { patch: {} },
 				nowhere: 'undo',
+				was: id,
 			},
 		])
 		const again = addAgain(leftOut[0] as LeftOut, state, NOW) as Command
@@ -132,6 +141,27 @@ describe('an undo that couldn’t go in, as another device got there first', () 
 		const done = listGoals(after, ({ finishedAt }) => finishedAt !== null)
 		expect(done).toHaveLength(1)
 		expect(quietProgress(list, state, NOW).allTime.done).toBe(1)
+	})
+
+	it('never begins again with a step that was done on the other device, nor comes to it later', () => {
+		const { list, state, leftOut } = refused(() => {})
+		const done = listGoals(state, ({ finishedAt }) => finishedAt !== null)[0] as Goal
+		const added = [
+			...list,
+			...away(list, 'again', NOW, [addAgain(leftOut[0] as LeftOut, state, NOW) as Command]),
+		]
+		const again = open(replay(added))[0] as Goal
+		const steps: string[] = []
+		for (let i = 0; i < 6; i++) {
+			const step = openSteps(replay(added).goals, again.id)[0]
+			if (!step) break
+			steps.push(step.title)
+			added.push(
+				...away(added, `do${i}`, NOW, [{ type: 'finish', goalId: step.id, outcome: 'succeeded' }]),
+			)
+		}
+		expect(steps.length).toBeGreaterThan(1)
+		expect(steps).not.toContain(done.title)
 	})
 
 	it('has a step they named in it, unless that’s the one that’s done', () => {
@@ -641,5 +671,50 @@ describe('adding something that’s gone again', () => {
 			pace: 'twice a week',
 			patch: { relevant: WHY, dueAt },
 		})
+	})
+})
+
+describe('something finished on another device while it’s being put right here', () => {
+	const MORE = 'Before the weekend'
+	const finished = () => {
+		const { both, id } = plumber()
+		const before = [...both, ...away(both, 'both', NOW, [typeWhy(id)])]
+		const computer = away(before, 'computer', NOW, [{ type: 'remove', goalId: id }])
+		const phone = away(before, 'phone', NOW, [
+			{ type: 'edit', goalId: id, patch: { measurable: MORE } },
+		])
+		return catchUp(before, computer, phone)
+	}
+
+	it('only what was really typed is listed, and the rest still goes back with it', () => {
+		const { list, state, leftOut } = finished()
+		const [left] = leftOut as [LeftOut]
+		expect(notOnList(left, state)).toEqual(['measurable'])
+		expect(hasMore(left)).toBe(true)
+		const again = addAgain(left, state, NOW) as Command
+		const after = replay([...list, ...away(list, 'again', NOW, [again])])
+		expect(open(after)).toMatchObject([{ smart: { relevant: WHY, measurable: MORE } }])
+	})
+
+	it('is added once when two tabs add it at the same moment', () => {
+		const { list, state, leftOut } = finished()
+		const again = addAgain(leftOut[0] as LeftOut, state, NOW) as Command
+		const one = away(list, 'one', NOW, [again])
+		const two = away(list, 'two', NOW, [again])
+		expect(two.map(({ id }) => id)).toEqual(one.map(({ id }) => id))
+		// The second finds it there already.
+		expect(away([...list, ...one], 'two', NOW, [again])).toEqual([])
+		expect(open(replay([...list, ...one]))).toHaveLength(1)
+	})
+
+	it('can be added again later, if it goes again', () => {
+		const { list, state, leftOut } = finished()
+		const left = leftOut[0] as LeftOut
+		const first = [...list, ...away(list, 'one', NOW, [addAgain(left, state, NOW) as Command])]
+		const [goal] = open(replay(first)) as [Goal]
+		first.push(...away(first, 'two', NOW, [{ type: 'remove', goalId: goal.id }]))
+		const second = addAgain(left, replay(first), NOW) as Command
+		first.push(...away(first, 'three', NOW, [second]))
+		expect(open(replay(first))).toHaveLength(1)
 	})
 })

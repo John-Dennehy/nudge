@@ -182,7 +182,8 @@ test('a list that hangs and then fails while opening is still asked for again', 
 	await expect.poll(() => tries).toBe(2)
 	await page.waitForTimeout(500)
 	await expect(status(page, /^Offline/)).toBeVisible()
-	await page.clock.fastForward(10_000)
+	// It leaves longer each time.
+	await page.clock.fastForward(20_000)
 	await expect(status(page, /^Saved$/)).toBeVisible()
 	await expectOnServer(context, ['Call the bank'])
 })

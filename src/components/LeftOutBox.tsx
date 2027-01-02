@@ -1,5 +1,5 @@
 import { Button } from '@/components/atoms/Button'
-import { type LeftOut, notOnList } from '@/core/crossed'
+import { hasMore, type LeftOut, notOnList } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
 import { FIRST_STEP, type Field, LABELS } from '@/core/goalForm'
@@ -87,6 +87,11 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 							</div>
 						))}
 					</dl>
+					{hasMore(left) && (
+						<p className="max-w-3xl">
+							Add it again, and everything else you’d said about it comes back too.
+						</p>
+					)}
 					<div className="flex flex-wrap items-center gap-x-4">
 						<Button look="quiet" onClick={() => onAddAgain(left)}>
 							{left.nowhere ? 'Add it again' : 'Use this instead'}

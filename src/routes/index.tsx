@@ -72,7 +72,7 @@ function useNow(everyMs = 60_000) {
 function Goals() {
 	const stored = useJournal()
 	const { state, events, calibration, status, ai } = stored
-	const { notSaved, understood } = useNotSaved(stored.couldNotSave, state)
+	const { notSaved, understood } = useNotSaved(stored.couldNotSave, stored.whyRefused, state)
 	const kept = useKept()
 	const [announcement, announce] = useAnnouncements()
 	/** Said on the screen itself, until they do something else. */

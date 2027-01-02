@@ -1,0 +1,144 @@
+import { calibrate } from '@/core/calibration'
+import { type LeftOut, mendCrossing } from '@/core/crossed'
+import { apply, emptyState, goalsIn, replay } from '@/core/journal'
+import { MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
+import type { WhyRefused } from '@/core/refusals'
+import type { NudgeEvent, NudgeState } from '@/core/types'
+import type { Copy } from './browserCopy'
+
+/** What becomes of unsaved changes as the list moves on beneath them. All of it for useJournal.ts. */
+
+/** Re-applies unsaved changes on top of newer saved ones, keeping only those that still fit. */
+function rebase(base: NudgeState, pending: NudgeEvent[]): NudgeEvent[] {
+	const kept: NudgeEvent[] = []
+	let state = base
+	for (const event of pending) {
+		const result = apply(state, event)
+		if (result.ok) {
+			state = result.state
+			kept.push(event)
+		}
+	}
+	return kept
+}
+
+export function safeReplay(events: NudgeEvent[]): NudgeState {
+	try {
+		return replay(events)
+	} catch {
+		return emptyState()
+	}
+}
+
+/**
+ * Everything saved on the server plus whatever only this browser has. If the saved part no longer
+ * fits together, nothing is dropped: a copy should hold too much rather than too little.
+ */
+export function withLocal(saved: NudgeEvent[], local: NudgeEvent[]): NudgeEvent[] {
+	const seen = new Set(saved.map((e) => e.id))
+	const extra = local.filter((e) => !seen.has(e.id) && seen.add(e.id))
+	try {
+		return [...saved, ...rebase(replay(saved), extra)]
+	} catch {
+		return [...saved, ...extra]
+	}
+}
+
+/** Unsaved changes from this tab and any others, once each, that still fit on what's saved. */
+export function unsavedOn(confirmed: NudgeEvent[], pending: NudgeEvent[]): NudgeEvent[] {
+	const seen = new Set(confirmed.map((e) => e.id))
+	const fresh = pending.filter((e) => !seen.has(e.id) && seen.add(e.id))
+	return fresh.length ? rebase(safeReplay(confirmed), fresh) : []
+}
+
+/** Changes the server wouldn't take, by id. */
+export type Refused = ReadonlyMap<string, Refusal>
+export interface Refusal {
+	/** Null if it didn't say. */
+	why: WhyRefused | null
+	/** When it will take it, by this device's clock, if it only has a date that hasn't come yet. */
+	fineAt?: number
+}
+
+/**
+ * Unsaved changes that can go now: not those the server refused, nor later ones to the same goals,
+ * so that a goal's changes stay in order.
+ */
+export function canSend({ confirmed, pending }: Copy, refused: Refused): NudgeEvent[] {
+	if (!pending.some((e) => refused.has(e.id))) return pending
+	const stuck = new Set<string>()
+	let state = safeReplay(confirmed)
+	return pending.filter((event) => {
+		const goals = goalsIn(event)
+		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
+		const result = waits ? null : apply(state, event)
+		if (result?.ok) state = result.state
+		// Nothing ever waits for the order of the notes.
+		else if (event.type !== 'arranged') for (const id of goals) stuck.add(id)
+		return result?.ok
+	})
+}
+
+/** As many of these as fit in one save, and always at least one. */
+export function oneSave(events: NudgeEvent[], most: number): NudgeEvent[] {
+	let size = 0
+	const over = events.slice(0, most).findIndex((event, i) => {
+		size += sizeOf(event) + 2
+		return i > 0 && size > MAX_SAVE_BYTES
+	})
+	return events.slice(0, over < 0 ? most : over)
+}
+
+/**
+ * Lets go of a "Doing now" the server wouldn't take, once a newer one is saved. It would otherwise
+ * go on top of the newer one and win. Kept if the goal was finished since, as that may need it.
+ */
+export function dropOldPicks(
+	confirmed: NudgeEvent[],
+	pending: NudgeEvent[],
+	refused: Refused,
+): NudgeEvent[] {
+	const newest = confirmed.filter((e) => e.type === 'agreed').at(-1)
+	if (!refused.size || !newest) return pending
+	const waiting = new Set(pending.flatMap((e) => (refused.has(e.id) ? goalsIn(e) : [])))
+	for (const e of pending) if (e.type === 'finished') waiting.delete(e.goalId)
+	return pending.filter(
+		(e) =>
+			!(
+				(e.type === 'agreed' || e.type === 'putBack') &&
+				waiting.has(e.goalId) &&
+				Date.parse(e.at) < Date.parse(newest.at)
+			),
+	)
+}
+
+/**
+ * Puts back what two devices changing the same thing would have lost, and lists what it can't.
+ * `had` is what this browser knew before, with `known` unsaved, and `next` is the two together.
+ */
+export function mend(
+	had: Copy,
+	known: NudgeEvent[],
+	next: Copy,
+): { next: Copy; leftOut: LeftOut[] } {
+	const ids = new Set([...had.confirmed, ...known].map((e) => e.id))
+	const isNews = had.confirmed.length > 0 && next.confirmed.some((e) => !ids.has(e.id))
+	if (!isNews) return { next, leftOut: [] }
+	const after = safeReplay([...next.confirmed, ...next.pending])
+	const { events, leftOut } = mendCrossing(
+		{
+			before: safeReplay(had.confirmed),
+			mine: safeReplay([...had.confirmed, ...unsavedOn(had.confirmed, known)]),
+			theirs: safeReplay(next.confirmed),
+			after,
+		},
+		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(after) },
+	)
+	return { next: { ...next, pending: [...next.pending, ...events] }, leftOut }
+}
+
+export const sameCopy = (a: Copy, b: Copy) =>
+	a.seq === b.seq &&
+	a.confirmed.length === b.confirmed.length &&
+	a.pending.length === b.pending.length &&
+	a.pending.every((event, i) => event.id === b.pending[i]?.id)

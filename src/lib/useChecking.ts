@@ -39,10 +39,8 @@ function screenIn(checking: Checking | null, state: NudgeState) {
 export function useChecking(options: Options) {
 	const { journal, undoing, changing, isSetAside, swapScreen, announce, now } = options
 	const { state, stateNow, dispatch } = journal
-	const { checking, screen: shownScreen } = useKept()
+	const { checking, slipped, screen: shownScreen } = useKept()
 	const [news, setNews] = useState('')
-	/** Where they were when they took something off here, or made it a quick task, to go back to. */
-	const [slipped, setSlipped] = useState<{ goalId: string; checking: Checking } | null>(null)
 	const slip = undoing.slip?.goalId === slipped?.goalId ? undoing.slip : null
 	/** Why "Yes" to what they typed led back to the form. */
 	const [problem, setProblem] = useState<string | null>(null)
@@ -152,7 +150,7 @@ export function useChecking(options: Options) {
 	}
 
 	const slippedAt = (goalId: string, checking: Checking | null) =>
-		setSlipped(checking && { goalId, checking })
+		keep(() => ({ slipped: checking && { goalId, checking } }))
 
 	const start = (screens: string[][]) => {
 		setNews('')
@@ -281,7 +279,7 @@ export function useChecking(options: Options) {
 			if (!result.ok) return setNews(result.message)
 			announce(result.words)
 			const next = show({ ...slipped.checking, fixing: null, again: [result.goalId] })
-			setSlipped(null)
+			keep(() => ({ slipped: null }))
 			if (next) steps.push({ place: next.place, fixing: null })
 		},
 

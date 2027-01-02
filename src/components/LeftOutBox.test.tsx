@@ -128,3 +128,26 @@ it('offers what an undo couldn’t bring back, with what they’d said about its
 	)
 	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
 })
+
+it('lists only what was typed, and says the rest comes back too', () => {
+	const gone: LeftOut = {
+		...WHY,
+		goalId: null,
+		change: { patch: { relevant: 'The ceiling is dripping', measurable: 'It’s dry' } },
+		typed: ['measurable'],
+		instead: { patch: {} },
+		nowhere: 'removed',
+	}
+	const box = (left: LeftOut) => (
+		<LeftOutBox
+			{...{ state: emptyState(), leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }}
+		/>
+	)
+	const { rerender } = render(box(gone))
+	expect(screen.getByText(/It’s dry/)).toBeVisible()
+	expect(screen.queryByText(/The ceiling is dripping/)).toBeNull()
+	expect(screen.getByText(/everything else you’d said about it comes back too/)).toBeVisible()
+	// Nothing else to bring back, so nothing to say about it.
+	rerender(box({ ...gone, change: { patch: { measurable: 'It’s dry' } } }))
+	expect(screen.queryByText(/everything else/)).toBeNull()
+})

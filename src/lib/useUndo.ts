@@ -4,16 +4,13 @@ import { refusedAtOnce } from '@/core/crossed'
 import type { Command } from '@/core/decide'
 import { callIt } from '@/core/distress'
 import { openSteps, replay } from '@/core/journal'
-import { type GoneWith, goneWith } from '@/core/slip'
+import { canStillUndo, type GoneWith, goneWith } from '@/core/slip'
 import type { NudgeEvent, NudgeState } from '@/core/types'
 import { howItFailed, whyNotUndone } from '@/core/undo'
 import { type JustDid, type Kept, keep, keptNow } from './keptHere'
 import { withNotesBack } from './notesBack'
 import type { useJournal } from './useJournal'
 import { useKept } from './useKept'
-
-/** Long enough to notice a slip. An undo from days ago would only be a puzzle (ADR 13). */
-const UNDO_MS = 60 * 60_000
 
 const openOnly = (forms: Kept['forms']): Kept['forms'] =>
 	Object.fromEntries(Object.entries(forms).filter(([, form]) => form))
@@ -233,7 +230,7 @@ export function useUndo(
 				event.goalId === goal?.id &&
 				!justDid?.did.includes(id),
 		)
-	const isInTime = justDid !== null && now.getTime() - justDid.at < UNDO_MS
+	const isInTime = justDid !== null && canStillUndo(justDid.at, now.getTime())
 	const slip: Slip | null =
 		goal && what && isInTime && !isAnsweredElsewhere
 			? {

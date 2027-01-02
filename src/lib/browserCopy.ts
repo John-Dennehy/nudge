@@ -50,8 +50,11 @@ interface Unsaved {
 	event: NudgeEvent
 }
 
-/** Deleted for good, or left behind on a list this browser was linked away from. */
-type LetGo = 'deleted' | 'left'
+/**
+ * Deleted for good, left behind on a list this browser was linked away from, or never going to be
+ * saved as it was (`never`). Nobody is asked about the last, so other open tabs have to hear of it.
+ */
+type LetGo = 'deleted' | 'left' | 'never'
 
 export const emptyCopy = (): Copy => ({ seq: 0, confirmed: [], pending: [] })
 
@@ -185,6 +188,16 @@ export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<s
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
 }
 
+/** Lets go of unsaved changes that are never to be sent, in every tab. */
+export function letGoOf(ids: readonly string[]) {
+	if (!ids.length) return
+	const letGo = readLetGo()
+	for (const id of ids) letGo.set(id, 'never')
+	// First, so that a tab that still has one can't bring it back.
+	write(LET_GO_KEY, [...letGo])
+	for (const id of ids) remove(UNSAVED_PREFIX + id)
+}
+
 /** Takes note of what tabs on the first version have done to the copy they share. */
 export function noticeOldTabs() {
 	const mark = readMark()
@@ -223,6 +236,28 @@ export function onOtherTab(changed: () => void) {
 		clearTimeout(gathering)
 		window.removeEventListener('storage', listen)
 	}
+}
+
+/**
+ * Calls back with what another tab has shown or put away since, so that nobody is asked twice about
+ * the same words. Only what has changed: this tab may have some that there was no room to store.
+ */
+export function onLeftOutElsewhere(changed: (gone: LeftOut[], more: LeftOut[]) => void) {
+	const listen = ({ key, oldValue, newValue }: StorageEvent) => {
+		if (key !== LEFT_OUT_KEY) return
+		const [before, now] = [oldValue, newValue].map((words) =>
+			attempt(() => (JSON.parse(words ?? '[]') ?? []) as LeftOut[], []),
+		) as [LeftOut[], LeftOut[]]
+		changed(without(before, now), without(now, before))
+	}
+	window.addEventListener('storage', listen)
+	return () => window.removeEventListener('storage', listen)
+}
+
+/** Those that aren't in `others`, going by what they say. */
+export function without(all: readonly LeftOut[], others: readonly LeftOut[]): LeftOut[] {
+	const there = new Set(others.map((each) => JSON.stringify(each)))
+	return all.filter((each) => !there.has(JSON.stringify(each)))
 }
 
 /**

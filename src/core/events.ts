@@ -137,6 +137,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 		/** The goal these take the place of, when the person says it's a different kind of thing. */
 		replaces: id.optional(),
+		/** The goal this is again, when they added back something that had gone. That one stays gone. */
+		againOf: id.optional(),
 		/**
 		 * An undo. Nudge before ADR 10 can't reopen anything, so what comes back is a copy. This one
 		 * change decides all of it, so it goes in whole or not at all. The ones after it only bring that
@@ -236,6 +238,11 @@ export const eventSchema = z.discriminatedUnion('type', [
 			.int()
 			.min(0)
 			.max(MAX_NOTES - 1),
+		/**
+		 * When the order it changed was made, if there was one. It's the one thing that's sure about a
+		 * move from a clock that was days ahead: it came after that (arranging.ts).
+		 */
+		after: isoTime.optional(),
 	}),
 	z.object({
 		...base,

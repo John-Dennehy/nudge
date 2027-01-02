@@ -7,6 +7,7 @@ import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { acceptBatch } from '@/server/accept'
 import { appendEvents, loadJournal } from '@/server/journal'
+import { standInLocks } from './__tests__/standInLocks'
 import { leaveSpace } from './browserCopy'
 import { useJournal } from './useJournal'
 
@@ -31,27 +32,6 @@ type Tab = { current: ReturnType<typeof useJournal> }
 /** Tells every open tab that another one changed the copy, as the browser would. */
 const tellTabs = () =>
 	act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
-
-/**
- * Real browsers let one tab at a time talk to the server (browserCopy.ts). This one has no such
- * lock, so here's a stand-in: whoever asks for a name waits for everyone who asked before.
- */
-function standInLocks() {
-	const last = new Map<string, Promise<unknown>>()
-	return {
-		request(name: string, options: LockOptions, work: () => Promise<unknown>) {
-			const turn = (last.get(name) ?? Promise.resolve()).then(() => {
-				options.signal?.throwIfAborted()
-				return work()
-			})
-			last.set(
-				name,
-				turn.catch(() => {}),
-			)
-			return turn
-		},
-	}
-}
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -105,10 +85,13 @@ beforeEach(() => {
 	Object.defineProperty(navigator, 'locks', { value: standInLocks(), configurable: true })
 	localStorage.clear()
 	vi.resetAllMocks()
+	// At their usual speed. What a tab from one test still meant to do doesn't happen in the next.
+	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
 })
 
 afterEach(() => {
 	cleanup()
+	vi.useRealTimers()
 	vi.restoreAllMocks()
 })
 

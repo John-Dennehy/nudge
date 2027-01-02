@@ -1,3 +1,4 @@
+import { againFrom } from './addedAgain'
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { isNotForAList, saysPlainly } from './distress'
 import { apply, isOpen, listGoals } from './journal'
@@ -18,6 +19,13 @@ export interface LeftOut {
 	goalId: string | null
 	title: string
 	change: Change
+	/**
+	 * The parts that didn't go in, when `change` has everything they ever said about it as well. That's
+	 * all there, so that adding it again brings back the whole of it.
+	 */
+	typed?: Typed[]
+	/** What it was, if it's gone. */
+	was?: string
 	note?: string
 	/** What the same parts say instead. */
 	instead: Change
@@ -71,6 +79,12 @@ const asChange = (goal: Goal, parts: readonly Typed[]): Change => {
 
 const NOTHING: Change = { patch: {} }
 
+/** The parts a change says anything about. */
+const partsIn = ({ title, kind, pace, patch }: Change): Typed[] => {
+	const all = { title, kind, pace, ...patch }
+	return TYPED.filter((part) => all[part] !== undefined)
+}
+
 /**
  * Something that's gone, to add again: everything the person ever gave it that the kind they want
  * has a place for, with what they've typed since on top.
@@ -86,9 +100,12 @@ export function withWhatTheyGave(goal: Goal, change: Change): LeftOut {
 		// The first thing to do is often only its name again, and the name can change.
 		partOf(goal, part) !== goal.title
 	const before = asChange(goal, TYPED.filter(isGiven))
+	const now = partsIn(change)
 	return {
 		goalId: null,
 		title: goal.title,
+		was: goal.id,
+		...(now.length ? { typed: now } : {}),
 		change: {
 			...before,
 			...(typed.title && { title: typed.title }),
@@ -176,7 +193,7 @@ function afterRefusedUndo(
 	})
 	const alone = (change: Change): LeftOut => ({
 		...{ goalId: null, title: change.title ?? '', change: { ...change, kind: 'task' } },
-		...{ instead: NOTHING, nowhere: 'undo' },
+		...{ instead: NOTHING, nowhere: 'undo', was: goalId },
 	})
 	if (was.parentId) {
 		const change = was.status === 'removed' && typedStep(latest(was), state.goals[was.parentId])
@@ -290,7 +307,8 @@ export function mendCrossing(
 		return decision.ok
 	}
 
-	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined) => {
+	/** `typed` is what didn't go in, when `parts` has more to add back along with it. */
+	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined, typed = parts) => {
 		// The first thing to do is often only its name again.
 		const told = parts.filter((part) => part !== 'specific' || goal.smart.specific !== goal.title)
 		if (!told.length || saysPlainly(goal.title)) return
@@ -299,8 +317,11 @@ export function mendCrossing(
 		const as = told.includes('kind') ? goal : now
 		const fits = told.filter((part) => !isStillThere || hasRoomFor(as ?? goal, part))
 		const noRoom = told.filter((part) => !fits.includes(part))
+		const news = fits.filter((part) => typed.includes(part))
 		if (fits.length)
 			leftOut.push({
+				...(news.length && news.length < fits.length ? { typed: news } : {}),
+				...(isStillThere ? {} : { was: goal.id }),
 				goalId: isStillThere ? now.id : null,
 				title: isStillThere ? now.title : goal.title,
 				change: asChange(goal, fits),
@@ -351,7 +372,7 @@ export function mendCrossing(
 		const there = state.goals[goal.id]
 		const goesWithResult = isNewResult(goal) && (!there || there.status === 'removed')
 		// If it's added again it starts afresh, so everything they said about it goes too.
-		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now)
+		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now, typed)
 	}
 
 	/** A result that's put back says what was changed on the other side since, too. */
@@ -476,7 +497,10 @@ export function mendCrossing(
 	return { events, leftOut }
 }
 
-/** What of it isn't on the list. The rest may have been added since, here or in another tab. */
+/**
+ * What of it isn't on the list. The rest may have been added since, here or in another tab. Only what
+ * they'd just typed, if the rest is there to go back with it.
+ */
 export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | 'step')[] {
 	const { title, kind, pace, patch } = left.change
 	const typed = { title, kind, pace, ...patch }
@@ -485,7 +509,9 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | '
 		? sameThing(left.goalId, state, state)
 		: listGoals(state, isOpen).find((goal) => goal.title === name)
 	const isMissing = (part: Typed) =>
-		typed[part] !== undefined && (!there || partOf(there, part) !== typed[part])
+		(left.typed?.includes(part) ?? true) &&
+		typed[part] !== undefined &&
+		(!there || partOf(there, part) !== typed[part])
 	const isNoteKept = Object.values(state.goals).some(
 		(goal) => goal.title === left.title && goal.reflection?.note?.includes(left.note ?? ''),
 	)
@@ -499,15 +525,16 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | '
 	]
 }
 
+/** Whether there's more to go back with it than what didn't go in. */
+export const hasMore = ({ typed, change }: LeftOut) =>
+	typed !== undefined && partsIn(change).some((part) => !['title', 'kind', ...typed].includes(part))
+
 /**
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
  * has words, with nowhere on the list for them.
  */
-export function addAgain(
-	{ goalId, title, change, nowhere, step }: LeftOut,
-	state: NudgeState,
-	now: Date,
-): Command | null {
+export function addAgain(left: LeftOut, state: NudgeState, now: Date): Command | null {
+	const { goalId, title, change, nowhere, step } = left
 	if (nowhere === 'noRoom') return null
 	// It may have become another kind of thing since, or gone.
 	const there = goalId ? sameThing(goalId, state, state) : undefined
@@ -531,7 +558,9 @@ export function addAgain(
 		isOrdinary: true,
 		distress: null,
 	}
-	return { type: 'dump', text: '', drafts: [draft] }
+	// One from before a release may not say what it was.
+	const again = againFrom(left.was ?? goalId, left, state)
+	return { type: 'dump', text: '', drafts: [draft], again }
 }
 
 /** What a new one has no place for until it's there: its pace, and the rest of what they said about a step. */

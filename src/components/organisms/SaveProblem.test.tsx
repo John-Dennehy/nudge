@@ -6,7 +6,7 @@ import { SaveProblem } from './SaveProblem'
 
 afterEach(cleanup)
 
-const fence = { about: 'one', what: '“Paint the fence”', otherwise: 'Add it again.', isNews: true }
+const fence = { about: 'one', what: '“Paint the fence”', whatNext: 'Add it again.', isNews: true }
 
 function problem(props: Partial<ComponentProps<typeof SaveProblem>> = {}) {
 	return (
@@ -52,6 +52,19 @@ it('keeps it short beside a task being done, and still offers another try', () =
 	expect(screen.getByText('Nothing’s lost: it’s still here on this device.')).toBeInTheDocument()
 	expect(screen.queryByText(/Add it again/)).toBeNull()
 	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+})
+
+it('doesn’t say it failed when it will save by itself later, nor offer another try', async () => {
+	const early = { ...fence, isOnlyEarly: true }
+	const { rerender } = render(problem({ notSaved: early }))
+	expect(screen.getByRole('status')).toHaveTextContent('“Paint the fence” can’t be saved yet.')
+	expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+	await userEvent.click(screen.getByRole('button', { name: 'OK, got it' }))
+	expect(screen.getByRole('status')).toHaveFocus()
+	rerender(problem({ notSaved: { ...early, isNews: false } }))
+	expect(screen.getByRole('status')).toHaveTextContent(
+		'“Paint the fence” will save by itself once its date comes.',
+	)
 })
 
 it('never says sorry about a try that was for an earlier problem', async () => {
