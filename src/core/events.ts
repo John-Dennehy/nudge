@@ -137,6 +137,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 		/** The goal these take the place of, when the person says it's a different kind of thing. */
 		replaces: id.optional(),
+		/** That was only a guess, from a new name. Someone saying what kind of thing it is comes first. */
+		ifKindGuessed: z.literal(true).optional(),
 		/**
 		 * An undo. Nudge before ADR 10 can't reopen anything, so what comes back is a copy. This one
 		 * change decides all of it, so it goes in whole or not at all. The ones after it only bring that

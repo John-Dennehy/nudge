@@ -1,6 +1,6 @@
 import { calibrate } from '../calibration'
 import { type Command, type DecideContext, decide } from '../decide'
-import { emptyState, isToDo, openSteps, replay } from '../journal'
+import { emptyState, isOpen, isToDo, openSteps, replay } from '../journal'
 import type { Goal, NudgeEvent, NudgeState } from '../types'
 import { untangle } from '../untangle'
 import { replay as replayBefore75 } from './before75/journal'
@@ -47,6 +47,12 @@ export function session(start = NOW, saved: NudgeEvent[] = []) {
 		goal(title: string) {
 			const goal = Object.values(state().goals).find((g) => g.title === title)
 			if (!goal) throw new Error(`No goal called ${title}`)
+			return goal
+		},
+		/** The same, when others by that name have gone. */
+		goalNow(title: string) {
+			const goal = Object.values(state().goals).find((g) => g.title === title && isOpen(g))
+			if (!goal) throw new Error(`No open goal called ${title}`)
 			return goal
 		},
 		/** The step something bigger is waiting on. */

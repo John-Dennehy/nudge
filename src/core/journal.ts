@@ -11,8 +11,11 @@ import type {
 	Smart,
 } from './types'
 
-/** What Nudge guesses from the name of one thing to do. */
-const FROM_A_NAME = ['specific', 'measurable', 'minutes'] as const
+/** What Nudge guesses from the name of one thing to do, and guesses again from a new one. */
+export const FROM_ITS_NAME = ['specific', 'measurable', 'minutes'] as const
+
+/** The new name still goes in, and keeps what they said: see crossed.ts. */
+const KIND_IS_THEIRS = 'They have said what kind of thing it is'
 
 export type ApplyResult = { ok: true; state: NudgeState } | { ok: false; reason: string }
 
@@ -219,6 +222,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				// If another device finished the old one first, both stay: one as a result, one still to do.
 				if (!replaced || replaced.status === 'removed')
 					return fail('The goal to replace is not there')
+				if (event.ifKindGuessed && !replaced.guesses?.kind) return fail(KIND_IS_THEIRS)
 				// It's the same thing by another name, so it keeps its place and its age.
 				const arrived = order.splice(-event.goals.length)
 				order.splice(order.indexOf(replaced.id), 0, ...arrived)
@@ -382,7 +386,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (again?.dueAt && Date.parse(goal.smart.dueAt ?? '') > Date.parse(event.at))
 				return fail('Its day is still ahead')
 			// Or said how to start, how long it takes or when it's done. Then that stays.
-			const theirs = FROM_A_NAME.filter(
+			const theirs = FROM_ITS_NAME.filter(
 				(part) =>
 					again?.[part] &&
 					!goal.guesses?.[part] &&
@@ -413,6 +417,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const goal = goals[event.goalId]
 			if (!goal) return fail('Unknown goal')
 			if (goal.status !== 'split') return fail('Only a bigger job or goal changes this way')
+			const isKindGuessed = event.kind && event.guesses.kind
+			if (isKindGuessed && goal.guesses && !goal.guesses.kind) return fail(KIND_IS_THEIRS)
 			// Another device may have been told a part that this change knew only as a guess.
 			const isSignTheirs =
 				event.guesses.measurable && goal.guesses && !goal.guesses.measurable && !event.kind

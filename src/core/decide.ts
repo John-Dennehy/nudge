@@ -6,7 +6,15 @@ import { isNotForAList } from './distress'
 import { guessDue, guessLookAgain, guessParts } from './guess'
 import { dayIfWanted, isGuessedDayGone, nextGuessedDay } from './guessedDays'
 import { hearMinutes } from './ideas'
-import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
+import {
+	apply,
+	FROM_ITS_NAME,
+	isOpen,
+	isToDo,
+	listGoals,
+	openSteps,
+	withoutGuesses,
+} from './journal'
 import { isGuess, kindOf, minutesOf, partOf, type Typed } from './kinds'
 import { MAX_NOTES } from './limits'
 import { knownTask } from './smallTasks'
@@ -267,8 +275,6 @@ function stepForNewName(
 	return [{ id: ctx.newId(), at, type: 'removed', goalId: step.id, ifOpen: true }, ...next]
 }
 
-const GUESSED_FROM_ITS_NAME = ['specific', 'measurable', 'minutes'] as const
-
 /** What Nudge guessed about one thing to do, guessed again from a new name. What they gave stays. */
 function guessedForNewName(goal: Goal, { title }: Change, asked: Change, ctx: DecideContext) {
 	// Nothing changes under someone who's doing it.
@@ -284,7 +290,7 @@ function guessedForNewName(goal: Goal, { title }: Change, asked: Change, ctx: De
 		distress: null,
 	}
 	const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
-	const parts = GUESSED_FROM_ITS_NAME.filter((part) => {
+	const parts = FROM_ITS_NAME.filter((part) => {
 		if (asked.patch[part]) return false
 		if (part !== 'specific') return isGuess(goal, part)
 		// A step's name is how it starts.
@@ -294,7 +300,7 @@ function guessedForNewName(goal: Goal, { title }: Change, asked: Change, ctx: De
 		patch: Object.fromEntries(parts.map((part) => [part, smart[part]])) as EditPatch,
 		guessedAgain: Object.fromEntries(
 			parts.flatMap((part) => (guesses[part] ? [[part, guesses[part]]] : [])),
-		) as Pick<Guesses, (typeof GUESSED_FROM_ITS_NAME)[number]>,
+		) as Pick<Guesses, (typeof FROM_ITS_NAME)[number]>,
 	}
 }
 
@@ -581,7 +587,13 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
 				const goals = draftsToGoals([draft], state, ctx)
 				return check(state, [
-					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
+					event({
+						type: 'dumped',
+						text: '',
+						goals,
+						replaces: goal.id,
+						...(renamed ? { ifKindGuessed: true as const } : {}),
+					}),
 					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
 				])
 			}

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { shortName } from '@/core/shortName'
+import type { NudgeState } from '@/core/types'
 import type { useChecking } from '@/lib/useChecking'
 import { UndoSlip } from './molecules/UndoSlip'
 import { CheckThings } from './organisms/CheckThings'
@@ -8,12 +9,13 @@ import { slipWords } from './slipWords'
 
 interface Props {
 	checking: ReturnType<typeof useChecking>
+	state: NudgeState
 	/** Trouble with saving, which goes underneath so that it never moves what's being checked. */
 	saveProblem: ReactNode
 }
 
 /** What Nudge understood, one screen at a time, or the form for putting one of them right. */
-export function CheckingScreen({ checking, saveProblem }: Props) {
+export function CheckingScreen({ checking, state, saveProblem }: Props) {
 	const { fixing, slip } = checking
 	return (
 		<>
@@ -40,7 +42,7 @@ export function CheckingScreen({ checking, saveProblem }: Props) {
 						isLast={checking.isLast}
 						isMoreAfter={checking.isMoreAfter}
 						news={checking.news}
-						notice={slip && <UndoSlip words={slipWords(slip)} onUndo={checking.undo} />}
+						notice={slip && <UndoSlip words={slipWords(slip, state)} onUndo={checking.undo} />}
 						onYes={checking.yes}
 						onFix={checking.fix}
 						onLater={checking.later}

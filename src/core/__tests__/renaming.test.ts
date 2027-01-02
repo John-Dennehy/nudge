@@ -1,9 +1,14 @@
-import { expect, it } from 'vitest'
-import { toCheck } from '../checking'
-import type { Change } from '../decide'
+import { describe, expect, it } from 'vitest'
+import { slipWords } from '@/components/slipWords'
+import { isUnchecked, toCheck } from '../checking'
+import type { Change, Command } from '../decide'
+import { callIt } from '../distress'
+import { changeIn, newForm, viewForm } from '../goalForm'
 import { apply, isOpen, openSteps, replay } from '../journal'
 import { kindOf } from '../kinds'
-import type { NudgeEvent } from '../types'
+import { goneWith } from '../slip'
+import type { GoalKind, NudgeEvent } from '../types'
+import { device } from './devices'
 import { NOW, session } from './helpers'
 
 /** A new name gets a fresh guess at everything the person hasn't said themselves (ADR 10). */
@@ -150,4 +155,154 @@ it('leaves what was said on another device meanwhile', () => {
 		expect(state.goals[id]).toMatchObject({ title: to, smart: { measurable: 'Sam is happy' } })
 		expect(state.goals[id]?.guesses?.measurable).toBeUndefined()
 	}
+})
+
+describe('undoing a change of name or kind', () => {
+	const NAMES = [
+		'Buy milk',
+		'Kitchen',
+		'Learn Spanish',
+		'Decorate the bedroom',
+		'Ring the electrician',
+	]
+	const KINDS: (GoalKind | undefined)[] = [undefined, 'task', 'job', 'goal']
+	const ALL = NAMES.flatMap((from) =>
+		NAMES.flatMap((to) => KINDS.map((kind) => [from, to, kind] as const)),
+	)
+
+	// Every session here is replayed on the older rules as well, and throws if one change doesn't fit.
+	it.each(ALL)('“%s” to “%s”, picking %s, comes back on older versions too', (from, to, kind) => {
+		const s = session()
+		s.dump(`${from}\nfeed the cat`)
+		const was = s.goal(from)
+		const step = openSteps(s.state().goals, was.id)[0]?.title
+		const change = { ...(to === from ? {} : { title: to }), ...(kind ? { kind } : {}), patch: {} }
+		const did = s.run({ type: 'edit', goalId: was.id, ...change })
+		// Anything else changed where it is, and can be changed straight back.
+		if (!goneWith(was.id, s.state()) && !s.state().goals[was.id]?.replacedBy) return
+		s.undo(did)
+		const open = Object.values(s.state().goals).filter(isOpen)
+		expect(
+			open
+				.filter(({ parentId }) => !parentId)
+				.map(({ title }) => title)
+				.sort(),
+		).toEqual([from, 'Feed the cat'].sort())
+		expect(openSteps(s.state().goals, s.goalNow(from).id)[0]?.title).toBe(step)
+		// And there's nothing wrong with doing the same again.
+		s.run({ type: 'edit', goalId: s.goalNow(from).id, ...change })
+	})
+})
+
+describe('what’s said beside its undo', () => {
+	const words = (title: string | undefined, kind?: GoalKind) => {
+		const s = session()
+		s.dump('Kitchen')
+		const { id } = s.goal('Kitchen')
+		const before = s.goal('Kitchen')
+		s.run({
+			type: 'edit',
+			goalId: id,
+			...(title ? { title } : {}),
+			...(kind ? { kind } : {}),
+			patch: {},
+		})
+		const name = callIt(before, s.state())
+		return slipWords({ goalId: id, name, what: 'becameATask', isSeveral: false }, s.state())
+	}
+
+	it('goes by the new name, and not by a kind they never picked', () =>
+		expect(words('Ring the electrician')).toBe(
+			'“Ring the electrician” is one quick thing, so the old steps have gone.',
+		))
+	it('says it’s a quick task when that’s what they picked', () =>
+		expect(words(undefined, 'task')).toBe('“Kitchen” is a quick task now, so its steps have gone.'))
+})
+
+describe('the form, with a new name typed in', () => {
+	const formFor = (
+		from: string,
+		title: string,
+		rest: { minutes?: string } = {},
+		picked: GoalKind | null = null,
+	) => {
+		const s = session()
+		s.dump(from)
+		const goal = s.goal(from)
+		const step = openSteps(s.state().goals, goal.id)[0]
+		const form = { ...newForm(goal), typed: { title, ...rest }, picked }
+		const view = viewForm(goal, form, NOW, step && { step, stepForm: newForm(step) })
+		return { view, change: changeIn(goal, form).change }
+	}
+
+	it('shows nothing as picked that Nudge is about to guess again', () => {
+		const { view, change } = formFor('Buy milk', 'Cook dinner')
+		expect(view.kind?.value).toBeNull()
+		expect(view.minutes?.value).toBe('')
+		expect(view.rest.find(({ name }) => name === 'measurable')?.value).toBe('')
+		expect(view.title.trust).toBe('Nudge will guess the rest again')
+		// Leaving them empty isn't an answer.
+		expect(change).toEqual({ title: 'Cook dinner', pace: undefined, patch: {} })
+	})
+	it('does the same for a first step', () => {
+		const { view } = formFor('Kitchen', 'Ring the electrician')
+		expect([view.kind?.value, view.minutes?.value]).toEqual([null, ''])
+		expect(view.rest.find(({ isStep }) => isStep)?.value).toBe('')
+	})
+	it('keeps what they’ve picked, and everything while the name is the same', () => {
+		expect(formFor('Buy milk', 'Cook dinner', { minutes: '30' }).view.minutes?.value).toBe('30')
+		expect(formFor('Buy milk', 'Cook dinner', {}, 'task').view.kind?.value).toBe('task')
+		const same = formFor('Buy milk', 'Buy milk').view
+		expect([same.kind?.value, same.minutes?.value]).toEqual(['task', '15'])
+		expect(same.title.trust).toBeUndefined()
+	})
+})
+
+describe('a yes to what kind of thing it is, as another device renames it', () => {
+	const both = (from: string) => {
+		const s = session()
+		s.dump(from)
+		const server = [...s.events]
+		const clock = { now: NOW }
+		const goal = s.goal(from)
+		const yes: Command = {
+			type: 'confirm',
+			each: [{ goalId: goal.id, seen: { kind: kindOf(goal) } }],
+		}
+		return {
+			server,
+			yes,
+			id: goal.id,
+			kind: kindOf(goal),
+			here: device('here', server, clock),
+			there: device('there', server, clock),
+		}
+	}
+	const top = (server: NudgeEvent[]) =>
+		Object.values(replay(server).goals).filter((goal) => isOpen(goal) && !goal.parentId)
+
+	it.each([
+		['Kitchen', 'Ring the electrician'],
+		['Decorate the bedroom', 'Get fit'],
+		['Buy milk', 'Decorate the bedroom'],
+	])('“%s” stays what they said, as “%s”', (from, title) => {
+		const { server, yes, id, kind, here, there } = both(from)
+		there.act({ type: 'edit', goalId: id, title, patch: {} })
+		here.act(yes)
+		here.save(99)
+		there.save(99)
+		here.save(99)
+		expect(top(server).map((goal) => [goal.title, kindOf(goal)])).toEqual([[title, kind]])
+		expect(top(server).some(isUnchecked)).toBe(false)
+	})
+
+	it('is asked about again when the new name was there first', () => {
+		const { server, yes, id, here, there } = both('Kitchen')
+		there.act({ type: 'edit', goalId: id, title: 'Ring the electrician', patch: {} })
+		here.act(yes)
+		there.save(99)
+		here.save(99)
+		expect(top(server).map(({ title }) => title)).toEqual(['Ring the electrician'])
+		expect(top(server).every(isUnchecked)).toBe(true)
+	})
 })

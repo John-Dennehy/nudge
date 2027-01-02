@@ -29,7 +29,8 @@ interface Props<Kind extends string> {
 	title: Box
 	minutes?: Box
 	rest: Box[]
-	kind: { value: Kind; options: [Kind, string][]; isUnsure: boolean } | null
+	/** Null while a new name is about to decide it. */
+	kind: { value: Kind | null; options: [Kind, string][]; isUnsure: boolean } | null
 	aboutKind: string
 	/** What happened to it on another device or tab. */
 	status: string

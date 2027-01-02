@@ -80,6 +80,8 @@ export function undo(
 	const wasParent = main.parentId ? before.goals[main.parentId] : undefined
 	const parentAfter = main.parentId ? after.goals[main.parentId] : undefined
 	const broughtCard = parentAfter?.card?.id !== wasParent?.card?.id && parentAfter?.card?.id
+	/** Steps before what they're for. On older versions that goes with everything in it. */
+	const isInside = (id: string) => Number(wentOrCame.includes(after.goals[id]?.parentId ?? ''))
 	const neverWas = broughtUp.map(({ id, title }) => {
 		const idea = wasParent?.ideas.find((each) => each.title === title)
 		return { ...leftAt(id), ...(idea ? { idea } : {}) }
@@ -110,7 +112,9 @@ export function undo(
 				...(swappedFor ? [swappedFor] : []),
 				...(passing ? [passing.id] : []),
 				...broughtUp.filter(({ status }) => status !== 'removed').map(({ id }) => id),
-			].map(takeOff),
+			]
+				.sort((a, b) => isInside(b) - isInside(a))
+				.map(takeOff),
 			// The one being done comes last, so that it still is.
 			...[...gone]
 				.sort((a, b) => Number(isDoing(a)) - Number(isDoing(b)))

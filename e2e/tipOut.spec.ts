@@ -557,9 +557,17 @@ test.describe('checking', () => {
 		await tipOut(page, 'kitchen')
 		await expect(page.getByText(/jot down what needs doing/)).toBeVisible()
 		await notQuite(page).click()
+		await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
 		await page.getByLabel('What is it?').fill('Ring the electrician')
+		// What was guessed from the old name isn't shown as something they'd picked.
+		await expect(page.getByText('Nudge will guess the rest again')).toBeVisible()
+		await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
 		await thatsBetter(page).click()
 		await expect(named(page, 'Ring the electrician')).toBeVisible()
+		await expect(
+			page.getByText(/“Ring the electrician” is one quick thing, so the old/),
+		).toBeVisible()
+		await expect(page.getByText(/“Kitchen” is a quick task/)).toHaveCount(0)
 		await expect(page.getByText(/jot down what needs doing/)).toHaveCount(0)
 		await page.getByRole('button', { name: 'More about this' }).click()
 		await expect(page.getByText('Done when: the call is made')).toBeVisible()

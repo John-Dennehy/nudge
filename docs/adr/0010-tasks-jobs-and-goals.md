@@ -42,6 +42,7 @@ No database change. Everything new is an optional addition to the journal:
 - a goal's `kind`, `guesses`, `pace` and `ideas` (later steps from the AI)
 - `auto` on `asked` and `answered`: Nudge answered its own question to bring up a next step
 - `replaces` on `dumped`: something became another kind of thing, and keeps its place
+- `ifKindGuessed` on `dumped`: that kind was guessed from a new name, so it doesn't count if they'd said the kind on another device. Only the new name does
 - `ifOpen` and `replacedBy` on `removed`: Nudge tidied it away itself, so a result from another device stays, and nothing goes unless what replaces it is there
 - `isOrdinary` on a goal or a change to its name: the person said those words meant something ordinary ([ADR 11](0011-not-for-a-list.md))
 - two new events, which the older version skips:

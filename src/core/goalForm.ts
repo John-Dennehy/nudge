@@ -1,7 +1,7 @@
 import { type LeftOut, withWhatTheyGave } from './crossed'
 import { describeDue, fromDateInput, toDateInput } from './dates'
 import type { Change } from './decide'
-import { isOpen } from './journal'
+import { FROM_ITS_NAME, isOpen } from './journal'
 import { isGuess, KIND_NAMES, kindOf } from './kinds'
 import { MAX_TEXT } from './limits'
 import type { EditPatch, Goal, GoalKind, Part } from './types'
@@ -158,7 +158,8 @@ export interface FormView {
 	/** How long it takes, or its first step does. */
 	minutes?: Box
 	rest: Box[]
-	kind: { value: GoalKind; options: [GoalKind, string][]; isUnsure: boolean } | null
+	/** Null while a new name is about to decide it. */
+	kind: { value: GoalKind | null; options: [GoalKind, string][]; isUnsure: boolean } | null
 	/** What picking another kind would do. Said before saving, so it's never a surprise. */
 	aboutKind: string
 	/** What happened to it on another device or tab. */
@@ -168,6 +169,7 @@ export interface FormView {
 export const FIRST_STEP = 'First small step'
 const TO_BEGIN = 'Minutes to begin'
 
+const FROM_THE_NEW_NAME = 'Nudge will guess the rest again'
 const GUESS = { fair: 'Nudge’s guess', unsure: 'Nudge isn’t sure' }
 const GONE = { removed: 'This has come off your list.', finished: 'This has finished.' }
 /** How it went, if it isn't on the list any more. */
@@ -189,6 +191,19 @@ function saidSince(goal: Goal, form: Form, name: Field, now: Date): string | nul
 }
 
 /**
+ * What a new name in the form will have Nudge guess again. Those are left empty, as what it guessed
+ * from the old name would look like something they'd picked. Nothing changes once it's under way.
+ */
+function guessedAgain(goal: Goal, form: Form): (part: Part) => boolean {
+	const isRenamed = isTypedIn(goal, form, 'title') && !goal.startedAt
+	return (part) => {
+		if (!isRenamed || !isGuess(goal, part)) return false
+		if (part === 'kind') return !form.picked && !goal.parentId && !goal.stepsDone.length
+		return FROM_ITS_NAME.some((each) => each === part) && !isTypedIn(goal, form, part)
+	}
+}
+
+/**
  * Everything in the form for a goal, filled in with what it says now. Another device or tab can
  * change the goal while this is open. Boxes nobody has typed in follow along.
  */
@@ -198,17 +213,33 @@ export function viewForm(
 	now: Date,
 	first?: { step: Goal; stepForm: Form },
 ): FormView {
+	const isAgain = guessedAgain(goal, form)
+	/** A step that Nudge thought of goes by the name of what it's for. */
+	const isStepAgain =
+		first !== undefined &&
+		isTypedIn(goal, form, 'title') &&
+		!first.step.startedAt &&
+		isGuess(first.step, 'specific') &&
+		isGuess(first.step, 'measurable') &&
+		!hasTyped(first.step, first.stepForm)
 	const box = (of: Goal, its: Form, name: Field, label: string): Box => {
 		const was = inBoxes(of)
-		const trust = name === 'title' || isTypedIn(of, its, name) ? undefined : of.guesses?.[name]
+		const isLeft = name !== 'title' && !isTypedIn(of, its, name)
+		const isToCome =
+			of === goal
+				? isLeft && isAgain(name)
+				: isStepAgain && (name !== 'minutes' || isGuess(of, name))
+		const guess = isLeft && !isToCome ? of.guesses?.[name] : undefined
+		const isNewName = of === goal && name === 'title' && (isAgain('kind') || isAgain('measurable'))
+		const trust = isNewName ? FROM_THE_NEW_NAME : guess && GUESS[guess]
 		const most = Math.max(MOST_MINUTES, of.smart.minutes ?? 0)
 		return {
 			name,
 			isStep: of !== goal,
 			label,
-			value: its.typed[name] ?? was[name],
+			value: isToCome ? '' : (its.typed[name] ?? was[name]),
 			isTyped: its.typed[name] !== undefined,
-			...(trust ? { trust: GUESS[trust] } : {}),
+			...(trust ? { trust } : {}),
 			news: saidSince(of, its, name, now),
 			...(name === 'minutes' ? { type: 'number', range: { min: 1, max: most } } : {}),
 			...(name === 'dueAt' ? { type: 'date' } : {}),
@@ -265,7 +296,7 @@ export function viewForm(
 		kind: goal.parentId
 			? null
 			: {
-					value: kind,
+					value: isAgain('kind') ? null : kind,
 					options: Object.entries(KIND_NAMES) as [GoalKind, string][],
 					isUnsure: goal.guesses?.kind === 'unsure',
 				},

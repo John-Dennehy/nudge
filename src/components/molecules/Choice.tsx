@@ -8,7 +8,8 @@ export function Choice<T extends string>({
 	onChange,
 }: {
 	label: string
-	value?: T
+	/** Null or left out when none of them is picked. */
+	value?: T | null
 	options: [T, string][]
 	onChange: (v: T) => void
 }) {
