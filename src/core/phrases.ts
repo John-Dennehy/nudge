@@ -4,7 +4,6 @@ import {
 	couldBeIn,
 	FIRST_WORD,
 	GAP,
-	hasMore,
 	inSmallLetters,
 	writeFirstWord,
 	writeOut,
@@ -73,25 +72,28 @@ export function nameFinder(lists: string[]) {
 
 /** Sorts phrases by how they begin. What comes back finds the few that could begin with a word. */
 function byFirstWord<Phrase>(phrases: Phrase[], patternOf: (phrase: Phrase) => string) {
-	const whole = new Map<string, Set<Phrase>>()
-	const starts = new Map<string, Set<Phrase>>()
-	for (const phrase of phrases)
+	/** The place of each phrase in the list, by its first word. */
+	const whole = new Map<string, number[]>()
+	const starts = new Map<string, number[]>()
+	for (const [place, phrase] of phrases.entries())
 		for (const written of writeFirstWord(patternOf(phrase))) {
-			const [words = ''] = written.split(GAP)
+			const gap = written.indexOf(GAP)
+			const words = gap < 0 ? written : written.slice(0, gap)
 			const [first = ''] = FIRST_WORD.exec(words) ?? []
 			// With nothing after it, there could be more of the word: "griev" is how "grieving" starts.
-			const sorted = hasMore(words) ? whole : starts
-			sorted.set(first, (sorted.get(first) ?? new Set()).add(phrase))
+			const sorted = words.length > first.length ? whole : starts
+			const before = sorted.get(first)
+			if (before) before.push(place)
+			else sorted.set(first, [place])
 		}
-	const order = new Map(phrases.map((phrase, place) => [phrase, place]))
 	return (words: Iterable<string>): Phrase[] => {
-		const found = new Set<Phrase>()
+		const found = new Set<number>()
 		for (const word of words) {
-			for (const phrase of whole.get(word) ?? []) found.add(phrase)
+			for (const place of whole.get(word) ?? []) found.add(place)
 			for (let end = 0; end <= word.length; end++)
-				for (const phrase of starts.get(word.slice(0, end)) ?? []) found.add(phrase)
+				for (const place of starts.get(word.slice(0, end)) ?? []) found.add(place)
 		}
-		return [...found].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+		return [...found].sort((a, b) => a - b).map((place) => phrases[place] as Phrase)
 	}
 }
 
@@ -244,6 +246,7 @@ export function wholePhrases<Known extends { fits: Whole }>(all: Known[]) {
 		return sorted()(words.match(FIRST_WORD) ?? ['']).find(({ known, phrase, parts, after }) => {
 			if (!couldBe(phrase) || known.fits.unless?.test(words)) return false
 			const ends = readAll(parts(), words, [0])
+			if (!ends.length) return false
 			return ends.includes(words.length) || readAll(after(), words, ends).includes(words.length)
 		})?.known
 	})

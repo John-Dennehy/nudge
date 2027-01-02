@@ -20,6 +20,7 @@ Everything was kept as the same kind of goal. "Get fit" became a 15-minute task 
 | On a note  | Yes                        | Only its step                    | Only its step                                    |
 - A step is a quick task with a `parentId`.
 - Where the rules can't tell, a bigger job starting with "Jot down what needs doing" is the modest guess, marked unsure.
+- First steps for something bigger go by the whole phrase (`src/core/playbooks.ts`), as they do for quick tasks ([ADR 13](0013-doing-it-and-undo.md)). One word of it isn't enough: "Write off the car" isn't writing. A phrase Nudge doesn't know gets the modest guess above, and so does anything sad.
 
 **What was guessed is recorded.** `guesses` lists each guessed part as `fair` or `unsure`. A part that isn't listed came from the person. A guessed date is never urgent, never counted as "more due today", and never hurries a step.
 
@@ -41,6 +42,7 @@ No database change. Everything new is an optional addition to the journal:
 - a goal's `kind`, `guesses`, `pace` and `ideas` (later steps from the AI)
 - `auto` on `asked` and `answered`: Nudge answered its own question to bring up a next step
 - `replaces` on `dumped`: something became another kind of thing, and keeps its place
+- `ifKindGuessed` on `dumped`: that kind was guessed from a new name, so it doesn't count if they'd said the kind on another device. Only the new name does
 - `ifOpen` and `replacedBy` on `removed`: Nudge tidied it away itself, so a result from another device stays, and nothing goes unless what replaces it is there
 - `isOrdinary` on a goal or a change to its name: the person said those words meant something ordinary ([ADR 11](0011-not-for-a-list.md))
 - two new events, which the older version skips:

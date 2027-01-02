@@ -6,7 +6,16 @@ import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
 import { isNotForAList } from './distress'
 import { guessDue, guessLookAgain, guessParts } from './guess'
 import { dayIfWanted, isGuessedDayGone, nextGuessedDay } from './guessedDays'
-import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
+import { hearMinutes } from './ideas'
+import {
+	apply,
+	FROM_ITS_NAME,
+	isOpen,
+	isToDo,
+	listGoals,
+	openSteps,
+	withoutGuesses,
+} from './journal'
 import { isGuess, kindOf, minutesOf, partOf, type Typed } from './kinds'
 import { MAX_NOTES } from './limits'
 import { knownTask } from './smallTasks'
@@ -25,6 +34,7 @@ import type {
 	EditPatch,
 	Goal,
 	GoalKind,
+	Guesses,
 	NewGoal,
 	NudgeEvent,
 	NudgeState,
@@ -267,23 +277,57 @@ function stepForNewName(
 	return [{ id: ctx.newId(), at, type: 'removed', goalId: step.id, ifOpen: true }, ...next]
 }
 
-/** How to start, guessed again from a new name, unless the person said how. */
-function startForNewName(goal: Goal, { title }: Change, asked: Change, ctx: DecideContext) {
-	const isNudges = isGuess(goal, 'specific') || goal.smart.specific === goal.title
-	if (!title || !goal.guesses || !isNudges || asked.patch.specific) return null
-	// A step's name is how it starts, and nothing changes under someone who's doing it.
-	if (goal.parentId || goal.startedAt) return null
+/** What Nudge guessed about one thing to do, guessed again from a new name. What they gave stays. */
+function guessedForNewName(goal: Goal, { title }: Change, asked: Change, ctx: DecideContext) {
+	// Nothing changes under someone who's doing it.
+	if (!title || !goal.guesses || goal.startedAt) return null
+	const minutes = hearMinutes(title)
 	const draft: Draft = {
 		title,
 		kind: 'task',
 		kindIs: 'fair',
-		said: {},
+		said: minutes ? { minutes } : {},
 		hunches: {},
 		steps: [],
 		distress: null,
 	}
 	const { smart, guesses } = guessParts(draft, ctx.now, ctx.calibration)
-	return { specific: smart.specific ?? title, trust: guesses.specific }
+	const parts = FROM_ITS_NAME.filter((part) => {
+		if (asked.patch[part]) return false
+		if (part !== 'specific') return isGuess(goal, part)
+		// A step's name is how it starts.
+		return !goal.parentId && (isGuess(goal, part) || goal.smart.specific === goal.title)
+	})
+	return {
+		patch: Object.fromEntries(parts.map((part) => [part, smart[part]])) as EditPatch,
+		guessedAgain: Object.fromEntries(
+			parts.flatMap((part) => (guesses[part] ? [[part, guesses[part]]] : [])),
+		) as Pick<Guesses, (typeof FROM_ITS_NAME)[number]>,
+	}
+}
+
+/**
+ * What kind of thing a new name makes it: "Kitchen" was a bigger job, and "Ring the electrician"
+ * isn't. Null if it stays what it is, as it does once the person has said so or has begun.
+ */
+function kindForNewName(
+	goal: Goal,
+	{ title, kind, patch, pace }: Change,
+	state: NudgeState,
+	comfortMinutes: number,
+): Pick<Draft, 'kind' | 'kindIs'> | null {
+	if (!title || kind || goal.parentId || goal.startedAt || !isGuess(goal, 'kind')) return null
+	const was = kindOf(goal)
+	// How long a quick task takes, or how often for a goal, says what kind of thing it is too.
+	if (was === 'task' && (patch.minutes || !isGuess(goal, 'minutes'))) return null
+	if (was === 'goal' && (pace || !isGuess(goal, 'pace'))) return null
+	const steps = Object.values(state.goals).filter(({ parentId }) => parentId === goal.id)
+	if (goal.stepsDone.length || steps.some((step) => step.startedAt || step.finishedAt)) return null
+	const guess = guessKind(title, comfortMinutes)
+	// The AI may have known better, and a small change to the name is no reason to doubt it.
+	const isNoNews = !guess.isSure && guess.kind === guessKind(goal.title, comfortMinutes).kind
+	if (guess.kind === was || isNoNews) return null
+	return { kind: guess.kind, kindIs: guess.isSure ? 'fair' : 'unsure' }
 }
 
 export function decide(state: NudgeState, command: Command, ctx: DecideContext): Decision {
@@ -555,35 +599,53 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			const change = whatChanged(goal, command)
 			if (change.patch.dueAt && Date.parse(change.patch.dueAt) <= ctx.now.getTime())
 				return no(PASSED_DAY)
-			const { title, patch, kind, pace } = change
+			const { title, patch, pace } = change
+			const renamed = kindForNewName(goal, change, state, ctx.calibration.comfortMinutes)
+			const kind = change.kind ?? renamed?.kind
+			const kindIs = renamed?.kindIs ?? 'theirs'
 			if (!title && !kind && !pace && !Object.keys(patch).length) return { ok: true, events: [] }
 
 			const isSplit = goal.status === 'split'
 			if (kind && (kind === 'task' || !isSplit)) {
-				const draft = asAnotherKind(goal, change, kind, ctx.now)
+				const draft = asAnotherKind(goal, change, { kind, kindIs }, ctx.now)
 				// A quick task has no steps, so what they said about the open one goes to the task.
 				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
-				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
+				// Unless they've just said otherwise. The first thing to do isn't in the draft's own words.
+				const { specific } = command.patch
+				if (step)
+					draft.said = {
+						...whatIsTheirsInStep(step),
+						...(specific ? { specific } : {}),
+						...draft.said,
+					}
 				const made = draftsToGoals([draft], state, ctx)
 				const goals = pace && kind === 'goal' ? withTheirPace(made, pace) : made
 				return check(state, [
-					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
+					event({
+						type: 'dumped',
+						text: '',
+						goals,
+						replaces: goal.id,
+						...(renamed ? { ifKindGuessed: true as const } : {}),
+					}),
 					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
 				])
 			}
 			if (isSplit) {
-				const reshaped = event(reshape(goal, change, ctx))
+				const reshaped = event(reshape(goal, { ...change, ...(kind ? { kind } : {}) }, kindIs, ctx))
 				const another = title ? stepForNewName : kind ? betterStep : () => []
 				return check(state, [reshaped, ...another(state, reshaped, goal.id, ctx)])
 			}
-			const start = startForNewName(goal, change, command, ctx)
+			const again = guessedForNewName(goal, change, command, ctx)
 			return check(state, [
 				event({
 					type: 'edited',
 					goalId: goal.id,
 					...newName(change),
-					patch: start ? { ...patch, specific: start.specific } : patch,
-					...(start?.trust ? { guessedAgain: { specific: start.trust } } : {}),
+					patch: { ...patch, ...again?.patch },
+					...(again && Object.keys(again.guessedAgain).length
+						? { guessedAgain: again.guessedAgain }
+						: {}),
 				}),
 			])
 		}
@@ -732,24 +794,39 @@ const newName = ({ title, isOrdinary }: Change) =>
 	title ? { title, ...(isOrdinary ? { isOrdinary } : {}) } : {}
 
 /** A change to something bigger. Between a job and a long-term goal, only what was guessed moves. */
-function reshape(goal: Goal, asked: Change, { now, calibration }: DecideContext): EventBody {
+function reshape(
+	goal: Goal,
+	asked: Change,
+	kindIs: Draft['kindIs'],
+	{ now, calibration }: DecideContext,
+): EventBody {
 	const { title = goal.title, patch, kind = kindOf(goal), pace } = asked
 	const given = [...Object.keys(patch), ...(pace ? ['pace'] : [])]
 	const change = { type: 'reshaped' as const, goalId: goal.id }
 	const renamed = newName(asked)
-	if (kind === 'task' || kind === kindOf(goal)) {
-		const guesses = withoutGuesses(goal.guesses, given) ?? {}
-		return { ...change, ...renamed, ...(pace ? { pace } : {}), patch, guesses }
-	}
-	const said = { ...whatIsTheirs(goal), ...patch }
 	const draft: Draft = {
 		title,
 		kind,
-		kindIs: 'theirs',
-		said,
+		kindIs,
+		said: { ...whatIsTheirs(goal), ...patch },
 		hunches: {},
 		steps: [],
 		distress: null,
+	}
+	if (kind === 'task' || kind === kindOf(goal)) {
+		const guesses = withoutGuesses(goal.guesses, given) ?? {}
+		const again =
+			asked.title && guesses.measurable
+				? guessParts({ ...draft, said: {} }, now, calibration)
+				: undefined
+		const sign = again && { measurable: again.smart.measurable }
+		return {
+			...change,
+			...renamed,
+			...(pace ? { pace } : {}),
+			patch: { ...patch, ...sign },
+			guesses: again ? { ...guesses, measurable: again.guesses.measurable } : guesses,
+		}
 	}
 	const parts = guessParts(draft, now, calibration)
 	const newPace = pace ?? parts.pace
@@ -795,11 +872,18 @@ function whatIsTheirsInStep(step: Goal): Partial<Smart> {
 }
 
 /** The same thing, started afresh as a different kind, with what the person said kept. */
-function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): Draft {
+function asAnotherKind(
+	goal: Goal,
+	change: Change,
+	{ kind, kindIs }: Pick<Draft, 'kind' | 'kindIs'>,
+	now: Date,
+): Draft {
 	const { title, patch } = change
 	const { dueAt, ...theirs } = whatIsTheirs(goal)
 	const stillAhead = dueAt && Date.parse(dueAt) > now.getTime() ? { dueAt } : {}
-	const { specific, minutes, ...changed } = patch
+	const { specific, minutes: given, ...changed } = patch
+	const minutes =
+		given ?? (title && kind === 'task' ? (hearMinutes(title) ?? undefined) : undefined)
 	const said = { ...theirs, ...stillAhead, ...changed }
 	// Nobody knew which parts of an older goal were guesses, so they stay, as guesses.
 	const { measurable, relevant } = goal.smart
@@ -813,7 +897,7 @@ function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): D
 	return {
 		title: name,
 		kind,
-		kindIs: 'theirs',
+		kindIs,
 		said: kind === 'task' && minutes ? { ...said, minutes } : said,
 		theirStep: stepFrom(name, step, step === name ? null : minutes),
 		hunches: older,

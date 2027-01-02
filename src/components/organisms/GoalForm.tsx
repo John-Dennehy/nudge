@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '@/components/atoms/Button'
 import { Answer } from '@/components/molecules/Answer'
 import { Choice } from '@/components/molecules/Choice'
@@ -28,7 +29,8 @@ interface Props<Kind extends string> {
 	title: Box
 	minutes?: Box
 	rest: Box[]
-	kind: { value: Kind; options: [Kind, string][]; isUnsure: boolean } | null
+	/** Null while a new name is about to decide it. */
+	kind: { value: Kind | null; options: [Kind, string][]; isUnsure: boolean } | null
 	aboutKind: string
 	/** What happened to it on another device or tab. */
 	status: string
@@ -85,6 +87,12 @@ export function GoalForm<Kind extends string>({
 			aboutKind !== '' ||
 			rest.some(({ isTyped }) => isTyped),
 	)
+	/** The link they pressed has gone, so the keyboard carries on from what it opened. */
+	const more = useRef<HTMLDivElement>(null)
+	const openMore = () => {
+		flushSync(() => setIsMoreOpen(true))
+		more.current?.focus()
+	}
 	useEffect(() => {
 		if (startsInName) form.current?.querySelector<HTMLElement>('[data-starts-here]')?.focus()
 	}, [startsInName])
@@ -140,7 +148,14 @@ export function GoalForm<Kind extends string>({
 						/>
 					))}
 				{isMoreOpen ? (
-					<>
+					// biome-ignore lint/a11y/useSemanticElements: a fieldset would box in the fieldsets inside it
+					<div
+						ref={more}
+						role="group"
+						aria-label="Everything else"
+						tabIndex={-1}
+						className="space-y-5"
+					>
 						{kind && (
 							<Choice
 								label={`What kind of thing is it?${kind.isUnsure ? ' Nudge isn’t sure.' : ''}`}
@@ -153,9 +168,9 @@ export function GoalForm<Kind extends string>({
 						<div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
 							{rest.map((box) => answer(box))}
 						</div>
-					</>
+					</div>
 				) : (
-					<Button look="link" onClick={() => setIsMoreOpen(true)}>
+					<Button look="link" onClick={openMore}>
 						Change something else
 					</Button>
 				)}

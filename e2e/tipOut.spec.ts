@@ -488,6 +488,91 @@ test.describe('checking', () => {
 		await expect(list(page).getByRole('button', { name: /^(?:Bathroom|Call mum)/ })).toHaveCount(2)
 	})
 
+	for (const [slip, slipOn] of [
+		[
+			'“Forget this one”',
+			async (page: Page) => page.getByRole('button', { name: 'Forget this one' }).click(),
+		],
+		[
+			'making it a quick task',
+			async (page: Page) => {
+				await page.getByRole('button', { name: 'Change something else' }).click()
+				await page.getByRole('form').getByText('A quick task', { exact: true }).click()
+				await thatsBetter(page).click()
+			},
+		],
+	] as const)
+		for (const isMoreAfter of [true, false])
+			test(`after “Undo” of ${slip}${isMoreAfter ? '' : ' on the last one'}, every press of Back does something`, async ({
+				page,
+			}) => {
+				await page.goto('/progress')
+				await page.getByRole('link', { name: 'Today' }).click()
+				await tipOut(page, isMoreAfter ? 'bathroom\nkitchen\ngarage' : 'bathroom\nkitchen')
+				await expect(named(page, 'Bathroom')).toBeVisible()
+				await aMoment(page)
+				await yes(page).click()
+				await expect(named(page, 'Kitchen')).toBeVisible()
+				await aMoment(page)
+				await notQuite(page).click()
+				await aMoment(page)
+				await slipOn(page)
+				await aMoment(page)
+				await page.getByRole('button', { name: 'Undo' }).click()
+				await expect(named(page, 'Kitchen')).toBeVisible()
+				await aMoment(page)
+				await page.goBack()
+				// Only forgetting the last one leads home. Another kind has new guesses to check first.
+				if (isMoreAfter || slip === 'making it a quick task') {
+					await expect(named(page, 'Bathroom')).toBeVisible()
+					await page.goBack()
+				}
+				await expect(fancy(page)).toBeVisible()
+				await page.goBack()
+				await expect(page).toHaveURL(/progress/)
+			})
+
+	test('“Change something else” takes the keyboard on to what it opened', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, 'call mum')
+		await notQuite(page).click()
+		await page.getByRole('button', { name: 'Change something else' }).press('Enter')
+		await expect(page.getByRole('group', { name: 'Everything else' })).toBeFocused()
+		await page.keyboard.press('Tab')
+		await expect(
+			page.getByRole('group', { name: 'Everything else' }).locator(':focus'),
+		).toHaveCount(1)
+	})
+
+	test('a goal that’s clear is checked with the rest', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, 'get fit\nlearn some spanish\nbuy milk\ncall mum')
+		await expect(question(page)).toHaveText('Are these right?')
+		for (const name of ['Get fit', 'Learn some spanish', 'Buy milk'])
+			await expect(page.getByRole('button', { name: `Change ${name}` })).toBeVisible()
+	})
+
+	test('a new name gets new guesses, and keeps what they chose', async ({ page }) => {
+		await page.goto('/')
+		await tipOut(page, 'kitchen')
+		await expect(page.getByText(/jot down what needs doing/)).toBeVisible()
+		await notQuite(page).click()
+		await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
+		await page.getByLabel('What is it?').fill('Ring the electrician')
+		// What was guessed from the old name isn't shown as something they'd picked.
+		await expect(page.getByText('Nudge will guess the rest again')).toBeVisible()
+		await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+		await thatsBetter(page).click()
+		await expect(named(page, 'Ring the electrician')).toBeVisible()
+		await expect(
+			page.getByText(/“Ring the electrician” is one quick thing, so the old/),
+		).toBeVisible()
+		await expect(page.getByText(/“Kitchen” is a quick task/)).toHaveCount(0)
+		await expect(page.getByText(/jot down what needs doing/)).toHaveCount(0)
+		await page.getByRole('button', { name: 'More about this' }).click()
+		await expect(page.getByText('Done when: the call is made')).toBeVisible()
+	})
+
 	test('Back goes from the form to the card, to the one before, then home', async ({ page }) => {
 		await page.goto('/progress')
 		await page.getByRole('link', { name: 'Today' }).click()
@@ -932,7 +1017,6 @@ for (const [name, width, height, isBigText] of [
 			await page.getByRole('button', { name: 'Change something else' }).click()
 			await isFine()
 			await page.getByRole('button', { name: 'Back' }).click()
-			await yes(page).click()
 			await yes(page).click()
 			await expect(question(page)).toHaveText('And these. All right?')
 			await isFine()

@@ -3,6 +3,7 @@ import { withRealDates } from '@/core/arranging'
 import { calibrate } from '@/core/calibration'
 import type { LeftOut } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
+import { distressIn, isNotForAList } from '@/core/distress'
 import { CLOCK_SLACK_MS } from '@/core/limits'
 import { withoutNeverSaved } from '@/core/neverSaved'
 import { failedChecks, isWhyRefused, type WhyRefused } from '@/core/refusals'
@@ -26,6 +27,7 @@ import {
 	readLeft,
 	readLeftOut,
 	readLetGo,
+	tidySaved,
 	without,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
@@ -58,6 +60,8 @@ import {
 
 const EXPIRE_EVERY_MS = 60_000
 const COPY_WAIT_MS = 15_000
+/** In place of a worrying name, as Nudge never says those back (ADR 11). */
+const LEFT_ALONE = 'Something Nudge leaves alone because of its name'
 
 export type SyncStatus = 'loading' | 'saved' | 'saving' | 'offline' | 'problem'
 
@@ -176,6 +180,7 @@ export function useJournal() {
 				setIsOnlyOnPage(noRoom.length > 0)
 				show({ ...next, onlyHere: new Set(noRoom), wrote: readCopy().seq })
 			} else {
+				tidySaved(stored)
 				const kept = keepWaiting(next)
 				const isToWrite = done.hasPutRight || isBehind
 				if (isToWrite) keepSaved(mark, next, next.rightTo)
@@ -395,9 +400,13 @@ export function useJournal() {
 		const unsaved = sync() ?? ref.current.pending
 		const { goals } = stateNow()
 		// Opened with no connection, this tab may not have the list that another tab's change is about.
-		const nameOf = (id: string) => goals[id]?.title ?? 'Something you changed in another tab'
+		const nameOf = (id: string) => {
+			const goal = goals[id]
+			if (!goal) return 'Something you changed in another tab'
+			return isNotForAList(goal, stateNow()) ? LEFT_ALONE : goal.title
+		}
 		// What's still in the box goes too. Even if it looks to be on the list, as this tab may be behind.
-		const names = readLeftOut().map(({ title }) => title)
+		const names = readLeftOut().map(({ title }) => (distressIn(title) ? LEFT_ALONE : title))
 		return [...new Set([...goesWithList(unsaved).map(nameOf), ...names])]
 	}, [stateNow, sync])
 	const eventsNow = useCallback(() => [...ref.current.confirmed, ...ref.current.pending], [])

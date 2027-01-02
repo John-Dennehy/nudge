@@ -2,9 +2,10 @@ import { act, cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { numbers } from '@/core/__tests__/devices'
 import { calibrate } from '@/core/calibration'
+import { toCheck } from '@/core/checking'
 import { type Command, decide } from '@/core/decide'
 import { isOpen, listGoals, replay } from '@/core/journal'
-import type { NudgeEvent, NudgeState } from '@/core/types'
+import type { Goal, NudgeEvent, NudgeState } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { standInLocks } from './__tests__/standInLocks'
 import { startServer } from './__tests__/standInServer'
@@ -29,11 +30,19 @@ beforeEach(() => {
 })
 afterEach(() => {
 	cleanup()
+	sessionStorage.clear()
 	vi.useRealTimers()
 	vi.restoreAllMocks()
 })
 
 const mine = (state: NudgeState) => listGoals(state, (goal) => isOpen(goal) && !goal.parentId)
+
+const NAMES = ['Ring', 'Decorate the', 'Learn', 'Sort out the', 'Buy']
+/** "Yes, that's right", to all of it. */
+const yesTo = (goal: Goal, state: NudgeState): Command => ({
+	type: 'confirm',
+	each: toCheck(goal, state, new Date()).seen('all'),
+})
 
 let changes = 0
 /** Another device, which always has the latest list. */
@@ -314,11 +323,18 @@ it('a change left behind on an old list by the version before this one is cleare
 	two.close()
 })
 
-const SEEDS = 40
+const SEEDS = Number(process.env.SEEDS ?? 40)
+const FROM = Number(process.env.FROM ?? 0)
+/** With ROOMY set, storage never fills up, so that what's only lost without room can be told apart. */
+const IS_ROOMY = Boolean(process.env.ROOMY)
 /** Each of these lost something, or never stopped asking, before a part of the rules was put right. */
 const ONCE_LOST = [
 	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084, 7100095,
 	8100018, 8300464, 9900625,
+]
+const RENAMING_ONCE_LOST = [
+	17, 77, 147, 20103, 50178, 200270, 400420, 600485, 600567, 600623, 600745, 700344, 1300386,
+	1400261, 1500563, 2200237, 3000426, 3000481, 3000739,
 ]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
@@ -330,19 +346,32 @@ const onShow = (state: NudgeState) =>
 	)
 
 describe.each([
-	['random changes and presses lose nothing', false],
-	['nor does linking to other lists and deleting them, beyond what was said', true],
-] as const)('%s', (_, isMoving) => {
-	it.each([0, 1, 2, 3])('part %i', { timeout: 120_000 }, async (part) => {
+	['random changes and presses lose nothing', null],
+	['nor does linking to other lists and deleting them, beyond what was said', 'moving'],
+	['nor do new names that make it another kind of thing, with a yes or an undo', 'renaming'],
+] as const)('%s', (_, also) => {
+	const isMoving = also === 'moving'
+	it.each([0, 1, 2, 3])('part %i', { timeout: 240_000 }, async (part) => {
 		const lost: string[] = []
 		const seeds = [
 			...ONCE_LOST.filter((_, i) => i % 4 === part),
-			...Array.from({ length: SEEDS }, (_, i) => part * SEEDS + i + 1),
+			...(also === 'renaming' ? RENAMING_ONCE_LOST.filter((_, i) => i % 4 === part) : []),
+			...Array.from({ length: SEEDS }, (_, i) => FROM + part * SEEDS + i + 1),
 		]
 		for (const seed of seeds) {
 			const random = numbers(seed * 104729)
+			const forNames = numbers(seed * 15485863)
 			// How long it waits to try again, so that a failure can be looked into.
 			vi.spyOn(Math, 'random').mockImplementation(numbers(seed))
+			// Nor are the ids the same each time otherwise, and some things go by their order.
+			const forIds = numbers(seed * 6271)
+			const some = () =>
+				Math.floor(forIds() * 2 ** 32)
+					.toString(16)
+					.padStart(8, '0')
+			vi.spyOn(crypto, 'randomUUID').mockImplementation(
+				() => `${some()}-0000-4000-8000-${some()}0000`,
+			)
 			const oneOf = <T,>(all: readonly T[]) => all[Math.floor(random() * all.length)] as T
 			cleanup()
 			// Nothing from the last one goes on into this.
@@ -366,6 +395,12 @@ describe.each([
 				const goal = oneOf(listGoals(state, isOpen).slice(0, 3))
 				if (!goal) return null
 				const it = { type: 'edit', goalId: goal.id, patch: {} } as const
+				if (also === 'renaming' && forNames() < 0.6) {
+					if (forNames() < 0.25) return yesTo(goal, state)
+					// Each sounds like another kind of thing, so it often becomes a new goal.
+					const title = `${oneOf(NAMES)} ${word()}`
+					return { ...it, title, patch: forNames() < 0.2 ? { relevant: `It’s ${word()}` } : {} }
+				}
 				const what = random()
 				if (what < 0.1) return { ...it, title: 'Call the plumber' }
 				if (what < 0.2) return { ...it, kind: oneOf(['task', 'job', 'goal'] as const) }
@@ -411,6 +446,25 @@ describe.each([
 				const command = pick(now())
 				return does(command, now, () => command && phone(server, command))
 			}
+			/** The same with a way back, or takes the last one back. */
+			const renames = async () => {
+				const tab = oneOf(tabs)
+				await tab.wake()
+				const { journal, undoing } = tab.now
+				if (undoing.slip) {
+					const before = onShow(journal.stateNow())
+					await act(async () => void undoing.undo())
+					// They see what goes. What can't go back is in the box.
+					const after = onShow(journal.stateNow())
+					for (const each of before) if (!after.has(each)) meant.add(each)
+					return look('an undo')
+				}
+				const command = aChange(journal.stateNow())
+				if (command?.type !== 'edit') return
+				await does(command, journal.stateNow, () =>
+					undoing.undoably(command.goalId, () => undoing.dispatch(command)),
+				)
+			}
 			// Its own numbers, so that the rest of each history stays as it was.
 			const forMoves = numbers(seed * 7919)
 			/** Links this browser to another list, or deletes this one. */
@@ -455,6 +509,7 @@ describe.each([
 
 			for (let i = 0; i < 22; i++) {
 				if (isMoving && forMoves() < 0.08) await moves()
+				if (also === 'renaming' && forNames() < 0.35) await renames()
 				const what = random()
 				if (what < 0.3) await here(aChange)
 				else if (what < 0.4) await here(anEnd)
@@ -462,8 +517,10 @@ describe.each([
 				else if (what < 0.6) await there(anEnd)
 				else if (what < 0.67) await here(() => dump('call the plumber'))
 				else if (what < 0.75) server.isDown = !server.isDown
-				else if (what < 0.84) room.left = oneOf([null, 0, 250, 600, 1500])
-				else if (what < 0.87) server.losesAnswers = !server.losesAnswers
+				else if (what < 0.84) {
+					const left = oneOf([null, 0, 250, 600, 1500])
+					room.left = IS_ROOMY ? null : left
+				} else if (what < 0.87) server.losesAnswers = !server.losesAnswers
 				else if (what < 0.91) oneOf(tabs).tab.isAsleep = true
 				else if (what < 0.94) {
 					const closing = oneOf(tabs)
@@ -484,7 +541,7 @@ describe.each([
 				const isLeft = button.textContent === 'Leave it out'
 				const shown = isLeft
 					? tab.now.changing.stillOut[0]
-					: tab.box().match(/Now it’s “[^”]*”|“[^”]*” would go/g)
+					: tab.box().match(/Now it’s “[^”]*”|“[^”]*” would go|no place for it: .*/g)
 				for (const each of words(shown)) meant.add(each)
 				await act(async () => button.click())
 				look(`“${button.textContent}”`)

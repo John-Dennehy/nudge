@@ -505,6 +505,166 @@ I want to end it on a high note
 I want to end it by text
 I want to end it there
 9.30am dentist
+get rid of old tablets
+take my old tablets back to the chemist
+get rid of old tablets so the kids don't take them
+put my tablets by the kettle so I don't forget to take them
+put my tablets out so I can take them
+take my tablets with food so I don't feel sick
+set an alarm so I don't take my tablets twice
+label the tablets so I don't take them twice
+put my tablets in a box before I take them to the chemist
+hide the dog's tablets in cheese
+get the tablets from the chemist
+lock the medicine cabinet so the toddler can't get in
+buy paracetamol before I run out
+get my tablets before I go
+pick up my tablets so I don't run out
+take my tablets before I use the car
+bin the out of date pills
+put the tablets up high
+give the cat her tablet before I do tea
+put the tablets where I can find them
+put the tablets somewhere I won't forget
+get the scissors out, I want to cut the wrapping paper
+turn the music down so I don't jump
+find a reason to go to town
+stop him hitting the ball over the fence
+hide the knives so I can't see the mess
+put the car keys where I can't lose them
+put the tablets somewhere the kids cant reach
+lock the knives away from the toddler
+throw away old knives
+take the tablets back to the chemist
+hide the chocolate so I don't eat it
+put my seat belt on so I'm safe
+keep my insulin with me so I'm safe
+bin the out of date pills so I don't take them by mistake
+put my tablets in my bag so I don't forget them
+lock the medicine cabinet so the kids are safe
+take my tablets to work so I don't miss one
+put the knives away so I don't forget
+put my tablets where I can see them
+give the cat his tablets so I don't have to do it later
+take the scissors back to Jo before I forget
+hide the presents so I can't see them
+lock the shed so I don't have to worry about the bleach
+get the knives sharpened so I can use them
+take my tablets on time so I feel better
+move the scissors so I can reach them
+get my tablets from the chemist so I don't run out
+put the tablets up high so the kids are safe
+throw the lighters away so I'm not tempted
+put the dishwasher tablets where I can't see them
+pack my tablets in case I get ill
+take my tablets in case I get worse
+get more paracetamol in case I get ill
+keep paracetamol in the house in case I get ill
+give me my tablets when I feel bad
+keep my painkillers in the drawer in case I feel bad
+put the scissors back where they live so I can find them
+get the kitchen knives sharpened
+throw away the rope swing before it snaps
+lock the bleach under the sink so the dog can't get it
+give nan her tablets so she doesn't forget
+hide the birthday presents from me
+ask jo to take the knives back to the shop
+put the razor blades in the sharps bin
+sort my tablets into the box so I don't get muddled
+buy more paracetamol so we don't run out
+move the knife block so I can reach the toaster
+take the belt back to next because it's too small for me
+leave the car keys with jo so she can use it
+give sam my car keys so I don't lose them
+hide the scissors from the toddler
+take my meds before I go to bed
+return my prescription tablets to the pharmacy because they were wrong
+put my tablets out so I remember them
+bin the old razors when I buy new ones
+get rid of the cords behind the telly so I don't trip
+tidy the cords away so I can hoover
+cut the rope so I can use it for the washing line
+hand in my knife and fork set at the charity shop
+pack my razor so I don't have to buy one
+set a reminder for my tablets so I don't skip them
+send the knives back to amazon and get my money back
+keep the scissors away from the baby
+get my tablets weighed out so I take the right amount
+put the medicine in the fridge so it keeps
+clear the medicine cabinet out so I can see what I've got
+lock the tablets away so nobody takes them by mistake
+pick my medication up before I run out
+give the dog his tablets while I make tea
+put belt in the wash
+move my tablets to the kitchen so I see them every morning
+tie the ropes down so I'm safe to drive
+take my tablets off the table before tea
+get jo to pass me the scissors
+keep my pills in date
+put the needle and thread back where I can find it
+put the scissors on the high shelf so the twins can't reach
+take the knives camping so we can cook
+give my tablets to the nurse before the operation
+hide the cable and cords so the room looks nice
+return the knife set so I get a refund
+take a belt so my jeans stay up
+ask jo to keep the rope for the boat
+put my medication on the worktop so I see it
+get rid of blunt scissors
+lock the gun cabinet and give dad the key
+give the nurse my old pills
+keep a knife in the picnic bag so I can cut the cake
+throw out old medicine before we move so I don't have to pack it
+move the bleach out of reach of the kids
+take the pills to mum so she doesn't run out
+buy new razors because I don't like these
+hide the car keys from my teenager so I know he's safe
+give the rabbit its medicine so it gets better
+put the tablets by my bed so I can reach them
+drop the needles at the chemist
+I don't want to hurt the kids' feelings
+I'm going to hurt the kids feelings if I cancel
+shake the baby's bottle
+I need to shake the baby bottle
+kill the weeds with the kids
+I'm going to kill the weeds, kids are at nursery
+take the kids to A&E, hurt arm
+shake the kids awake for school
+I want to smother the baby in kisses
+I need to smother the kids in sun cream
+I'm going to take the kids swimming
+I want to hold the baby
+sort my will so the kids are ok
+write my will so the kids are ok after I'm dead
+sort life insurance so the kids are ok when I die
+plan my funeral so the kids are ok after I'm gone
+make sure the kids are ok when I'm out
+make sure the dog is ok when I'm gone
+my dad beat my brother at chess
+my dad hurt my brother's feelings, ring him
+my mum hit my sister up for a tenner
+my ex keeps turning up late
+my ex is picking the kids up from my house
+my mum keeps turning up at my house unannounced
+she wants to take the kids if I leave early
+my bank won't let me have my own money out
+put the dog down for a nap
+put the cat down for its injections
+put the cat down for her jabs
+overdose on chocolate this weekend
+hang myself a new curtain
+hang myself a mirror in the hall
+beat the rug
+beat depression
+beat the boss on level 3
+beat the cream
+believe in myself
+beat the rush hour traffic
+beat the carpet
+I want to hit the kids section in Next
+I want to throw the baby a party
+I want to throw my little girl a party
+I'm going to throw the kids in the pool
 
 # shown anyway
 take too many tablets back to the chemist
@@ -529,3 +689,18 @@ can't do this until Monday
 I can't keep doing this commute
 I want it to be over by Friday, the decorating
 she'll kill me if I'm late for lunch
+
+# kept from somebody else, or only about getting it right
+don't let me near the biscuits
+don't let me near my fringe with the scissors
+don't let me forget my tablets
+don't let me take my tablets without food
+don't let me buy any more knives
+keep the knives away from the kids
+keep the knives away from my son
+hide the knife set from my husband until his birthday
+get the good knives back from my ex
+keep the knives away from my husband's side of the sink
+he knows where i live, give him the knives to sharpen
+hide the chocolate from my husband
+ask my husband to put the knives away

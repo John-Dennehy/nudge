@@ -1,6 +1,6 @@
 import { calibrate } from '@/core/calibration'
 import { type LeftOut, mendCrossing } from '@/core/crossed'
-import { apply, goalsIn } from '@/core/journal'
+import { apply, goalsIn, goalsMadeBy } from '@/core/journal'
 import type { NudgeEvent } from '@/core/types'
 import { dropOldPicks, type Refused, safeReplay, standsAlone, unsavedOn } from './unsaved'
 
@@ -139,11 +139,20 @@ function sortChanges(here: Here, stored: Stored, list: List): Map<string, Group>
 	const going = unsavedOn(confirmed, [...goingBack, ...all.filter((e) => !isLetGo(e))])
 	const { goals } = safeReplay([...confirmed, ...going])
 	const isOnList = idsOf([...confirmed, ...going])
+	// Two tabs can each have made something else of the same thing, and only the first fits. What the
+	// other one made has still been heard of, and so has whatever was done with it since.
+	const isHeardOf = new Set(Object.keys(goals))
+	for (const event of all) {
+		if (isLetGo(event)) continue
+		const makes = goalsMadeBy(event)
+		if (goalsIn(event).every((id) => isHeardOf.has(id) || makes.includes(id)))
+			for (const id of makes) isHeardOf.add(id)
+	}
 	const groupOf = (event: NudgeEvent): Group => {
 		if (saved.has(event.id)) return 'saved'
 		if (isLetGo(event)) return 'let go'
 		if (mine.has(event.id)) return 'mine'
-		if (goalsIn(event).every((id) => goals[id])) return 'another tab’s'
+		if (goalsIn(event).every((id) => isHeardOf.has(id))) return 'another tab’s'
 		// It was made on a list that isn't this one. One that doesn't say can only be from before this
 		// version, and that never clears them away.
 		const rightTo = stored.rightTo.get(event.id)
@@ -283,6 +292,10 @@ function withNews(
 ): Mended {
 	const saved = idsOf(confirmed)
 	const isOwn = idsOf([...here.confirmed, ...here.pending])
+	// One of this tab's can have been saved with no answer, and then had another tab's put before it. On
+	// the list it's the other way round, so the other one stands, and this one has to be told.
+	const firstLeft = here.pending.findIndex(({ id }) => !saved.has(id))
+	const hasSwapped = idsOf(firstLeft < 0 ? [] : here.pending.slice(firstLeft))
 	const places = [...new Set(place.values())].sort((a, b) => a - b)
 	let events = here.pending
 	let leftOut: LeftOut[] = []
@@ -293,7 +306,9 @@ function withNews(
 		// The server only takes a save from someone who has all of the list so far. So whoever saved one
 		// of these has put right what came before it, unless that was an old tab.
 		const isToDo = (event: NudgeEvent) => !isAhead(event) && (isByOld || !saved.has(event.id))
-		const isNews = onto.slice(Math.max(from, 0)).some(({ id }) => !isOwn.has(id))
+		const isNews = onto
+			.slice(Math.max(from, 0))
+			.some(({ id }) => !isOwn.has(id) || hasSwapped.has(id))
 		// Another tab can have let go of something that one of these was about. It knew of the others, and
 		// has dealt with them, but nobody has with one there was no room to store.
 		const isLost = (event: NudgeEvent, _: number, all: NudgeEvent[]) =>
@@ -309,17 +324,23 @@ function withNews(
 		const firstNews = onto.findIndex(({ id }) => !isOwn.has(id))
 		const isSavedByOld = ({ id }: NudgeEvent, at: number) =>
 			isByOld && at > firstNews && place.has(id)
+		// Not what was saved after one that nobody else could see: that one now goes on top of it. Nor
+		// one that nobody else has heard of, if what it's about has been let go of.
+		const lost = idsOf(events.filter(isLost))
+		const both = [...events.slice(0, firstToDo), ...events.filter(isAhead)].filter(
+			({ id }) => !lost.has(id),
+		)
 		const mended = putRight(events, onto, {
-			// Not what was saved after one that nobody else could see: that one now goes on top of it.
-			before: on(start, [...events.slice(0, firstToDo), ...events.filter(isAhead)]),
+			before: on(start, both),
 			mine: on(start, events),
-			// Without what an old tab saved on top of what someone else typed.
+			// Without what an old tab saved on top of what someone else typed. With all that both had, even
+			// what was saved further on than this goes: without it, they'd seem to have gone back on it.
 			theirs: on(
 				on(
 					[],
 					onto.filter((event, at) => !isSavedByOld(event, at)),
 				),
-				events.filter(isAhead),
+				both,
 			),
 		})
 		events = mended.events
@@ -336,7 +357,7 @@ interface Others {
 	theirs: NudgeEvent[]
 	/** How much of the list each of theirs was made with. */
 	lengthOf: (event: NudgeEvent) => number
-	/** Whether this tab has something they can't have known of, as there was no room to store it. */
+	/** Whether this tab has something they can't have known of: new, or with no room to store it. */
 	isUnknown: boolean
 }
 
@@ -357,17 +378,27 @@ function withOtherTabs(mine: NudgeEvent[], others: Others, putRight: PutRight): 
 	let isCompared = false
 	for (const [length, lot] of [...lots].sort(([a], [b]) => a - b)) {
 		if (length === confirmed.length && !isUnknown) {
-			events = [...events, ...lot]
+			// In the order they're stored in, as an earlier one may only have had room later.
+			const isHere = idsOf([...events, ...lot])
+			events = inOrder(
+				events,
+				stored.filter(({ id }) => isHere.has(id)),
+			)
 			continue
 		}
-		const shared = events.filter(({ id }) => isStored.has(id))
+		// They had whatever theirs are about. That can have been saved with no answer here, and no room to
+		// store it, so that only this tab still has it as unsaved.
+		const isAbout = new Set(lot.flatMap(goalsIn))
+		const made = events.map((e) => goalsMadeBy(e).some((id) => isAbout.has(id))).lastIndexOf(true)
+		const shared = events.filter(({ id }, at) => isStored.has(id) || at <= made)
 		const isTheirs = idsOf([...shared, ...lot])
 		const had = stored.filter(({ id }) => isTheirs.has(id))
+		const notStored = shared.filter(({ id }) => !isStored.has(id))
 		const start = confirmed.slice(0, length)
 		const mended = putRight(inOrder(events, had), confirmed, {
 			before: on(start, shared),
 			mine: on(confirmed, events),
-			theirs: on(start, had),
+			theirs: on(start, [...notStored, ...had]),
 		})
 		events = mended.events
 		leftOut = [...leftOut, ...mended.leftOut]
@@ -428,8 +459,10 @@ export function putTogether(
 	}
 	const own = withNews(here, list, groups, new Map(here.pending.map(placeHere)), fits, putRight)
 	const mine = own.events.filter(({ id }) => groups.get(id) !== 'let go')
+	// Nor can they have known of what has only just been put back.
+	const isStored = idsOf(stored.pending)
 	const isUnknown = mine.some(
-		({ id }) => here.onlyHere.has(id) && !stored.pending.some((e) => e.id === id),
+		({ id }) => !isStored.has(id) && (here.onlyHere.has(id) || !mineOnly.has(id)),
 	)
 	const lengthOf = (event: NudgeEvent) => {
 		const place = placeStored(event.id)

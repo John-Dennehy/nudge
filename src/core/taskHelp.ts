@@ -24,14 +24,17 @@ import {
 	TO_BOOK,
 	TO_BUILD,
 	TO_CANCEL,
+	TO_HANG,
 	TO_RENEW,
 	TO_SELL,
 	UNWANTED,
 	WASHING,
 	WORKERS,
 } from './everydayThings'
-import { names, several, type Whole, wholePhrases } from './phrases'
+import { A_WORD, andSoOn, LOOKS, THE, the, things, whole, withSomeone } from './phraseParts'
+import { names, type Whole, wholePhrases } from './phrases'
 import { isHard, isPerson, isTheirPerson, reaching } from './reaching'
+import { needsCare } from './theirThings'
 import { FEW_MINUTES, WAYS, type WayOn, withoutWayOn } from './waysOn'
 
 /**
@@ -49,27 +52,6 @@ export interface TaskHelp {
 	movement: string | null
 }
 
-/** Little words that would make what comes before them something else. */
-const LITTLE =
-	'of|and|or|but|to|in|into|on|onto|for|with|without|from|not|no|out|off|up|down|over|under|behind|round|around|through|about|after|before|away|at|by|that|than|as|is|are'
-const A_WORD = `(?!(?:${LITTLE})\\b)[\\p{L}\\d'’-]+`
-const WHOSE = `(?:(?:the|my|our) )?(?:\\p{L}+['’]s|\\p{L}+s['’])`
-const THE = `(?:(?:(?:all|both) )?(?:the|my|our|his|her|their|this|that|these|those|${WHOSE}) )`
-const SOME =
-	'(?:(?:a|an|some|any|more|another|a few|a couple of|\\d+|two|three|four|five|six) )?(?:(?:pint|loaf|bag|box|pack|packet|bottle|tin|jar|pair|bar|bunch|carton|roll|tube)s? of )?'
-const LOOKS = `(?:${A_WORD} ){0,3}`
-/** Where, when or who for never changes what there is to do. Who with can: "wipe the floor with Sam". */
-const AND_SO_ON = `(?: (?:upstairs|downstairs|outside))?(?: (?:for|from|at|in|on|before|after|by) [^,;:]{1,40})?`
-const WITH_SOMEONE = `(?: with [^,;:]{1,40})?`
-
-/** Any of these things, or several of them: "my red shoes and a coat". */
-const things = (list: string) => several(`(?:${THE}|${SOME})${LOOKS}${names(list)}`)
-/** The same, but only as "the" or "my" something. "Mend fences" isn't "mend the fence". */
-const the = (list: string) => `(?:${THE}|an? )${LOOKS}${names(list)}`
-const whole = (phrases: string): Whole => ({ phrases })
-const withSomeone = (phrases: string): Whole => ({ phrases, after: WITH_SOMEONE + AND_SO_ON })
-const andSoOn = (phrases: string): Whole => ({ phrases, after: AND_SO_ON })
-
 interface Known extends Partial<TaskHelp> {
 	fits: Whole
 	/** Other ways to do it once it has failed, the most different first. Left out if none suits. */
@@ -77,6 +59,7 @@ interface Known extends Partial<TaskHelp> {
 }
 
 const PAID = "It's paid"
+const SENT = "It's sent"
 const TO_PAY = 'Get out whatever you pay with.'
 
 const TO_A_WORKER = new RegExp(`\\b(?:${WORKERS})\\b`, 'iu')
@@ -94,6 +77,102 @@ const A_SMALL_CLEAN =
 /** Nobody takes one of these along on the way to the shops. */
 const A_BIG_THING =
 	/\b(?:sofa|mattress|bed|chairs?|table|wardrobe|furniture|tv|fridge|freezer|washing machine|carpet|cot|pram|bike|tyres?)\b/i
+
+const LOST = `(?:i(?:'ve)? )?(?:lost|misplaced) ${the(LOSABLE)}`
+/** "Lost my" is how hard news starts as well, but not about keys. */
+const isLost = wholePhrases([{ fits: andSoOn(LOST) }])
+const FINDING = {
+	doneWhen: 'It’s in my hand',
+	startWith: 'Look in the last place I had it',
+}
+
+/** A child who's here to be looked after. People seldom type the apostrophe in "the kids' tea". */
+const A_CHILD = `(?:(?:the|my|our) )?(?:kids?|children|child|boys|girls|twins|toddler|baby|babies|little ones?)`
+const A_CHILDS = `${A_CHILD}(?:'s|s'|s|')?`
+const A_MEAL = `(?:${MEALS})`
+
+/**
+ * Looking after someone who's here, a day at a time. Nobody does these for someone who's gone, and
+ * what Nudge says is only what anyone would reach for first, so it's all right around a baby's or a
+ * pet's things. `waysFor` doesn't know these, which keeps the failing screen plain. Sorting, clearing out and parting with are never in here.
+ */
+const LOOKING_AFTER: Known[] = [
+	{
+		fits: andSoOn(
+			`feed ${A_CHILD}|give ${A_CHILD} (?:(?:a|the|their|his|her) )?(?:bottle|feed|milk)`,
+		),
+		doneWhen: 'They’ve been fed',
+		startWith: 'Put what I need within reach',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|make up|warm|warm up|prep|prepare) (?:${A_CHILDS} |a |the )?(?:bottles?|formula)(?: for ${A_CHILD})?|get ${A_CHILDS} bottles?(?: ready)?`,
+		),
+		doneWhen: 'It’s ready',
+		startWith: 'Get a clean bottle out',
+	},
+	{
+		fits: andSoOn(
+			`(?:wash|wash up|clean|do) ${A_CHILDS} bottles|sterili[sz]e (?:${A_CHILDS} |the )?bottles`,
+		),
+		doneWhen: 'They’re clean and dry',
+		startWith: 'Put them all by the sink',
+	},
+	{
+		fits: andSoOn(`(?:change|do) (?:${A_CHILDS}|a|the) (?:nappy|nappies)`),
+		doneWhen: 'There’s a clean nappy on',
+		startWith: 'Get a nappy and the wipes',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|cook|do|start|prep|prepare|get|sort) ${A_CHILDS} (?:some )?${A_MEAL}|(?:make|cook|do|start) (?:some )?${A_MEAL} for ${A_CHILD}`,
+		),
+		doneWhen: 'It’s on the table',
+		startWith: 'See what’s in the fridge',
+	},
+	{
+		fits: andSoOn(
+			`(?:make|do|prep|prepare|pack|sort) (?:${A_CHILDS} (?:packed |school )?|(?:the )?(?:packed|school) )(?:lunch|lunches|lunch ?box(?:es)?|sandwiches)`,
+		),
+		doneWhen: 'It’s made',
+		startWith: 'Get the bread or a plate out',
+	},
+	{
+		fits: andSoOn(`(?:bath|bathe) ${A_CHILD}|give ${A_CHILD} (?:a|their|his|her) bath`),
+		doneWhen: 'They’re clean and dry',
+		startWith: 'Get a towel out',
+	},
+	{
+		fits: andSoOn(`dress ${A_CHILD}|get ${A_CHILD} dressed|(?:help )?${A_CHILD} (?:get )?dressed`),
+		doneWhen: 'They’re dressed',
+		startWith: 'Get their clothes out',
+	},
+	{
+		fits: andSoOn(
+			`(?:put|get) ${A_CHILD} (?:to|ready for|in) bed|put ${A_CHILD} (?:down )?for (?:a|their|his|her) nap|(?:do )?${A_CHILDS} bedtime`,
+		),
+		doneWhen: 'They’re in bed',
+		startWith: 'Close the curtains in their room',
+	},
+	{
+		fits: andSoOn(`(?:brush|clean|do) ${A_CHILDS} teeth`),
+		doneWhen: 'They’re brushed',
+		startWith: 'Get the toothbrush out',
+	},
+	{
+		fits: andSoOn(`(?:brush|do|plait) ${A_CHILDS} hair`),
+		doneWhen: 'It’s done',
+		startWith: 'Get the brush out',
+	},
+	{
+		// It's what's done every week, and it has to be right if it's being done for the last time.
+		fits: andSoOn(
+			`(?:clean|clean out|muck out) (?:${THE})?(?:dog|rabbit|hamster|guinea pig|gerbil|mouse|mice|rat|bird|budgie|parrot|snake|chicken|hen|horse|pony)(?:'s|s'|s)? (?:cage|hutch|coop|run|kennel|stable)`,
+		),
+		doneWhen: 'It’s clean',
+		startWith: 'Get a bin bag',
+	},
+]
 
 /** In order: the first that fits is used. */
 const KNOWN: Known[] = [
@@ -154,7 +233,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: whole(
-			`(?:return|take back|drop off|send back) ${things(`${PARCELS}|library books?|books?|${CLOTHES}|${GOODS}|clothes|dry cleaning|donations`)}(?: (?:to|from|at|for) .{2,60})?|drop ${the(`${PARCELS}|library books?|donations`)} (?:off|(?:at|to) .{2,60})(?: (?:at|to) .{2,60})?|take ${the(`${PARCELS}|library books?|${CLOTHES}`)} back(?: to .{2,60})?`,
+			`(?:return|take back|drop off|send back|hand back) ${things(`${PARCELS}|library books?|books?|${CLOTHES}|${GOODS}|clothes|dry cleaning|donations`)}(?: (?:to|from|at|for) .{2,60})?|drop ${the(`${PARCELS}|library books?|donations`)} (?:off|(?:at|to) .{2,60})(?: (?:at|to) .{2,60})?|take ${the(`${PARCELS}|library books?|books?|${CLOTHES}`)} back(?: to .{2,60})?`,
 		),
 		doneWhen: 'It’s handed over or posted',
 		ways: [WAYS.onTheWay, WAYS.askSomeoneTo],
@@ -171,7 +250,7 @@ const KNOWN: Known[] = [
 	// Money and bookings
 	{
 		fits: andSoOn(
-			`pay (?:for )?${things(`${BILLS}|${WORKERS}`)}(?: (?:bill|back))?(?: \\d{4,})?|pay (?:off )?${the('credit card|credit card bill|overdraft')}|transfer ${things('money|rent|deposit')}(?: to .{2,40})?`,
+			`pay (?:for )?${things(`${BILLS}|${WORKERS}|nursery|school`)}(?: (?:bill|back))?(?: \\d{4,})?|pay (?:off )?${the('credit card|credit card bill|overdraft')}|transfer ${things('money|rent|deposit')}(?: to .{2,40})?`,
 		),
 		doneWhen: PAID,
 		ways: (said) => [
@@ -214,6 +293,20 @@ const KNOWN: Known[] = [
 		movement: 'Open the page, or find the form.',
 	},
 	{
+		fits: andSoOn(
+			`(?:tax|insure) ${the('car|van|bike|motorbike')}|sort(?: out)? ${the('car tax')}`,
+		),
+		doneWhen: 'I have a message saying it’s sorted',
+		ways: [WAYS.online, WAYS.breakfast],
+		startWith: 'Find the reminder or the log book',
+	},
+	{
+		fits: andSoOn(`set up ${things('direct debit|standing order')}`),
+		doneWhen: 'I have a message saying it’s set up',
+		ways: [WAYS.online, WAYS.breakfast],
+		movement: 'Open the page, or find the form.',
+	},
+	{
 		fits: andSoOn(`renew ${things(TO_RENEW)}`),
 		doneWhen: 'I have a message saying it’s renewed',
 		ways: [WAYS.online, WAYS.breakfast],
@@ -228,7 +321,7 @@ const KNOWN: Known[] = [
 		movement: 'Open the page, or find the form.',
 	},
 	{
-		fits: andSoOn(`(?:fill in|fill out|complete) ${things(FORMS)}`),
+		fits: andSoOn(`(?:fill in|fill out|complete) ${things(FORMS)}|do ${the('timesheet|expenses')}`),
 		doneWhen: 'Every part I can answer is filled in',
 		ways: [FEW_MINUTES, WAYS.someone, WAYS.tea],
 		movement: 'Open the page, or find the form.',
@@ -247,6 +340,14 @@ const KNOWN: Known[] = [
 		movement: TO_PAY,
 	},
 	// Shopping
+	{
+		fits: andSoOn(
+			'(?:order|book) (?:the |my |our |a )?(?:(?:food|weekly|big|online) )?shop(?:ping)?',
+		),
+		doneWhen: 'I have a message saying it’s ordered',
+		ways: [WAYS.someone],
+		startWith: 'Write down five things we’re out of',
+	},
 	{
 		fits: andSoOn(
 			`(?:get|pick up|buy|grab) (?:some |the |more )?(?:food|shopping|groceries)|(?:do (?:the |a )?)?(?:(?:food|weekly|big|supermarket) )?shop(?:ping)?`,
@@ -385,16 +486,42 @@ const KNOWN: Known[] = [
 		movement: 'Pull the covers back.',
 	},
 	{
+		fits: andSoOn(`strip ${the('beds?')}`),
+		doneWhen: 'The covers are off',
+		ways: [WAYS.help, WAYS.music],
+		movement: 'Pull the covers back.',
+	},
+	{
 		fits: andSoOn(`make ${the('beds?')}`),
 		doneWhen: 'The covers are pulled up',
 		ways: [WAYS.upFirst],
 		movement: 'Pull the covers back.',
 	},
 	{
-		fits: andSoOn(`(?:clean|clear)(?: out)? ${the('fridge|freezer')}`),
+		fits: andSoOn(
+			`(?:clean|clear|sort)(?: out)? ${the('fridge|freezer')}|sort ${the('fridge|freezer')} out`,
+		),
 		doneWhen: 'Everything left in it is in date',
 		ways: [FEW_MINUTES, WAYS.music],
 		startWith: 'Take out anything past its date',
+	},
+	{
+		fits: andSoOn(`defrost ${the('fridge|freezer')}`),
+		doneWhen: 'The ice has gone',
+		ways: [WAYS.askSomeoneTo],
+		startWith: 'Take the food out',
+	},
+	{
+		fits: andSoOn(`(?:de-?ice|scrape) ${the('car|van|windscreen')}`),
+		doneWhen: 'I can see out of every window',
+		ways: [WAYS.askSomeoneTo],
+		movement: 'Start with the front window.',
+	},
+	{
+		fits: andSoOn(`(?:pump up|blow up) ${the('tyres?|bike tyres?|football|airbed|paddling pool')}`),
+		doneWhen: 'It feels firm',
+		ways: [WAYS.askSomeoneTo],
+		movement: 'Get the pump out.',
 	},
 	{
 		fits: andSoOn(`descale ${the('kettle|coffee machine|shower head|iron|taps?')}`),
@@ -416,7 +543,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:clean|scrub|wipe|dust|polish)(?: down| out)? ${things(`${ROOMS}|${SURFACES}|sink|bath|shower|taps?|tiles|oven|hob|cooker|microwave|mirrors?|floors?|doors?|cupboards?|high ?chair|skirting boards?|blinds?|radiators?|toaster|kettle|walls|bins?|grill|extractor fan|car seats?|toys`)}|do (?:the|some) (?:cleaning|dusting)`,
+			`(?:(?:deep )?clean|scrub|wipe|dust|polish)(?: down| out)? ${things(`${ROOMS}|${SURFACES}|sink|bath|shower|taps?|tiles|oven|hob|cooker|microwave|mirrors?|floors?|doors?|cupboards?|high ?chair|skirting boards?|blinds?|radiators?|toaster|kettle|walls|bins?|grill|extractor fan|car seats?|toys`)}|do (?:the|some) (?:cleaning|dusting)`,
 		),
 		doneWhen: 'It looks clean when I step back',
 		ways: (said) =>
@@ -467,16 +594,32 @@ const KNOWN: Known[] = [
 		movement: 'Get the food out.',
 	},
 	{
-		fits: andSoOn(
-			`(?:put up|hang up|hang|assemble|build|put together) ${things(TO_BUILD)}|put ${the(TO_BUILD)} (?:up|together)`,
-		),
+		fits: andSoOn(`(?:put up|hang up|hang) ${things(TO_HANG)}|put ${the(TO_HANG)} up`),
+		doneWhen: 'It’s up, and the tools are put away',
+		ways: [WAYS.help, WAYS.video],
+		startWith: 'Pick the spot and mark it in pencil',
+	},
+	{
+		fits: andSoOn(`(?:put up|hang up|hang) ${things('curtains')}|put ${the('curtains')} up`),
+		doneWhen: 'They’re up',
+		ways: [WAYS.help, WAYS.video],
+		startWith: 'Lay out the curtains and the hooks',
+	},
+	{
+		fits: {
+			...andSoOn(
+				`(?:put up|hang up|hang|assemble|build|put together) ${things(TO_BUILD)}|put ${the(TO_BUILD)} (?:up|together)`,
+			),
+			// That's days of work, not a flat pack.
+			unless: /^build .*\bsheds?\b/,
+		},
 		doneWhen: 'It’s up, and the tools are put away',
 		ways: [WAYS.help, WAYS.video],
 		startWith: 'Lay out the parts and see what’s missing',
 	},
 	{
 		fits: andSoOn(
-			`(?:get rid of|throw out|throw away|donate|bin|recycle) ${things(UNWANTED)}|throw ${the(UNWANTED)} (?:out|away)|take ${the(`${UNWANTED}|recycling|bottles|donations`)} to (?:the )?(?:tip|dump|charity shop|recycling centre|bottle bank)`,
+			`(?:get rid of|throw out|throw away|donate|bin|recycle) ${things(UNWANTED)}|throw ${the(UNWANTED)} (?:out|away)|take ${things(`${UNWANTED}|recycling|bottles|donations|load|bags?`)} to (?:the )?(?:tip|dump|charity shop|recycling centre|bottle bank)`,
 		),
 		doneWhen: 'It’s out of the house',
 		ways: (said) => (A_BIG_THING.test(said) ? [WAYS.help] : [WAYS.goingOut, WAYS.help]),
@@ -484,7 +627,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`sell ${things(TO_SELL)}|list ${things(TO_SELL)} (?:on (?:ebay|vinted|gumtree|facebook|facebook marketplace|marketplace)|for sale)`,
+			`sell ${things(TO_SELL)}|(?:list|put) ${things(`${TO_SELL}|stuff|things|bits`)} (?:on (?:ebay|vinted|gumtree|facebook|facebook marketplace|marketplace)|for sale)`,
 		),
 		doneWhen: 'The advert is up',
 		ways: [WAYS.onePhoto, WAYS.help],
@@ -506,7 +649,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:clean|empty|change|scoop|sort|do)(?: out)? ${things('litter|litter trays?|litter box|fish ?tank|hutch|cage|coop|food bowls?')}`,
+			`(?:clean|empty|change|scoop|sort|do)(?: out)? ${things('litter|litter trays?|litter box|fish ?tank|hutch|cage|coop|food bowls?')}|(?:clean|muck) out ${the(PETS)}`,
 		),
 		doneWhen: 'It’s clean and ready to use',
 		ways: [WAYS.podcast, WAYS.askSomeoneTo],
@@ -522,8 +665,20 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`(?:match up|match|pair up|pair|sort) ${the('socks')}|(?:sort|separate)(?: out)? ${the('washing|laundry')}`,
+			`put up ${the('tree|decorations|tinsel|bunting')}|put ${the('tree|decorations|tinsel')} up`,
 		),
+		doneWhen: 'It’s up',
+		ways: [WAYS.help, WAYS.music],
+		startWith: 'Get the boxes out',
+	},
+	{
+		fits: andSoOn(`(?:sort|separate)(?: out)? ${the('washing|laundry')}`),
+		doneWhen: 'It’s all in piles',
+		ways: [WAYS.telly, WAYS.music],
+		movement: 'Tip it all out.',
+	},
+	{
+		fits: andSoOn(`(?:match up|match|pair up|pair|sort) ${the('socks')}`),
 		doneWhen: 'It’s all in piles',
 		ways: [WAYS.telly, WAYS.music],
 		movement: 'Tip them all out.',
@@ -537,7 +692,9 @@ const KNOWN: Known[] = [
 		movement: 'Pick up one thing.',
 	},
 	{
-		fits: andSoOn(`(?:rake|sweep)(?: up)? ${the('leaves')}|pull(?: up| out)? ${the('weeds')}`),
+		fits: andSoOn(
+			`(?:rake|sweep)(?: up)? ${the('leaves')}|pull(?: up| out)? ${the('weeds')}|weed ${the('path|patio|drive|flower ?beds?|beds?|borders?|front|yard')}`,
+		),
 		doneWhen: 'They’re in a bag or a pile',
 		ways: [FEW_MINUTES, WAYS.music],
 		movement: 'Put some gloves on.',
@@ -571,6 +728,12 @@ const KNOWN: Known[] = [
 		movement: 'Get a cloth out.',
 	},
 	{
+		fits: andSoOn(`(?:cut|mow|do|strim) ${the('grass|lawns?')}`),
+		doneWhen: 'The grass is short',
+		ways: [FEW_MINUTES, WAYS.podcast, WAYS.askSomeoneTo],
+		movement: 'Get the mower out.',
+	},
+	{
 		fits: andSoOn(`(?:cut|trim) ${the('hedges?|bushes|bush|tree')}`),
 		doneWhen: 'It’s cut, and the bits are cleared up',
 		ways: [FEW_MINUTES, WAYS.help],
@@ -578,7 +741,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			`plant(?: out)? ${things('bulbs|seeds|seedlings|flowers|herbs|plants?|tomatoes')}`,
+			`(?:plant(?: out)?|repot|pot up) ${things('bulbs|seeds|seedlings|flowers|herbs|plants?|tomatoes')}`,
 		),
 		doneWhen: 'They’re in the soil and watered',
 		ways: [WAYS.music, WAYS.someone],
@@ -650,6 +813,20 @@ const KNOWN: Known[] = [
 		startWith: 'Get the bag out and put one thing in it',
 	},
 	{
+		fits: andSoOn(
+			`unpack|unpack ${the('bags?|suitcases?|cases?|rucksack|backpack|boxes|shopping')}`,
+		),
+		doneWhen: 'It’s empty, and it’s all put away',
+		ways: [FEW_MINUTES, WAYS.music],
+		movement: 'Take out one thing.',
+	},
+	{
+		fits: andSoOn(`(?:set|lay) ${the('table')}`),
+		doneWhen: 'The table is ready to sit down at',
+		ways: [WAYS.help],
+		movement: 'Put one plate out.',
+	},
+	{
 		fits: withSomeone(`(?:eat|have) (?:some |a |my )?(?:proper |quick )?${names(MEALS)}`),
 		doneWhen: 'The plate is empty',
 		ways: [WAYS.noCooking, WAYS.someone],
@@ -662,6 +839,21 @@ const KNOWN: Known[] = [
 		movement: 'Get a glass.',
 	},
 	// Looking after yourself
+	{
+		// At home or at a clinic, so there's nothing more to say about it.
+		fits: whole(
+			'(?:(?:my|the|his|her) )?(?:[a-z0-9-]+ )?(?:injections?|jabs?|infusion|insulin|physio|blood pressure check)(?: at .{1,20})?|fast (?:for|before|from|until) .{2,60}',
+		),
+	},
+	{
+		fits: andSoOn('get up|get out of bed'),
+		doneWhen: 'I’m up',
+		movement: 'Sit up first.',
+	},
+	{
+		fits: whole('set (?:an|my|the) alarm(?: for .{1,40})?'),
+		doneWhen: 'It’s set',
+	},
 	{
 		fits: andSoOn(
 			'(?:have|take|get) (?:a|my) (?:hot |quick |long |cool )?shower|shower|get in the shower',
@@ -732,7 +924,13 @@ const KNOWN: Known[] = [
 	},
 	// Paper and screens
 	{
-		fits: andSoOn(`(?:delete|clear)(?: out)? ${things('photos?|emails?|messages?|apps?|files')}`),
+		fits: andSoOn(`delete ${things('photo|picture|email|message|app|file|account|game')}`),
+		doneWhen: 'It’s not there any more',
+		ways: [WAYS.tea],
+		movement: 'Find it on the screen.',
+	},
+	{
+		fits: andSoOn(`(?:delete|clear)(?: out)? ${things('photos|emails|messages|apps|files')}`),
 		doneWhen: 'There are fewer than there were',
 		ways: [FEW_MINUTES, WAYS.telly],
 		movement: 'Delete just one.',
@@ -803,6 +1001,27 @@ const KNOWN: Known[] = [
 		startWith: 'Write “Dear” and their name',
 	},
 	{
+		fits: whole(
+			'(?:write|leave|post) (?:a|the|my) (?:[a-z]+ )?review(?: (?:for|of|about|on) .{2,40})?',
+		),
+		doneWhen: 'It’s posted',
+		ways: [WAYS.twoLines, WAYS.tea],
+		movement: 'Write one bad line. It can be fixed later.',
+	},
+	{
+		fits: andSoOn('write (?:in )?(?:my|a) (?:diary|journal)(?: entry)?|do my journal(?:l?ing)?'),
+		doneWhen: 'Today has a line in it',
+		ways: [WAYS.twoLines, WAYS.tea],
+		movement: 'Write today’s date.',
+	},
+	{
+		fits: andSoOn(
+			`read (?:(?:a|the|another|one more) )?(?:bedtime )?stor(?:y|ies)|read ${the(CHILDREN)} a (?:bedtime )?story`,
+		),
+		doneWhen: 'We’ve got to the end',
+		movement: 'Pick a short one.',
+	},
+	{
 		fits: andSoOn(
 			`write (?:${THE}|an? |some )?${LOOKS}(?:essay|blog|blog post|report|story|article|chapter|novel|poem|assignment|dissertation|speech)`,
 		),
@@ -826,9 +1045,15 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(`(?:find|look for) ${the(LOSABLE)}`),
-		doneWhen: 'It’s in my hand',
+		...FINDING,
 		ways: [WAYS.help],
-		startWith: 'Look in the last place I had it',
+	},
+	{
+		// How it was put is no name for another way: "where is my phone with someone's help".
+		fits: andSoOn(
+			`(?:(?:i|we) )?(?:can'?t|cannot) find ${the(LOSABLE)}|${LOST}|where(?: is|'s| are) ${the(LOSABLE)}`,
+		),
+		...FINDING,
 	},
 	{
 		fits: andSoOn(
@@ -876,7 +1101,13 @@ const KNOWN: Known[] = [
 		movement: 'Turn it on.',
 	},
 	{
-		fits: andSoOn(`open ${the('post|mail|letters?|envelopes?|parcels?|packages?')}`),
+		fits: andSoOn(`open ${the('letter|envelope|parcel|package')}`),
+		doneWhen: 'It’s open',
+		ways: [WAYS.tea],
+		movement: 'Put it in front of you.',
+	},
+	{
+		fits: andSoOn(`open ${the('post|mail|letters|envelopes|parcels|packages')}`),
 		doneWhen: 'Every one of them is open',
 		ways: [WAYS.topOne, WAYS.tea],
 		movement: 'Open the top one.',
@@ -891,13 +1122,24 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(
-			'(?:practi[sc]e|play) (?:(?:the|my|some) )?(?:piano|guitar|violin|cello|drums|flute|clarinet|recorder|trumpet|keyboard|ukulele|scales|spanish|french|german|italian|welsh|driving|parking|lines|speech)|stretch|meditate|do (?:some|my) (?:yoga|stretches|stretching|exercises|physio|physio exercises|pilates|knitting|drawing|colouring|sewing)',
+			'(?:practi[sc]e|play) (?:(?:the|my|some) )?(?:piano|guitar|violin|cello|drums|flute|clarinet|recorder|trumpet|keyboard|ukulele|scales|spanish|french|german|italian|welsh|driving|parking|lines|speech)|do (?:(?:some|my) )?(?:knitting|drawing|colouring|sewing)',
 		),
 		doneWhen: 'I’ve had one go at it',
-		ways: (said) =>
-			/yoga|stretch|pilates|exercises|physio|meditate/i.test(said)
-				? [WAYS.video, WAYS.oneSong]
-				: [FEW_MINUTES, WAYS.someone],
+		ways: [FEW_MINUTES, WAYS.someone],
+	},
+	{
+		fits: andSoOn(
+			'stretch|do (?:(?:some|my) )?(?:yoga|stretches|stretching|exercises|physio|physio exercises|pilates)',
+		),
+		doneWhen: 'I’ve had one go at it',
+		ways: [WAYS.video, WAYS.oneSong],
+		movement: 'Clear a bit of space.',
+	},
+	{
+		fits: andSoOn('meditate|do (?:(?:some|my) )?meditation'),
+		doneWhen: 'I’ve had one go at it',
+		ways: [WAYS.video, WAYS.oneSong],
+		movement: 'Get comfy, and breathe out.',
 	},
 	// Being somewhere
 	{
@@ -910,7 +1152,6 @@ const KNOWN: Known[] = [
 ]
 
 const SAID = 'I’ve said it or sent it'
-const SENT = "It's sent"
 const CALLED = 'The call is made'
 const SEEN = 'I’ve seen them'
 /** Something to send, rather than someone to send it to. */
@@ -956,14 +1197,18 @@ const isAVisit = (title: string) => {
 }
 /** "Pay Sam back". "Pay my respects to Jim" has nothing to do with money. */
 const isPayingBack = (title: string) => {
-	const who = /^pay (.+) back(?: for .{2,40})?$/i.exec(title)?.[1]
+	const [, after, before] = /^pay (?:back (.+?)|(.+) back)(?: for .{2,40})?$/i.exec(title) ?? []
+	const who = after ?? before
 	return who !== undefined && isPerson(who)
 }
+
+/** Putting a baby down is only hard news about a pet. */
+const A_NAP = /\b(?:put|get) (?:(?:the|my|our) )?\S+ down for (?:a|the|their|his|her) nap\b/i
 
 const A_CALL = 'Bring up their number.'
 const A_MESSAGE = 'Open a message to them and write “Hi”.'
 
-const help = (doneWhen: string, movement: string | null = null): TaskHelp => ({
+const help = (doneWhen: string | null, movement: string | null = null): TaskHelp => ({
 	doneWhen,
 	startWith: null,
 	movement,
@@ -981,6 +1226,7 @@ export const plainly = (title: string) =>
 			.replace(WHEN, ''),
 	)
 const knownAs = wholePhrases(KNOWN)
+const lookingAfter = wholePhrases(LOOKING_AFTER)
 
 /** Other ways to do this, for after it has failed. Null if it's nothing Nudge knows. */
 export function waysFor(title: string): WayOn[] | null {
@@ -1003,14 +1249,18 @@ export function helpFor(title: string): TaskHelp | null {
 	if (how === 'write') return help(SENT, isHard(title) ? null : A_MESSAGE)
 	if (hasContact && /^(?:call|phone|ring|facetime)\b/i.test(title)) return help(CALLED)
 	if (hasContact && /^(?:text|message|email|whatsapp)\b/i.test(title)) return help(SENT)
-	if (isHard(title)) return null
 	const plain = plainly(title)
+	if (isHard(title.replace(A_NAP, '')) && !isLost(plain)) return null
 	const writingTo = WRITE_TO.exec(plain)?.[1]
+	// It's still one small thing to do. There's only nothing that's safe to say about it.
+	const isCareful = needsCare(plain)
+	if (isCareful && !lookingAfter(plain))
+		return isToSend(plain) || knownAs(plain) ? help(null) : null
 	if (writingTo ? isPerson(writingTo) : isToSend(plain)) return help(SENT)
 	const said = TO_SAY.exec(plain)?.[1]
 	if (said) return isToSomeone(said) ? help(SAID) : null
 	if (isPayingBack(plain)) return help(PAID, TO_PAY)
-	const known = knownAs(plain)
+	const known = (isCareful ? undefined : knownAs(plain)) ?? lookingAfter(plain)
 	if (!known) return isAVisit(plain) ? help(SEEN) : null
 	return {
 		doneWhen: known.doneWhen ?? null,
@@ -1021,9 +1271,9 @@ export function helpFor(title: string): TaskHelp | null {
 
 /** Every line here that Nudge can show, for checking that it's all plain English. */
 export const allHelpText = (): string[] => [
-	...KNOWN.flatMap(({ doneWhen, startWith, movement }) => [doneWhen, startWith, movement]).filter(
-		(words) => words != null,
-	),
+	...[...KNOWN, ...LOOKING_AFTER]
+		.flatMap(({ doneWhen, startWith, movement }) => [doneWhen, startWith, movement])
+		.filter((words) => words != null),
 	...[SAID, SENT, CALLED, SEEN, PAID, TO_PAY, A_CALL, A_MESSAGE],
 ]
 

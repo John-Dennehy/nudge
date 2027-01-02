@@ -1,5 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
-import { add } from './tipOut'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+import { add, tipOut } from './tipOut'
 
 /** Text at 200%, as set in the browser. */
 async function doubleText(page: Page) {
@@ -147,3 +147,42 @@ for (const name of [
 		])
 		expect(size).toEqual([320, 320])
 	})
+
+for (const [width, height] of [
+	[320, 568],
+	[360, 640],
+	[390, 844],
+] as const)
+	for (const [what, words, name] of [
+		['a doubtful one', 'kitchen', 'Kitchen'],
+		['a clear one', 'learn spanish', 'Learn spanish'],
+		['many', 'call mum\nbuy milk\npost the letter\nwater the plants', 'Call mum'],
+	] as const)
+		test(`with text at 200%, checking ${what} starts with its name and "Yes" on a ${width} by ${height} phone`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height })
+			await page.emulateMedia({ reducedMotion: 'reduce' })
+			await doubleText(page)
+			await page.goto('/')
+			await tipOut(page, words)
+			const yes = page.getByRole('button', { name: /^Yes/ })
+			await expect(yes).toBeInViewport({ ratio: 1 })
+			expect(await page.evaluate(() => window.scrollY)).toBe(0)
+			const isUncovered = (part: Locator) =>
+				part.evaluate((el) => {
+					const { left, top, width, height } = el.getBoundingClientRect()
+					const there = document.elementFromPoint(left + width / 2, top + height / 2)
+					return there !== null && el.contains(there)
+				})
+			// Nothing can be tapped for a moment after the screen shows.
+			await expect.poll(() => isUncovered(page.getByText(name, { exact: true }))).toBe(true)
+			// However far the keyboard goes, what it's on is never behind the button.
+			const last = page.getByRole('button', { name: /^Leave/ })
+			const isLast = () => last.evaluate((el) => el === document.activeElement)
+			for (let i = 0; i < 20 && !(await isLast()); i++) {
+				await page.keyboard.press('Tab')
+				expect(await isUncovered(page.locator(':focus'))).toBe(true)
+			}
+			expect(await isLast()).toBe(true)
+		})

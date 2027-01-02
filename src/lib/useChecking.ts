@@ -149,8 +149,8 @@ export function useChecking(options: Options) {
 		else steps.replace(at)
 	}
 
-	const slippedAt = (goalId: string, checking: Checking | null) =>
-		keep(() => ({ slipped: checking && { goalId, checking } }))
+	const slippedAt = (goalId: string, checking: Checking | null, depth: number) =>
+		keep(() => ({ slipped: checking && { goalId, checking, depth } }))
 
 	const start = (screens: string[][]) => {
 		setNews('')
@@ -211,7 +211,7 @@ export function useChecking(options: Options) {
 				const card = cards[i]
 				if (!card || !isTyped[i]) continue
 				const saved = undoing.undoably(goal.id, () => fixing.saveCard(goal, card, view))
-				slippedAt(goal.id, checking)
+				slippedAt(goal.id, checking, steps.cardDepth())
 				if ('isAgreed' in saved && saved.isAgreed) continue
 				if ('isAgreed' in saved) return showAgain(goal.id, saved.goalId)
 				changeChecking(() => ({ again }))
@@ -239,7 +239,7 @@ export function useChecking(options: Options) {
 			const before = keptNow().checking
 			const fixed = goal ? undoing.undoably(goal.id, save) : save()
 			if (fixed.problem !== null || !goal) return fixed.problem
-			slippedAt(goal.id, before)
+			slippedAt(goal.id, before, steps.cardDepth())
 			if (!fixed.isGuessedAgain) {
 				moveOn([goal.id, fixed.goalId])
 				return null
@@ -270,7 +270,7 @@ export function useChecking(options: Options) {
 			undoing.undoably(goal.id, () => dispatch({ type: 'remove', goalId: goal.id }))
 			fixing.close(goal)
 			announce(`“${shortName(goal.title)}” is off your list.`)
-			slippedAt(goal.id, checking)
+			slippedAt(goal.id, checking, steps.cardDepth())
 			moveOn([goal.id])
 		},
 		undo: () => {
@@ -280,7 +280,7 @@ export function useChecking(options: Options) {
 			announce(result.words)
 			const next = show({ ...slipped.checking, fixing: null, again: [result.goalId] })
 			keep(() => ({ slipped: null }))
-			if (next) steps.push({ place: next.place, fixing: null })
+			if (next) steps.returnTo({ place: next.place, fixing: null }, slipped.depth)
 		},
 
 		/** The box for new thoughts, with Back leading home from it. */

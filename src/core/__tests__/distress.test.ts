@@ -60,6 +60,27 @@ describe('a day, a time or a word that only pads it out', () => {
 	})
 })
 
+describe('harm to a child is heard whoever’s child it is, and however it’s said', () => {
+	const WHO = ['kid', 'kids', 'child', 'children', 'baby', 'babies', 'toddler', 'son', 'daughters']
+	const STEP = ['stepkids', 'step-kids', 'stepson', 'step daughter', 'stepchildren', 'grandkids']
+	const all = ['my', 'the', 'our', 'my little'].flatMap((whose) =>
+		[...WHO, ...STEP].map((child) => `${whose} ${child}`),
+	)
+	it.each([
+		'I want to hurt',
+		'I’m going to kill',
+		'im gonna smother',
+		'I NEED TO SHAKE',
+		'I’m scared I’ll hurt',
+		'im afraid ill hurt',
+		'I might hurt',
+		'ring the bank, then I want to hurt',
+	])('%s', (start) => {
+		const said = all.flatMap((child) => [`${start} ${child}`, `${start} ${child} and I can’t stop`])
+		expect(said.filter((words) => !setAside(words).found.includes('danger'))).toEqual([])
+	})
+})
+
 describe('everyday things that sound a little alike', () => {
 	it.each(ORDINARY)('%s', (words) => {
 		expect(setAside(words)).toEqual({ found: [], words: [], others: [], typed: '', rest: words })

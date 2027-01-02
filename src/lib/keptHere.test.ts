@@ -96,7 +96,7 @@ describe('taking over what a closed tab left', () => {
 	it('takes their undo, unless there’s one here, and never their “Done.” screen', () => {
 		const justDid = (goalId: string) => ({ goalId, did: ['e1'], at: 1, steps: [], forms: {} })
 		const checking = { screens: [['g1']], fixing: null, again: [], answered: [] }
-		const slipped = { goalId: 'g1', checking }
+		const slipped = { goalId: 'g1', checking, depth: 1 }
 		const theirs = kept({ screen: 'done', about: 'g1', justDid: justDid('g1'), slipped })
 		// Where an undo goes back to belongs with what it undoes.
 		expect(takeIn(NOTHING_KEPT, theirs).mine.slipped).toEqual(slipped)

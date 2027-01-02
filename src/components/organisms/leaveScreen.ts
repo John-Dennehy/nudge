@@ -11,7 +11,11 @@ const MOST_MOVING = 8
  */
 export function leaveScreen(screen: HTMLElement | null) {
 	const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-	const parts = calm ? [] : [...(screen?.querySelectorAll<HTMLElement>('[data-part]') ?? [])]
+	const parts = calm
+		? []
+		: [...(screen?.querySelectorAll<HTMLElement>('[data-part]') ?? [])]
+				// With huge text, the group of buttons has no box of its own to copy.
+				.filter((part) => part.getClientRects().length > 0)
 	const copies = parts.slice(0, MOST_MOVING).map((part) => {
 		const copy = copyInPlace(part)
 		// A copy of a box starts out empty.

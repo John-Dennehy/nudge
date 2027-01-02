@@ -155,7 +155,7 @@ const ENTRIES: Entry[] = [
 		minutes: 20,
 	},
 	{
-		matches: /^(?:clean|scrub|wipe|dust|wash|polish)\b/i,
+		matches: /^(?:(?:deep )?clean|scrub|wipe|dust|wash|polish)\b/i,
 		minutes: 20,
 	},
 	{
@@ -167,9 +167,19 @@ const ENTRIES: Entry[] = [
 		minutes: 15,
 	},
 	{ matches: /^water\b/i, minutes: 5 },
+	{
+		matches: /^(?:mow|cut|strim|do) (?:the|my|our)\b.*\b(?:grass|lawns?)\b/i,
+		minutes: 30,
+		isOneGo: true,
+	},
+	{
+		matches: /^(?:set|lay) (?:the|an|my)\b.*\b(?:table|alarm)\b|^get (?:up|out of bed)$/i,
+		minutes: 5,
+	},
+	{ matches: /^(?:tax|insure) (?:the|my|our)\b/i, minutes: 10 },
 	{ matches: /^feed\b(?! (?:my|our)sel)/i, minutes: 5 },
 	{
-		matches: /^(?:put up|hang up|assemble|build)\b/i,
+		matches: /^(?:put up|hang up|assemble)\b/i,
 		minutes: 20,
 	},
 	{

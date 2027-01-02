@@ -4,6 +4,8 @@ import { isNotForAList } from './distress'
 import { isDayUnclear } from './guess'
 import { isOpen, listGoals, openSteps } from './journal'
 import { isGuess, KIND_NAMES, kindOf, partOf, type Typed } from './kinds'
+import { ANY_TASK } from './smallTasks'
+import { needsCare } from './theirThings'
 import type { Goal, NudgeState, Part } from './types'
 
 /**
@@ -26,7 +28,8 @@ const isUnsure = (goal: Goal, part: Part) => goal.guesses?.[part] === 'unsure'
 function doubt(goal: Goal, now: Date): number {
 	if (isDayUnclear(goal, now)) return 4
 	if (isUnsure(goal, 'kind')) return 3
-	if (kindOf(goal) !== 'task') return 2
+	// It can be as clear as any: "Get fit" needs no screen of its own among many.
+	if (kindOf(goal) !== 'task') return isUnsure(goal, 'measurable') ? 2 : 0
 	return isUnsure(goal, 'minutes') ? 1 : 0
 }
 
@@ -112,7 +115,10 @@ export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 	const isTheirDay = dueAt !== null && !isGuess(goal, 'dueAt')
 	const isStart = start !== null && start !== goal.title
 	const size = minutes ? `${describeMinutes(minutes)}${step ? ' to begin' : ''}` : ''
-	const sign = measurable ? [line(SIGN[kind], measurable, 'measurable', isSignUnsure)] : []
+	// "There's nothing left to do on it" is no way to speak of Mum's clothes, or the photos of two people.
+	const isSignLeftOut = measurable === ANY_TASK.doneWhen && needsCare(goal.title)
+	const hasSign = measurable && !isSignLeftOut
+	const sign = hasSign ? [line(SIGN[kind], measurable, 'measurable', isSignUnsure)] : []
 
 	// What they gave is never put to them as a question.
 	const isStartUnsure =
@@ -136,7 +142,7 @@ export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 			lines.push({ label: 'By', words: isDayUnclear(goal, now) ? `maybe ${day}?` : `maybe ${day}` })
 	}
 	// With the kind in doubt as well, that's the one to say. The rest follows from it.
-	const isSignShown = isSignUnsure && !isKindUnsure
+	const isSignShown = hasSign && isSignUnsure && !isKindUnsure
 	if (isSignShown) lines.push(...sign)
 
 	const more: Line[] = [{ label: 'What kind of thing', words: inLine(KIND_NAMES[kind]) }]
@@ -159,7 +165,9 @@ export function toCheck(goal: Goal, state: NudgeState, now: Date): ToCheck {
 				'kind',
 				...(step ? [] : begin),
 				...(view !== 'row' && isSignShown ? (['measurable'] as const) : []),
-				...(view === 'all' ? (['pace', 'measurable', 'relevant'] as const) : []),
+				...(view === 'all'
+					? (['pace', ...(isSignLeftOut ? [] : ['measurable' as const]), 'relevant'] as const)
+					: []),
 			])
 			const ofStep = step ? [{ goalId: step.id, seen: seenIn(step, begin) }] : []
 			return [{ goalId: goal.id, seen: own }, ...ofStep]

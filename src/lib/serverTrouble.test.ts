@@ -409,10 +409,15 @@ it.each([0, 1, 2])(
 					typed.set(idOf(tab, name), name)
 				} else if (what < 0.5) {
 					const goal = oneOf(mine(tab.current.events))
-					const title = `Ring shop ${++n}x`
+					const title = `${oneOf(['Ring', 'Decorate', 'Learn about'])} shop ${++n}x`
 					const change = { type: 'edit', goalId: goal?.id ?? '', patch: {}, title } as const
 					await act(async () => {
-						if (goal && tab.current.dispatch(change).ok) typed.set(goal.id, title)
+						const result = goal && tab.current.dispatch(change)
+						if (!goal || !result?.ok) return
+						// With a new name it can be another kind of thing, and then it has another id.
+						const [made] = result.events.flatMap((e) => (e.type === 'dumped' ? e.goals : []))
+						if (made) typed.delete(goal.id)
+						typed.set(made?.id ?? goal.id, title)
 					})
 					await pass(50)
 				} else if (what < 0.6) server.isDown = !server.isDown

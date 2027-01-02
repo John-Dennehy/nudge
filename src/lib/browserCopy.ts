@@ -302,6 +302,16 @@ export function keepCopy(
 	return noRoom
 }
 
+/**
+ * Tidies away what's stored as unsaved though the list in storage has it. A tab that was behind can
+ * put one back just after another tab got it saved, and nobody need ask the server again after that.
+ */
+export function tidySaved({ confirmed, pending }: Copy) {
+	if (!pending.length) return
+	const saved = new Set(confirmed.map(({ id }) => id))
+	for (const { id } of pending) if (saved.has(id)) remove(UNSAVED_PREFIX + id)
+}
+
 /** Lets go of unsaved changes that are never to be sent, in every tab. */
 export function letGoOf(ids: readonly string[]) {
 	if (!ids.length) return

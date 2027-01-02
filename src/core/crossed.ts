@@ -1,10 +1,11 @@
 import { againFrom, type LetGoIds } from './addedAgain'
+import { calibrate } from './calibration'
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { isNotForAList, saysPlainly } from './distress'
-import { apply, isOpen, listGoals } from './journal'
+import { apply, isOpen, listGoals, openSteps } from './journal'
 import { isGuess, kindOf, partOf, type Typed } from './kinds'
 import { PART_OF } from './steps'
-import type { Goal, NudgeEvent, NudgeState, Reflection } from './types'
+import type { Goal, GoalKind, NudgeEvent, NudgeState, Reflection } from './types'
 import { type Draft, guessKind, stepFrom } from './untangle'
 
 /**
@@ -160,6 +161,21 @@ function typedStep(step: Goal, bigger?: Goal): Change | null {
 	if (!typed.length) return null
 	const isMore = (part: Typed) => part !== 'specific' || step.smart.specific !== step.title
 	return sayable(asChange(step, ['title', ...typed.filter((p) => p !== 'title' && isMore(p))]))
+}
+
+/**
+ * What someone typed about a step that has gone with no result, and isn't on what it was for either.
+ * Something that becomes a quick task takes its steps off the list. One of them becomes what to do
+ * first, and the rest of what they'd said about them has no place any more.
+ */
+function lostWithStep(step: Goal, bigger?: Goal): Typed[] {
+	const isKept = (part: Typed) =>
+		[part, 'title' as const, 'specific' as const].some(
+			(at) => bigger !== undefined && partOf(bigger, at) === partOf(step, part),
+		)
+	return partsIn(typedStep(step, bigger) ?? NOTHING).filter(
+		(part) => isTheirs(step, part) && !isKept(part),
+	)
 }
 
 /** Without any words that are never said back. */
@@ -341,6 +357,29 @@ export function mendCrossing(
 	const isNewResult = (goal: Goal) =>
 		isResult(goal) && !goal.auto && goal.status !== before.goals[goal.id]?.status
 
+	/** Steps that are in the box already, as they were. */
+	const toldSteps = new Map<string, Goal>()
+	/**
+	 * Does something for one side, and tells what goes with any steps that takes off. Not what went
+	 * there as well, where whoever did it saw it go.
+	 */
+	const doesFor = (side: NudgeState, command: Command & { goalId: string }) => {
+		const steps = openSteps(state.goals, command.goalId)
+		does(command)
+		for (const step of steps) {
+			if (state.goals[step.id]?.status !== 'removed') continue
+			const there = side.goals[step.id]
+			const isSeen = (part: Typed) =>
+				there?.status === 'removed' && partOf(there, part) === partOf(step, part)
+			const lost = lostWithStep(step, sameThing(command.goalId, state, state)).filter(
+				(part) => !isSeen(part),
+			)
+			if (!lost.length) continue
+			tell(step, partsIn(typedStep(step) ?? NOTHING), undefined, lost)
+			toldSteps.set(step.id, step)
+		}
+	}
+
 	const mendWords = (side: NudgeState, goal: Goal) => {
 		const was = whatItWas(goal.id, side, before)
 		const found = sameThing(goal.id, side, state)
@@ -354,8 +393,12 @@ export function mendCrossing(
 		)
 		const typed = all.filter((part) => {
 			const words = partOf(goal, part)
+			const told = toldSteps.get(goal.id)
+			if (told && partOf(told, part) === words) return false
+			// "Yes, it's a bigger job" says so, though Nudge had guessed the same.
+			const isYes = part === 'kind' && was !== undefined && isGuess(was, 'kind')
 			// Older steps don't say what was guessed, so a new one counts as all Nudge's own.
-			const isNew = was ? partOf(was, part) !== words : goal.guesses !== null
+			const isNew = was ? isYes || partOf(was, part) !== words : goal.guesses !== null
 			return isNew && (!now || partOf(now, part) !== words) && !saysPlainly(String(words))
 		})
 		if (now && isOpen(now)) {
@@ -364,7 +407,7 @@ export function mendCrossing(
 				(part !== 'title' && isGuess(now, part)) ||
 				(was !== undefined && partOf(now, part) === partOf(was, part))
 			const back = typed.filter((part) => hasRoomFor(now, part) && isFree(part))
-			if (back.length) does({ type: 'edit', goalId: now.id, ...asChange(goal, back) })
+			if (back.length) doesFor(side, { type: 'edit', goalId: now.id, ...asChange(goal, back) })
 			// A bigger thing has no room for a number of minutes, and it's no use anywhere else.
 			const isOfUse = (part: Typed) => part !== 'minutes' || hasRoomFor(now, part)
 			tell(
@@ -408,7 +451,10 @@ export function mendCrossing(
 		// Unless this is the very result that was undone.
 		const isOther = there?.isUndone && there.finishedAt !== goal.finishedAt
 		const back = isOther && isNews ? sameThing(goal.id, side, state) : undefined
-		const goalId = back && isOpen(back) ? back.id : goal.id
+		// If what came back has been taken off since, the result stays all the same, as it does for
+		// anything else that's finished in one place and taken off in another.
+		const isThere = back && !back.isUndone && (isOpen(back) || back.status === 'removed')
+		const goalId = isThere ? back.id : goal.id
 		const tellNote = (title: string) => {
 			const note = reflection?.note
 			const nothing = { change: NOTHING, instead: NOTHING }
@@ -417,7 +463,8 @@ export function mendCrossing(
 		// It was undone elsewhere, so there's nothing to look back on.
 		if (state.goals[goalId]?.isUndone && (state.goals[goalId].replacedBy || !isNews))
 			return tellNote(goal.title)
-		if (isNews && state.goals[goalId]?.status === 'split') does({ type: 'complete', goalId })
+		if (isNews && state.goals[goalId]?.status === 'split')
+			doesFor(side, { type: 'complete', goalId })
 		else if (isNews) does({ type: 'finish', goalId, outcome })
 
 		const now = state.goals[goalId]
@@ -481,12 +528,28 @@ export function mendCrossing(
 		const then = mine.goals[goal.id]
 		if (!then) return goal
 		const now = madeInto(then)
-		const both = before.goals[goal.id] ?? then
-		const changed = TYPED.filter((part) => partOf(now, part) !== partOf(both, part))
-		// If both have changed the same part, the other's is shown by itself.
-		if (changed.every((part) => partOf(goal, part) === partOf(both, part))) isShown.add(goal.id)
+		const both = before.goals[goal.id]
+		// The list may only have heard of it since, and then that's all there is to go by.
+		const isChanged = (part: Typed) =>
+			both
+				? partOf(now, part) !== partOf(both, part)
+				: partOf(now, part) !== partOf(goal, part) && isTheirs(now, part)
+		const isUntouched = (part: Typed) =>
+			partOf(goal, part) === partOf(both ?? then, part) || (!both && !isTheirs(goal, part))
+		// Whether a step's name is theirs goes by its first thing to do, so that comes along.
+		const isSaid = (part: Typed) =>
+			part === 'specific' && isChanged('title') && !isGuess(now, part) && isGuess(goal, part)
+		const changed = TYPED.filter((part) => isChanged(part) || isSaid(part))
+		const asItIs = withParts(goal, now, changed)
+		// A pace said here has no place in the bigger job it has become there, so the kind comes along.
+		const isAllThere = changed.every((part) => hasRoomFor(asItIs, part))
+		const shown = isAllThere ? asItIs : withParts(goal, now, [...changed, 'kind'])
+		// If both have changed the same part, the other's is shown by itself. So is what the kind of thing
+		// it has become here has no place for.
+		const hasPlace = TYPED.every((part) => !hasRoomFor(goal, part) || hasRoomFor(shown, part))
+		if (hasPlace && changed.every(isUntouched)) isShown.add(goal.id)
 		isShown.add(now.id)
-		return withParts(goal, now, changed)
+		return shown
 	}
 	// An undo that didn't go in, of something that's still on the list here.
 	for (const was of listGoals(mine, ({ isUndone }) => isUndone === true)) {
@@ -570,22 +633,6 @@ export function saidInstead(left: LeftOut, state: NudgeState): Change | null {
 	return there ? asChange(there, partsIn(left.change)) : null
 }
 
-/** What they've said about it that goes if it becomes this kind of thing, which has no place for it. */
-export function goesWithKind(left: LeftOut, state: NudgeState): Change {
-	const there = stillThere(left, state)
-	const { kind } = left.change
-	if (!there || !kind || kind === kindOf(there)) return NOTHING
-	const given = partsIn(left.change)
-	const goes = (part: Typed) =>
-		// The first thing to do always goes along, as the first step of something bigger.
-		part !== 'specific' &&
-		!given.includes(part) &&
-		isTheirs(there, part) &&
-		partOf(there, part) !== null &&
-		!hasRoomFor({ ...there, kind }, part)
-	return asChange(there, TYPED.filter(goes))
-}
-
 /** Whether adding it again makes a second thing with the same name. */
 export const makesASecond = (left: LeftOut, state: NudgeState) =>
 	left.nowhere !== 'noRoom' && !stillThere(left, state) && calledThat(left, state).length > 0
@@ -645,6 +692,52 @@ export function restOfIt(left: LeftOut, added: readonly NudgeEvent[], now: Date)
 			? [{ type: 'edit', goalId: step.id, patch } as const]
 			: []),
 	]
+}
+
+/** What goes if these words are used instead, and what kind of thing has no place for it. */
+export interface GoesWith {
+	kind: GoalKind
+	change: Change
+	steps: Change[]
+}
+
+/**
+ * What they've said about it that goes with adding it again. Another kind of thing can have no place
+ * for some of it, and another name can make it one. Null if nothing goes.
+ */
+export function goesWithAdding(left: LeftOut, state: NudgeState, now: Date): GoesWith | null {
+	const there = stillThere(left, state)
+	const command = there && addAgain(left, state, now)
+	if (!command) return null
+	// Only trying it says what Nudge would make of the name. Nothing here is kept.
+	let made = 0
+	const newId = () => `trying ${++made}`
+	const decision = decide(state, command, { now, newId, calibration: calibrate(state) })
+	if (!decision.ok) return null
+	let then = state
+	for (const event of decision.events) {
+		const result = apply(then, event)
+		if (result.ok) then = result.state
+	}
+	const after = sameThing(there.id, then, then)
+	if (!after) return null
+	const given = partsIn(left.change)
+	const goes = (part: Typed) =>
+		// The first thing to do always goes along, as the first step of something bigger.
+		part !== 'specific' &&
+		!given.includes(part) &&
+		isTheirs(there, part) &&
+		partOf(there, part) !== null &&
+		!hasRoomFor(after, part)
+	const change = asChange(there, TYPED.filter(goes))
+	const steps = openSteps(state.goals, there.id).flatMap((step) => {
+		const lost = then.goals[step.id]?.status === 'removed' ? lostWithStep(step, after) : []
+		return lost.length
+			? [asChange(step, ['title', ...lost.filter((part) => part !== 'title')])]
+			: []
+	})
+	const isAny = partsIn(change).length > 0 || steps.length > 0
+	return isAny ? { kind: kindOf(after), change, steps } : null
 }
 
 /** Only the words in it, for the box they can be put back into. */

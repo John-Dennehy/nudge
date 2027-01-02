@@ -243,7 +243,7 @@ function Goals() {
 			{/* With no list there's no home to show these on. */}
 			{isTippingOut && isEmpty && !isOpening && leftOutBox}
 
-			{isChecking && <CheckingScreen checking={checking} saveProblem={saveProblem} />}
+			{isChecking && <CheckingScreen checking={checking} state={state} saveProblem={saveProblem} />}
 			{isDoing && (
 				<DoingScreens
 					doing={doing}

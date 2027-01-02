@@ -137,6 +137,8 @@ export const eventSchema = z.discriminatedUnion('type', [
 		goals: z.array(newGoalSchema).min(1).max(MAX_GOALS),
 		/** The goal these take the place of, when the person says it's a different kind of thing. */
 		replaces: id.optional(),
+		/** That was only a guess, from a new name. Someone saying what kind of thing it is comes first. */
+		ifKindGuessed: z.literal(true).optional(),
 		/** The goal this is again, when they added back something that had gone. That one stays gone. */
 		againOf: id.optional(),
 		/**
@@ -284,11 +286,16 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** Only when Nudge filled in what an older goal was missing: what it guessed. */
 		guesses: guessesSchema.optional(),
 		/**
-		 * What Nudge guessed again: how to start, from a new name, or a day, as the one it had went by
+		 * What Nudge guessed again: how to start, how long and when it's done, from a new name, or a day, as the one it had went by
 		 * while it was being done. It never replaces anything the person gave that still holds.
 		 */
 		guessedAgain: z
-			.object({ specific: z.enum(['fair', 'unsure']), dueAt: z.literal('unsure') })
+			.object({
+				specific: z.enum(['fair', 'unsure']),
+				measurable: z.enum(['fair', 'unsure']),
+				minutes: z.enum(['fair', 'unsure']),
+				dueAt: z.literal('unsure'),
+			})
 			.partial()
 			.optional(),
 		/** They were asked if they still want it, and they do. */

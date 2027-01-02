@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { replay } from '../journal'
 import { whatIsNotSaved } from '../notSaved'
 import { NOW, session } from './helpers'
+
+const decideRemoval = (goalId: string) =>
+	({ id: 'gone', at: NOW.toISOString(), type: 'removed', goalId }) as const
 
 describe('what could not be saved', () => {
 	it('is named by the goal that was added', () => {
@@ -18,6 +22,23 @@ describe('what could not be saved', () => {
 		expect(whatIsNotSaved(s.events, s.state())?.what).toBe('“Sort out the garage”')
 		s.dump('call mum\ncall dad')
 		expect(whatIsNotSaved(s.events, s.state())?.what).toBe('“Sort out the garage” and 2 more')
+	})
+
+	it('never says a worrying name back', () => {
+		const s = session()
+		s.dump('call the bank')
+		const { id: goalId } = s.goal('Call the bank')
+		// From before there was a panel for it (ADR 11), or for these words.
+		const events = s.events.map((event) =>
+			event.type === 'dumped'
+				? { ...event, goals: event.goals.map((goal) => ({ ...goal, title: 'I want to die' })) }
+				: event,
+		)
+		expect(whatIsNotSaved(events, replay(events))?.what).toBe('Something you added')
+		const removed = decideRemoval(goalId)
+		expect(whatIsNotSaved([removed], replay(events))?.what).toBe(
+			'Your change to something on your list',
+		)
 	})
 
 	it('is a change, when the goal itself was saved before', () => {

@@ -59,6 +59,8 @@ export interface JustDid {
 export interface Slipped {
 	goalId: string
 	checking: Checking
+	/** How many steps back home was from there. */
+	depth: number
 }
 
 /** What it was, and what an undo brought it back as. */

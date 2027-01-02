@@ -39,6 +39,9 @@ export const BROKEN =
 	'taps?|toilet|cistern|sink|shower|shower head|bath|plug|radiators?|boiler|doors?|door handle|handle|hinge|locks?|windows?|blinds?|curtain rail|shelf|shelves|drawers?|cupboard|chair|table|bed|fence|gate|shed|gutter|roof|lights?|lamp|light ?bulbs?|bulbs?|fuse|socket|switch|smoke alarm|batter(?:y|ies)|bike|puncture|tyres?|brakes|chain|washing machine|dishwasher|fridge|freezer|oven|cooker|hob|hoover|vacuum|toaster|kettle|printer|phone screen|filter|drains?'
 export const TO_BUILD =
 	'shelf|shelves|bookcase|wardrobe|bed|bunk beds?|cot|desk|table|chairs?|chest of drawers|cabinet|tv stand|flat[- ]?pack|furniture|shed|tent|trampoline|barbecue|bbq|pram|buggy|blinds?|curtains|curtain rail|pictures?|picture frames?|mirror|posters?|christmas tree|christmas lights|fairy lights|decorations|bunting|notice ?board|clock|hooks?'
+/** Nothing to put together first. */
+export const TO_HANG =
+	'pictures?|picture frames?|paintings?|photos?|mirrors?|posters?|clock|notice ?board'
 export const UNWANTED = `${CLOTHES}|sofa|mattress|bed|chairs?|table|wardrobe|furniture|boxes|cardboard|junk|rubbish|clutter|toys?|books?|magazines|papers|paperwork|food|tv|fridge|freezer|washing machine|carpet|paint|tyres?|batteries|cables|stuff|things|bike|cot|pram`
 export const TO_SELL = `${CLOTHES}|sofa|bed|chairs?|table|desk|wardrobe|furniture|toys?|books?|games?|bike|phone|laptop|tablet|ipad|tv|camera|console|xbox|playstation|guitar|piano|keyboard|cot|pram|buggy|lego|records|tickets`
 export const MEALS = 'breakfast|lunch|dinner|tea|supper|brunch'

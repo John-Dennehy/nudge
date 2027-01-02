@@ -265,7 +265,7 @@ describe('a step of something bigger', () => {
 		expect(afterFailing(goal, s.state()).otherWay).not.toBe(otherWay)
 	})
 
-	it.each(['get up at 7', 'quit the gym', 'make a valentine’s heart', 'block my card'])(
+	it.each(['get my life going', 'quit the gym', 'make a valentine’s heart', 'block my card'])(
 		'has no idea for a step of something Nudge doesn’t know: %s',
 		(typed) => {
 			const { s, goal } = failed(typed)

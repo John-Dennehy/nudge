@@ -184,7 +184,7 @@ describe('what’s said about a thing', () => {
 	const said = (text: string) => {
 		const s = session()
 		s.dump(text)
-		const [goal] = uncheckedGoals(s.state())
+		const goal = uncheckedGoals(s.state())[0] as Goal
 		if (!goal) throw new Error('No goal')
 		const { lines, more, ...rest } = toCheck(goal, s.state(), NOW)
 		const asText = (all: typeof lines) => all.map(({ label, words }) => `${label}: ${words}`)
@@ -477,4 +477,25 @@ describe('a new name', () => {
 		expect(end).toMatchObject({ title: 'Book the car’s MOT', smart: { specific: 'Find a stamp' } })
 		expect(end?.guesses?.specific).toBeUndefined()
 	})
+})
+
+describe('other people’s things', () => {
+	const shown = (typed: string) => {
+		const s = session()
+		s.dump(typed)
+		const goal = uncheckedGoals(s.state())[0] as Goal
+		const { lines, more, seen } = toCheck(goal, s.state(), NOW)
+		return { words: JSON.stringify([...lines, ...more]), seen: JSON.stringify(seen('all')) }
+	}
+
+	it.each(['delete our photos', 'take mums clothes to the charity shop', 'tidy dad’s room'])(
+		'“%s” has no “Done when”, and a yes doesn’t cover one',
+		(typed) => {
+			expect(shown(typed).words).not.toMatch(/Done when|nothing left/)
+			expect(shown(typed).seen).not.toMatch(/measurable/)
+		},
+	)
+
+	it('still has one for anything else Nudge doesn’t know', () =>
+		expect(shown('take the blorp to the charity shop').words).toMatch(/Done when/))
 })

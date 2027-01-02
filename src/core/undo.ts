@@ -80,6 +80,8 @@ export function undo(
 	const wasParent = main.parentId ? before.goals[main.parentId] : undefined
 	const parentAfter = main.parentId ? after.goals[main.parentId] : undefined
 	const broughtCard = parentAfter?.card?.id !== wasParent?.card?.id && parentAfter?.card?.id
+	/** Steps before what they're for. On older versions that goes with everything in it. */
+	const isInside = (id: string) => Number(wentOrCame.includes(after.goals[id]?.parentId ?? ''))
 	const neverWas = broughtUp.map(({ id, title }) => {
 		const idea = wasParent?.ideas.find((each) => each.title === title)
 		return { ...leftAt(id), ...(idea ? { idea } : {}) }
@@ -110,7 +112,9 @@ export function undo(
 				...(swappedFor ? [swappedFor] : []),
 				...(passing ? [passing.id] : []),
 				...broughtUp.filter(({ status }) => status !== 'removed').map(({ id }) => id),
-			].map(takeOff),
+			]
+				.sort((a, b) => isInside(b) - isInside(a))
+				.map(takeOff),
 			// The one being done comes last, so that it still is.
 			...[...gone]
 				.sort((a, b) => Number(isDoing(a)) - Number(isDoing(b)))
@@ -142,6 +146,13 @@ export function howItFailed(goalId: string, events: readonly NudgeEvent[]): Nudg
 const isBiggerThere = ({ parentId }: Goal, { goals }: NudgeState) =>
 	!parentId || goals[parentId]?.status === 'split'
 
+/** What it has become since, as another kind of thing. */
+function nowKnownAs(goal: Goal, state: NudgeState): Goal {
+	const now = state.goals[goal.id] ?? goal
+	const next = now.replacedBy ? state.goals[now.replacedBy] : undefined
+	return next ? nowKnownAs(next, state) : now
+}
+
 /** What to say when an undo would take someone's newer change with it. */
 export function whyNotUndone(goal: Goal, state: NudgeState): string {
 	const bigger = goal.parentId && !isBiggerThere(goal, state) && whatHappened(goal.parentId, state)
@@ -158,8 +169,13 @@ export function whyNotUndone(goal: Goal, state: NudgeState): string {
 			? `${callIt(fresh, state)} was changed on another device or tab.`
 			: whatHappened(fresh.id, state))
 	if (then) return `${then} So Nudge left ${name === 'That' ? 'that' : name} as it is.`
-	const isOff = state.goals[goal.id]?.status === 'removed'
-	return `${name} has changed on another device or tab since, so ${isOff ? 'it’s still off your list' : 'Nudge left it as it is'}.`
+	const since = `${name} has changed on another device or tab since, so`
+	const now = nowKnownAs(goal, state)
+	const nowCalled = callIt(now, state)
+	// It's there under the new name they'd wanted to take back.
+	if (now.id !== goal.id && isOpen(now) && nowCalled !== 'That')
+		return `${since} it stays as ${nowCalled}.`
+	return `${since} ${now.status === 'removed' ? 'it’s still off your list' : 'Nudge left it as it is'}.`
 }
 
 function afterAll(before: NudgeState, did: readonly NudgeEvent[]): NudgeState {

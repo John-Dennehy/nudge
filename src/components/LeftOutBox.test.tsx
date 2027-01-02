@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import type { LeftOut } from '@/core/crossed'
-import { emptyState } from '@/core/journal'
+import { emptyState, listGoals } from '@/core/journal'
 import { LeftOutBox } from './LeftOutBox'
 
 afterEach(cleanup)
@@ -191,4 +191,24 @@ it('asks for the page to be kept open only when there was no room to store the w
 	expect(screen.queryByText(/keep this page open/)).toBeNull()
 	rerender(<LeftOutBox {...props} isOnlyOnPage />)
 	expect(screen.getByText(/keep this page open until you’ve chosen/)).toBeVisible()
+})
+
+it('says what they’d said about a step that goes, when using it makes a quick task', () => {
+	const s = session(now)
+	s.dump('sort the garage')
+	const { id: goalId } = s.goal('Sort the garage')
+	s.run({ type: 'edit', goalId, patch: { relevant: 'We need the space' } })
+	const step = listGoals(s.state(), ({ parentId }) => parentId === goalId)[0]
+	s.run({ type: 'edit', goalId: step?.id ?? '', patch: { relevant: 'The car is rusting' } })
+	// Nobody has said what kind of thing it is, so another name alone makes it a quick task.
+	const change = { title: 'Ring the skip firm', patch: {} }
+	const left = { ...WHY, goalId, title: 'Sort the garage', change }
+	render(
+		<LeftOutBox
+			{...{ state: s.state(), leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }}
+		/>,
+	)
+	expect(screen.getByText(/What you said about it would go/)).toHaveTextContent(
+		`What you said about it would go, as a quick task has no place for it: “${step?.title}”. Why it matters: “The car is rusting”`,
+	)
 })

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import {
 	addAgain,
+	goesWithAdding,
 	hasMore,
 	type LeftOut,
 	makesASecond,
@@ -784,3 +785,195 @@ describe('something finished on another device while it’s being put right here
 		expect(open(replay(first))).toHaveLength(1)
 	})
 })
+
+describe('what they said about a step goes with it only if they’re told', () => {
+	const garage = () => {
+		const s = session()
+		s.dump('sort the garage')
+		const { id } = s.goal('Sort the garage')
+		return { both: s.events, id }
+	}
+	/** Makes it a quick task and a bigger job again, and says why both it and its first step matter. */
+	const asJobAgain = (both: NudgeEvent[], id: string) => {
+		const events = away(both, 'phone', NOW, [
+			{ type: 'edit', goalId: id, patch: {}, title: 'Ring the skip firm' },
+		])
+		const now = open(replay([...both, ...events]))[0]?.id ?? ''
+		events.push(
+			...away([...both, ...events], 'phone2', NOW, [
+				{ type: 'edit', goalId: now, patch: { relevant: 'We need the space' }, kind: 'job' },
+			]),
+		)
+		const state = replay([...both, ...events])
+		const job = open(state)[0]?.id ?? ''
+		const step = openSteps(state.goals, job)[0]?.id ?? ''
+		const said = away([...both, ...events], 'phone3', NOW, [
+			{ type: 'edit', goalId: step, patch: { relevant: WHY } },
+		])
+		return { events: [...events, ...said], job }
+	}
+
+	it('when the two together make it a quick task', () => {
+		const { both, id } = garage()
+		const { events } = asJobAgain(both, id)
+		const asTask = away(both, 'laptop', NOW, [
+			{ type: 'edit', goalId: id, patch: {}, kind: 'task' },
+		])
+		const { state, leftOut } = catchUp(both, events, asTask)
+		expect(open(state)).toMatchObject([{ title: 'Ring the skip firm', kind: 'task' }])
+		const told = leftOut.filter(({ change }) => change.patch.relevant === WHY)
+		expect(told).toMatchObject([{ nowhere: 'removed', goalId: null }])
+	})
+
+	it('when using words instead would make it a quick task', () => {
+		const { both, id } = garage()
+		const { events, job } = asJobAgain(both, id)
+		const state = replay([...both, ...events])
+		const left: LeftOut = {
+			...{ goalId: job, title: 'Ring the skip firm', nowhere: null },
+			...{ change: { kind: 'task', patch: {} }, instead: { patch: {} } },
+		}
+		expect(goesWithAdding(left, state, NOW)).toMatchObject({
+			kind: 'task',
+			steps: [{ patch: { relevant: WHY } }],
+		})
+		// Nothing goes with only another name, as they've said what kind of thing it is.
+		const named = { ...left, change: { title: 'Ring the council', patch: {} } }
+		expect(goesWithAdding(named, state, NOW)).toBeNull()
+	})
+
+	it('and the first thing to do is the one in those words, not the step that goes', () => {
+		const { both, id } = garage()
+		const step = openSteps(replay(both).goals, id)[0]?.id ?? ''
+		const named = away(both, 'phone', NOW, [
+			{ type: 'edit', goalId: step, patch: {}, title: 'Find the tape measure' },
+		])
+		const state = replay([...both, ...named])
+		const left: LeftOut = {
+			...{ goalId: id, title: 'Sort the garage', nowhere: null, instead: { patch: {} } },
+			change: { kind: 'task', patch: { specific: 'Open the door' } },
+		}
+		expect(goesWithAdding(left, state, NOW)?.steps).toMatchObject([
+			{ title: 'Find the tape measure' },
+		])
+		const command = addAgain(left, state, NOW)
+		const list = [
+			...both,
+			...named,
+			...away([...both, ...named], 'x', NOW, command ? [command] : []),
+		]
+		expect(open(replay(list))).toMatchObject([{ smart: { specific: 'Open the door' } }])
+		expect(notOnList(left, replay(list))).toEqual([])
+	})
+})
+
+it('a pace from another device is told when an undo here can’t go in, and it’s a bigger job by then', () => {
+	const s = session()
+	s.dump('get fit')
+	const { id: goalId } = s.goal('Get fit')
+	const both = s.events
+	const paced = away(both, 'phone', new Date(NOW.getTime() + 60_000), [
+		{ type: 'edit', goalId, pace: 'every Tuesday', patch: {} },
+		// With its step gone, it isn't as it was, so the undo has to be refused.
+		{ type: 'remove', goalId: s.goal('Go once round the block').id },
+	])
+	const named = away(both, 'laptop', NOW, [
+		{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+	])
+	const undone = away([...both, ...named], 'undo', NOW, [
+		{ type: 'undo', before: replay(both), did: named },
+	])
+	const waiting = [...named, ...undone]
+	const back = open(replay([...both, ...waiting]))[0]?.id ?? ''
+	waiting.push(
+		...away([...both, ...waiting], 'again', NOW, [
+			{ type: 'edit', goalId: back, title: 'Decorate the hall', kind: 'job', patch: {} },
+		]),
+	)
+	const { state, leftOut } = catchUp(both, paced, waiting)
+	expect(JSON.stringify([open(state), leftOut])).toContain('every Tuesday')
+	expect(JSON.stringify([open(state), leftOut])).toContain('Decorate the hall')
+})
+
+it('a pace typed here after an undo is told when it can’t go in, and it was a bigger job elsewhere, then taken off', () => {
+	const s = session()
+	s.dump('get fit')
+	const { id: goalId } = s.goal('Get fit')
+	const both = s.events
+	const there = away(both, 'phone', NOW, [
+		{ type: 'edit', goalId, title: 'Sort out the garden', patch: {} },
+		{ type: 'remove', goalId },
+	])
+	const named = away(both, 'laptop', NOW, [
+		{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+	])
+	const undone = away([...both, ...named], 'undo', NOW, [
+		{ type: 'undo', before: replay(both), did: named },
+	])
+	const waiting = [...named, ...undone]
+	const back = open(replay([...both, ...waiting]))[0]?.id ?? ''
+	waiting.push(
+		...away([...both, ...waiting], 'again', NOW, [
+			{ type: 'edit', goalId: back, pace: 'every Tuesday', patch: {} },
+		]),
+	)
+	const { state, leftOut } = catchUp(both, there, waiting)
+	expect(JSON.stringify([open(state), leftOut])).toContain('every Tuesday')
+})
+
+it('what was said about a step before an undo is told with its name from after it', () => {
+	const both = session().events
+	const made = away(both, 'laptop', NOW, [
+		{ type: 'dump', text: '', drafts: untangle('sort the garage', { now: NOW }) },
+	])
+	const [job] = open(replay(made))
+	const step = openSteps(replay(made).goals, job?.id ?? '')[0]?.id ?? ''
+	// The phone has heard of it, and took it off, before any of what follows arrived.
+	const gone = away(made, 'phone', NOW, [{ type: 'remove', goalId: job?.id ?? '' }])
+	const said = away(made, 'said', NOW, [
+		{ type: 'edit', goalId: step, patch: { specific: 'Open the big door' } },
+	])
+	const all = [...made, ...said]
+	const asTask = away(all, 'task', NOW, [
+		{ type: 'edit', goalId: job?.id ?? '', kind: 'task', patch: {} },
+	])
+	const undone = away([...all, ...asTask], 'undo', NOW, [
+		{ type: 'undo', before: replay(all), did: asTask },
+	])
+	const then = replay([...all, ...asTask, ...undone])
+	const stepNow = openSteps(then.goals, open(then)[0]?.id ?? '')[0]?.id ?? ''
+	const named = away([...all, ...asTask, ...undone], 'named', NOW, [
+		{ type: 'edit', goalId: stepNow, title: 'Find the torch', patch: {} },
+	])
+	const mine = [...all, ...asTask, ...undone, ...named]
+	const { leftOut } = catchUp(both, [...made, ...gone], mine)
+	expect(JSON.stringify(leftOut)).toContain('Find the torch')
+	expect(JSON.stringify(leftOut)).toContain('Open the big door')
+})
+
+it.each(['saved first', 'saved last'])(
+	'a result stays when its new name was undone elsewhere, and then it was taken off: %s',
+	(when) => {
+		const s = session()
+		s.dump('get fit')
+		const { id: goalId } = s.goal('Get fit')
+		const named = away(s.events, 'named', NOW, [
+			{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+		])
+		const both = [...s.events, ...named]
+		const id = open(replay(both))[0]?.id ?? ''
+		const undone = away(both, 'undo', NOW, [{ type: 'undo', before: replay(s.events), did: named }])
+		const back = open(replay([...both, ...undone]))[0]?.id ?? ''
+		const gone = away([...both, ...undone], 'gone', NOW, [{ type: 'remove', goalId: back }])
+		const done = away(both, 'done', NOW, [
+			{ type: 'edit', goalId: id, title: 'Ring the pool', patch: {} },
+			{ type: 'finish', goalId: id, outcome: 'succeeded' },
+		])
+		const offList = [...undone, ...gone]
+		const { state } =
+			when === 'saved last' ? catchUp(both, offList, done) : catchUp(both, done, offList)
+		const results = listGoals(state, ({ status }) => status === 'succeeded')
+		expect(results.map(({ title }) => title)).toEqual(['Ring the pool'])
+		expect(open(state)).toEqual([])
+	},
+)
