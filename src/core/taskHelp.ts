@@ -24,6 +24,7 @@ import {
 	TO_BOOK,
 	TO_BUILD,
 	TO_CANCEL,
+	TO_HANG,
 	TO_RENEW,
 	TO_SELL,
 	UNWANTED,
@@ -591,6 +592,18 @@ const KNOWN: Known[] = [
 		fits: andSoOn(`feed ${things(`${PETS}|${CHILDREN}`)}`),
 		doneWhen: 'They’ve been fed',
 		movement: 'Get the food out.',
+	},
+	{
+		fits: andSoOn(`(?:put up|hang up|hang) ${things(TO_HANG)}|put ${the(TO_HANG)} up`),
+		doneWhen: 'It’s up, and the tools are put away',
+		ways: [WAYS.help, WAYS.video],
+		startWith: 'Pick the spot and mark it in pencil',
+	},
+	{
+		fits: andSoOn(`(?:put up|hang up|hang) ${things('curtains')}|put ${the('curtains')} up`),
+		doneWhen: 'They’re up',
+		ways: [WAYS.help, WAYS.video],
+		startWith: 'Lay out the curtains and the hooks',
 	},
 	{
 		fits: {

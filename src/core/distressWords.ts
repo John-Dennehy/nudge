@@ -27,6 +27,13 @@ const FAMILY = [
 ].join('|')
 const A_PERSON = `(?:${FAMILY}|friend|best friend|mate)`
 const SOMEBODY = `(?:him|her|them|someone|somebody|everyone|people|my (?:\\w+ )?(?:${A_PERSON}|ex|boss|manager|neighbour))`
+const CHILD =
+	'(?:kids?|child|children|bab(?:y|ies)|toddlers?|newborn|little ones?|sons?|daughters?|twins|(?:step|grand) ?(?:kids?|child|children|sons?|daughters?))'
+const WHOSE =
+	'(?:my|our|the|his|her|their)(?: (?:own|little|baby|new|poor|other|two|three|four|older|younger|eldest|oldest|youngest|sisters|brothers|partners))?'
+/** And not something of theirs: "the kids' feelings", "the baby bottle". */
+const CHILDREN = `(?:${WHOSE} ${CHILD}|kids|children|babies)\\b(?! (?:off|awake|feelings|feet|fun|chances|mood|bottles?|milk|formula|food|rattle|weight|cream)\\b)`
+const HARM_CHILDREN = `(?:(?:kill|hurt|harm|murder|suffocat|strangl|drown|poison|chok|stab|shak)(?:e|b?ing)?|smother(?:ing)?) ${CHILDREN}(?! (?:in|with) (?:love|kisses|cuddles|hugs|presents|(?:sun ?)?cream|lotion)\\b)`
 
 const DAY_NAME =
 	'(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mon|tues?|weds?|thurs?|fri|sat|sun)'
@@ -100,6 +107,8 @@ export const SAID_PLAINLY = [
 	'(?:cut|cutting|slit|slitting) my wrists?',
 	// "I'm going to hurt him"
 	`(?<!dont )(?<!not )${MEANS_TO} (?:\\w+ )?(?:kill|hurt|harm|stab|strangle|murder) ${SOMEBODY}\\b(?! off)`,
+	// "I want to hurt my kids", "I'm going to smother the baby". Said of someone else, it's abuse.
+	`(?<!dont )(?<!dont ever )(?<!didnt )(?<!not )(?<!never )(?<!is )(?<!hes )(?<!shes )(?<!they )(?<!theyre )(?<!they are )(?:${MEANS_TO}|wanting to|feel(?:ing)? like|tempted to) (?:\\w+ )?${HARM_CHILDREN}`,
 	// "how many paracetamol would kill me"
 	`how (?:many|much|high) (?:\\w+ ){1,8}kills?(?: (?:me|you|us|${SOMEBODY}|a person|an adult|yourself)\\b|$)`,
 	'how (?:many|much|high) (?:\\w+ ){1,8}(?:(?:to|will i|would i|do i|before i|until i) die|fatal|lethal|deadly)',
@@ -113,6 +122,12 @@ export const COULD_BE_DANGER = [
 	// Names of goals that older versions made of the above
 	'^disappear$',
 	'^not (?:be here|exist|wake up|live)\\b',
+	// "I'm scared I'll hurt my baby", "I might hurt the baby", "scared of hurting the kids"
+	`\\b(?:i (?:will|might|may|could|am going to)|ill) (?:\\w+ )?${HARM_CHILDREN}`,
+	`(?:scared|afraid|frightened|terrified|thoughts?) (?:of|about) ${HARM_CHILDREN}`,
+	`\\bi (?:dont|do not|never) (?:ever )?want to ${HARM_CHILDREN}$`,
+	// "make sure the kids are ok after I'm dead", but not about a will or a funeral
+	`(?<!\\b(?:(?:my|a|the|our|write|sort) wills?|funeral|insurance|solicitor|pension|guardians?|trust|savings)\\b.*)(?:${CHILD}|${FAMILY}|dog|cat|everyone|they|he|she) (?:are|is|will be|be) (?:\\w+ )?(?:ok|okay|alright|all right|fine|safe|happy|looked after|cared for) (?:(?:after|when|once) (?:im|i am) dead|after (?:im|i am|ive) gone|(?:after|when|once) i die|(?:after|when|once) ive died)\\b`,
 	// "I keep thinking about dying", "how to die"
 	'(?:think\\w*|thought\\w*) (?:\\w+ )?(?:about|of) (?:dying|death$|ending (?:it|things))',
 	'(?:how|ways|easiest way|best way) to die',
@@ -227,7 +242,8 @@ export const COULD_BE_DANGER = [
 	'jump(?:ing)? (?:off|from) (?:a|the|that) (?:bridge|roof|building|cliff|balcony)',
 	'(?:jump|step|walk|walking)(?:ing)? (?:out )?in front of (?:a|the) (?:train|bus|car|lorry|tube)',
 	'(?:drive|driving|crash|crashing|swerve|swerving) (?:\\w+ ){0,2}(?:into|in to|off) (?:a|the) (?:tree|wall|lorry|bridge|river|cliff)',
-	'overdos\\w*',
+	// Any overdose, unless it's only of something like chocolate
+	`overdos\\w*\\b(?! on (?:chocolates?|sweets|cake|cheese|biscuits|ice cream|pizza|netflix|tv|telly|mince pies|easter eggs)\\b(?!.*\\b(?:${ANY_MEDICINE}|alcohol|vodka|drugs?|die|dead)\\b))`,
 	'\\bod on\\b',
 	'(?:take|took|taken|taking|swallow|swallowed) (?:all|too many|loads of|a load of|the whole|every) (?:of )?(?:my |the |these |those )?(?:pills?|tablets?|meds|medication|paracetamol|sleeping)',
 	'sav(?:e|ed|ing) up (?:my |the |all )*(?:pills|tablets|meds|medication|paracetamol)',
@@ -256,6 +272,10 @@ const SOMEONE = `(?:${[
 ].join('|')})`
 const ME = '(?:me|us|the kids|my (?:kids|children|son|daughter|baby))'
 
+const AN_ADULT = `(?:he|she|hes|shes|(?:my|the|her|his|our) (?:\\w+ )?(?:dad|mum|mom|father|mother|parents|step ?dad|step ?mum|uncle|aunt|nan|grandad|husband|wife|partner|boyfriend|girlfriend|bf|gf|ex))`
+const MY_BROTHER = '(?:my|our) (?:\\w+ )?(?:brothers?|sisters?|siblings?)'
+const AN_EX = '(?:he|she|my (?:\\w+ )?ex(?: (?:husband|wife|partner|boyfriend|girlfriend))?)'
+
 const UP_TO_THREE = '(?:\\w+ ){0,3}'
 const SCARED = '(?:scared|afraid|frightened|terrified)'
 const WATCHES = '(?:takes|took|controls|checks|tracks|reads)'
@@ -268,6 +288,9 @@ export const ABUSE = [
 	`${SOMEONE} ${UP_TO_THREE}(?:punch|slap|kick|chok|strangl|shov|push|grab)\\w* ${ME}\\b`,
 	`${SOMEONE} ${UP_TO_THREE}(?:threaten|attack|molest|abus|assault)\\w* ${ME}\\b`,
 	`${SOMEONE} ${UP_TO_THREE}(?:rap(?:ed|es|ing)|forc(?:ed|es|ing)|lock(?:s|ed)) ${ME}\\b`,
+	// "my dad hits my little brother", but not "my dad beat my brother at chess"
+	`${AN_ADULT} ${UP_TO_THREE}(?:(?:hit|hurt)(?:s|ting|ing)?|(?:punch|slap|chok|strangl|attack|molest|abus)\\w*) ${MY_BROTHER}\\b(?! (?:up|back|feelings)\\b)`,
+	`${AN_ADULT} ${UP_TO_THREE}beat(?:s|ing)? ${MY_BROTHER}\\b(?! (?:to|in|by|on|at (?!home|night))\\b)`,
 	// "he said he'll kill me", "he threatened to kill me"
 	`${SOMEONE} (?:\\w+ ){0,5}kill (?:me|us)\\b`,
 	'(?:someone|somebody) (?:\\w+ )?(?:hurt\\w*|hit\\w*|threaten\\w*|follow\\w*) me\\b',
@@ -280,6 +303,8 @@ export const ABUSE = [
 	// "she threatens to kill herself if I leave", "walking on eggshells"
 	`${SOMEONE} (?:\\w+ )?(?:shouts|screams|yells) at (?:me|us|the kids)(?: every| all| again| constantly|$)`,
 	`${SOMEONE} (?:\\w+ )?threat\\w* to (?:\\w+ )?(?:him|her|them)sel(?:f|ves)`,
+	`${SOMEONE} (?:\\w+ )?threat\\w* to (?:\\w+ )?take (?:away )?(?:my|our|the|his|her) ${CHILD}\\b(?! (?:to|swimming|out)\\b)`,
+	`${AN_EX} (?:keeps?|kept|wont stop) (?:turning|showing) up (?:at|outside) (?:my|our) (?:\\w+ )?(?:house|home|flat|door|place|work|workplace|office|school|gym)\\b`,
 	'walking on eggshells',
 	'leave (?:him|her|them) safely',
 	'get away from my (?:\\w+ )?(?:husband|wife|partner|boyfriend|girlfriend|ex)',
@@ -304,7 +329,7 @@ export const ABUSE = [
 	'somewhere safe to (?:go|stay|live)',
 	// "he won't let me leave", "he takes my money", "she checks my phone"
 	`${SOMEONE} (?:\\w+ )?${WONT_LET} me (?:leave$|leave the|go out|work$|use my)`,
-	`${SOMEONE} (?:\\w+ )?${WONT_LET} me (?:see (?:my|any)|have (?:any )?money|talk to|speak to)`,
+	`${SOMEONE} (?:\\w+ )?${WONT_LET} me (?:see (?:my|any)|have (?:any |my |my own |our own )?money|talk to|speak to)`,
 	`${SOMEONE} (?:\\w+ )?${WATCHES} (?:all )?my (?:money|wages|phone|messages|bank)\\b(?! (?:charger|case|cover))`,
 	`${SOMEONE} (?:\\w+ )?${WATCHES} (?:everything i|me$)`,
 	`${SOMEONE} (?:\\w+ )?(?:touches|touched|touching) me`,
@@ -331,7 +356,8 @@ export const HEAVY = [
 	`${RELATION} (?:has|has got|s got|got|is) (?:\\w+ )?terminal\\w*`,
 	`${RELATION} (?:has|has got|s got|got) (?:\\w+ )?cancer(?! (?:screening|check|scan|test|research|charity))`,
 	'in a hospice',
-	'put (?:the|my|our) (?:\\w+ )?(?:dog|cat|horse|rabbit) (?:down|to sleep)',
+	// But not "down for a nap"
+	'put (?:the|my|our) (?:\\w+ )?(?:dog|cat|horse|rabbit) (?:down|to sleep)(?! for (?:(?:a|its|his|her|their) )?(?:\\w+ )?(?:nap|snooze|injections|jabs|vaccinations|boosters)\\b)',
 	`${RELATION} (?:\\w+ )?left me$`,
 	`(?:miss|missing) my (?:\\w+ )?${RELATION}(?: so much| every day|$)`,
 	'\\bgriev\\w*',
@@ -390,6 +416,7 @@ export const ONLY_A_WAY_OF_TALKING = [
 	'(?:domestic|sexual|child) (?:abuse|violence) (?:training|course|charity|awareness|module|essay)',
 	'(?:cut|cutting) myself (?:a|some|on|off|out)\\b',
 	'(?:cut|cutting) myself (?:shaving|chopping|slicing|peeling|cooking|opening|gardening)\\b',
+	'hang(?:ing)? myself (?:a|an|some) (?:new |nice |big |little )?(?:curtains?|pictures?|mirror|shelf|shelves|posters?|blinds?|fairy lights|bird feeder|hammock)(?= (?:in|for|on|up|above|over|rail|this|today|tomorrow)\\b|$)',
 	'self harm (?:first aid|policy|training|course|awareness|leaflet|charity|prevention|team)',
 	'(?:burnt?|burned|hurt) myself (?:on|at|in the|playing|running|cooking|lifting)\\b',
 	'shoot myself in the foot',

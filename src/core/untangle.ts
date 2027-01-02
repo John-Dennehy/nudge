@@ -53,9 +53,9 @@ export const stepFrom = (title: string, specific?: string | null, minutes?: numb
 /** How a wish with no end or edges begins: "be happier", "drink more water", "find a hobby". */
 const A_WISH =
 	/^(?:be(?:come)?|feel|stop|quit|give up|get (?:better|over|used|back into|out of|married|pregnant)|improve|have (?:more|a better|less|a baby|kids)|more|less|live|worry|enjoy|build up|cut down|keep up|work on my(?:self| \w+$)|fall in love|look after my|start \w+ing$|find (?:love|a (?:hobby|partner|girlfriend|boyfriend)|myself)|learn to|\w+ (?:more|less|better)\b)/i
-/** A thing to do once, however it begins: "buy more milk", "feel under the sofa". */
+/** A thing to do once, however it begins: "buy more milk", "feel under the sofa", "beat the eggs". */
 const ONE_THING =
-	/^(?:feel under|enjoy the|(?:buy|order|get|find|bring|ask for|print|make) (?:more|less)\b)/i
+	/^(?:feel under|beat (?:(?:the|some|an?|my|our|\d+|two|three|four) )?(?:egg|cream|butter|batter|mixture|rug|carpet|mat|cushion|traffic|rush|queue|crowd)s?\b|enjoy the|(?:buy|order|get|find|bring|ask for|print|make) (?:more|less)\b)/i
 /** "Get", "sort" and the like don't say what to do, so there's more to it than one thing. */
 const SAYS_LITTLE =
 	/^(?:get|sort|do|finish|start|stop|prep|prepare|organi[sz]e|host|make|deal with|set up|study|save|review|see|give)\b/i

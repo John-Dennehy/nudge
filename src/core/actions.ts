@@ -27,7 +27,7 @@ const ACTIONS = [
  * menus", "the path and weed killer". So they never split a thought in two.
  */
 const ONLY_WHEN_FIRST =
-	'mow|strim|weed|rake|repot|prune|defrost|de-?ice|unpack|scan|set|worm|pump up|insure|tax|light|turn|switch|plug in|log in|join|report|complain|play|stretch|meditate|wrap|sew|trim|shave|groom|bath|delete|label|lock|borrow|lend|return|get up|water|scrape|grit|sand|varnish|polish|sharpen|oil|jet wash|deep clean|nit comb|top up|say|shred|swap|bleach|marinate|unfollow|snooze|open|plant|rehang|batch cook|use up|answer|close|chuck|have (?:a|the) (?:chat|word|talk)'
+	'beat|mow|strim|weed|rake|repot|prune|defrost|de-?ice|unpack|scan|set|worm|pump up|insure|tax|light|turn|switch|plug in|log in|join|report|complain|play|stretch|meditate|wrap|sew|trim|shave|groom|bath|delete|label|lock|borrow|lend|return|get up|water|scrape|grit|sand|varnish|polish|sharpen|oil|jet wash|deep clean|nit comb|top up|say|shred|swap|bleach|marinate|unfollow|snooze|open|plant|rehang|batch cook|use up|answer|close|chuck|have (?:a|the) (?:chat|word|talk)'
 
 export const ANY_ACTION = `(?:${ACTIONS})`
 

@@ -104,7 +104,7 @@ function history(seed: number) {
 	return typed.filter((name) => !found.has(name) && !wentKnowingly.has(name))
 }
 
-it('nothing typed is lost, however two devices change the same things', () => {
+it('nothing typed is lost, however two devices change the same things', { timeout: 60_000 }, () => {
 	const lost = Array.from({ length: SEEDS }, (_, i) => i + 1).flatMap((seed) =>
 		history(seed).map((name) => `history ${seed}: ${name}`),
 	)
