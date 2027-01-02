@@ -1,4 +1,5 @@
 import { MEDICINES } from './medicineNames'
+import { isAllOrdinary } from './ordinary'
 import { inPlainLetters, mending } from './plainLetters'
 import { plainly } from './taskHelp'
 import { inSmallLetters } from './writeOut'
@@ -46,6 +47,23 @@ const A_MEDICINE = new RegExp(
 	`^(?:${MEDICINES}|dose|dosage|prescription|inhaler|the patch)\\b(?! (?:aisle|box|boxes|bottles?|packets?|order|reminders?|alarm|app|cabinet|pump|pens?|needles?|cartridge|site)\\b)`,
 )
 const FEW_WORDS = 3
+
+/** What people say of a medicine, and of little else, so there's no need to know its name. */
+const TAKING_IT =
+	/^(?:(?:stop|quit|give up) taking|(?:come|coming|wean|ween|weaning)(?: my ?self)? off|taper off) /
+const WHICH = /^(?:(?:my|the|this|that|these|those|any|all|so much|so many|as much|some) )+/
+/** Nudge doesn't know all of these words, and every one is known to be something else. */
+const SOMETHING_ELSE =
+	/^(?:things?|stuff|money|time|drugs?|weed|cannabis|cocaine|coke|cigarettes|fags|smoking|vap(?:e|es|ing)|nicotine|caffeine|energy drinks?|alcohol|booze|drink|social media|facebook|instagram|insta|tiktok|twitter|snapchat|reddit|youtube|whatsapp|internet|mick|piss|blame|risks?|lifts?|taxis?|ubers?|selfies|shortcuts|sick days|motorway|bench|naps?|advantage|everything|everyone|nonsense|crap|shit|abuse|mortgage|autopilot|benefits)\b/
+
+/** "Stop taking Zelophar": something to take that Nudge has never heard of. */
+function isSomethingUnheardOf(words: string): boolean {
+	const typed = inPlainLetters(words).replace(BEFORE_IT, '')
+	const start = TAKING_IT.exec(typed)?.[0]
+	const what = start && typed.slice(start.length).replace(WHICH, '')
+	if (!what || SOMETHING_ELSE.test(what)) return false
+	return !isAllOrdinary(what.split(' ')[0] ?? '')
+}
 const mend = mending([
 	'tablets',
 	'medication',
@@ -79,7 +97,8 @@ function isToMedicine(how: RegExp, words: string): boolean {
 }
 
 /** Stopping a medicine, or taking less or more of it. Nobody should be hurried into that. */
-export const isStoppingMedicine = (words: string) => isToMedicine(LESS_OR_MORE, words)
+export const isStoppingMedicine = (words: string) =>
+	isToMedicine(LESS_OR_MORE, words) || isSomethingUnheardOf(words)
 
 /**
  * That, or starting or changing one. Nudge never coaches anyone through it, so it's one small thing

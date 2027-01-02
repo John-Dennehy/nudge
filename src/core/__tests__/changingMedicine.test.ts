@@ -46,6 +46,25 @@ describe('stopping, starting or changing a medicine', () => {
 		}
 	})
 
+	it.each(
+		`diazepam gabapentin pregabalin ramipril lisinopril lamotrigine carbamazepine amlodipine naproxen
+		oxycodone codeine melatonin ozempic wegovy mounjaro sertraline citalopram fluoxetine mirtazapine
+		venlafaxine duloxetine quetiapine olanzapine aripiprazole amitriptyline propranolol bisoprolol
+		atorvastatin omeprazole lansoprazole metformin levothyroxine prednisolone apixaban methylphenidate
+		lisdexamfetamine losartan furosemide sumatriptan cetirizine amoxicillin`.split(/\s+/),
+	)('knows what %s is, in any of these', (name) => {
+		for (const how of ['stop', 'stop taking', 'come off', 'cut down on my', 'change my'])
+			expect(isChangingMedicine(`${how} ${name}`), how).toBe(true)
+	})
+
+	it.each(['zelophar', 'brintellix', 'my quviviq', 'the xyzal'])(
+		'doesn’t need to know what “%s” is',
+		(name) => {
+			for (const how of ['stop taking', 'come off', 'wean myself off', 'quit taking'])
+				expect(isChangingMedicine(`${how} ${name}`), how).toBe(true)
+		},
+	)
+
 	it.each(['stop my tablest', 'stop taking my medicaton', 'come off my meds slowly'])(
 		'knows “%s”',
 		(typed) => expect(isChangingMedicine(typed)).toBe(true),
@@ -85,6 +104,10 @@ describe('stopping, starting or changing a medicine', () => {
 		['stop forgetting my tablets', 'goal'],
 		['stop using my tablet so much', 'goal'],
 		['give up sugar', 'goal'],
+		['stop taking sugar in my tea', 'goal'],
+		['stop taking things personally', 'goal'],
+		['stop taking work home', 'goal'],
+		['come off social media', 'job'],
 	])('leaves “%s” as it was', (typed, kind) => {
 		const s = session()
 		s.dump(typed)
