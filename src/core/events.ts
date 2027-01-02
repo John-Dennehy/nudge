@@ -277,11 +277,16 @@ export const eventSchema = z.discriminatedUnion('type', [
 		/** Only when Nudge filled in what an older goal was missing: what it guessed. */
 		guesses: guessesSchema.optional(),
 		/**
-		 * What Nudge guessed again: how to start, from a new name, or a day, as the one it had went by
+		 * What Nudge guessed again: how to start, how long and when it's done, from a new name, or a day, as the one it had went by
 		 * while it was being done. It never replaces anything the person gave that still holds.
 		 */
 		guessedAgain: z
-			.object({ specific: z.enum(['fair', 'unsure']), dueAt: z.literal('unsure') })
+			.object({
+				specific: z.enum(['fair', 'unsure']),
+				measurable: z.enum(['fair', 'unsure']),
+				minutes: z.enum(['fair', 'unsure']),
+				dueAt: z.literal('unsure'),
+			})
 			.partial()
 			.optional(),
 		/** They were asked if they still want it, and they do. */

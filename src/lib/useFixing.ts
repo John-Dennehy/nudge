@@ -124,13 +124,13 @@ export function useFixing({ journal, changing, isSetAside, now, goalId }: Option
 		/** Saves it. What they had in front of them is theirs now, apart from a day they left alone. */
 		save: (view: View): Fixed => {
 			if (!goal) return { problem: '' }
-			const { picked } = formOf(goal)
 			const before = stateNow()
 			const changed = saveTyped(goal)
 			if (!changed.ok) return changed
-			const isGuessedAgain = isOpen(goal) && (picked ?? kindOf(goal)) !== kindOf(goal)
 			const latest = stateNow()
 			const is = latest.goals[changed.goalId]
+			// They picked another kind, or its new name made it one. Nearly all of it is new to them.
+			const isGuessedAgain = is !== undefined && isOpen(goal) && kindOf(is) !== kindOf(goal)
 			if (is && !isGuessedAgain) {
 				// Something Nudge guessed again from a new name wasn't in front of them.
 				const each = toCheck(is, latest, now)

@@ -11,6 +11,9 @@ import type {
 	Smart,
 } from './types'
 
+/** What Nudge guesses from the name of one thing to do. */
+const FROM_A_NAME = ['specific', 'measurable', 'minutes'] as const
+
 export type ApplyResult = { ok: true; state: NudgeState } | { ok: false; reason: string }
 
 export const emptyState = (): NudgeState => ({ goals: {}, order: [], agreedId: null })
@@ -375,16 +378,20 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const again = event.guessedAgain
 			// Nudge only ever moves a day of its own, and by now this one may be theirs.
 			if (event.ifGuess && !goal.guesses?.dueAt) return fail('They have picked a day')
-			// They may have said how to start on another device meanwhile.
-			// Or given it a new day.
+			// They may have given it a new day on another device meanwhile.
 			if (again?.dueAt && Date.parse(goal.smart.dueAt ?? '') > Date.parse(event.at))
 				return fail('Its day is still ahead')
-			const isTheirs =
-				again?.specific && !goal.guesses?.specific && goal.smart.specific !== goal.title
+			// Or said how to start, how long it takes or when it's done. Then that stays.
+			const theirs = FROM_A_NAME.filter(
+				(part) =>
+					again?.[part] &&
+					!goal.guesses?.[part] &&
+					(part !== 'specific' || goal.smart.specific !== goal.title),
+			)
 			const smart = {
 				...goal.smart,
 				...event.patch,
-				...(isTheirs ? { specific: goal.smart.specific } : {}),
+				...Object.fromEntries(theirs.map((part) => [part, goal.smart[part]])),
 			}
 			const given = [...Object.keys(event.patch), ...(event.kind ? ['kind'] : [])]
 			const isAnotherDayGone = again?.dueAt && goal.guesses?.dueAt && !event.stillWanted
@@ -392,7 +399,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const nowReady = goal.status === 'shaping' && isComplete(smart)
 			update(goal.id, {
 				smart,
-				guesses: again && !isTheirs ? { ...guesses, ...again } : guesses,
+				guesses: again ? { ...guesses, ...withoutGuesses(again, theirs) } : guesses,
 				guessedDaysGone: isAnotherDayGone ? goal.guessedDaysGone + 1 : 0,
 				...(event.kind ? { kind: event.kind } : {}),
 				...(event.title ? { title: event.title } : {}),
@@ -406,12 +413,20 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const goal = goals[event.goalId]
 			if (!goal) return fail('Unknown goal')
 			if (goal.status !== 'split') return fail('Only a bigger job or goal changes this way')
+			// Another device may have been told a part that this change knew only as a guess.
+			const isSignTheirs =
+				event.guesses.measurable && goal.guesses && !goal.guesses.measurable && !event.kind
 			update(goal.id, {
-				smart: { ...goal.smart, ...event.patch },
-				// Another device may have been told a part that this change knew only as a guess.
+				smart: {
+					...goal.smart,
+					...event.patch,
+					...(isSignTheirs ? { measurable: goal.smart.measurable } : {}),
+				},
 				guesses: Object.fromEntries(
-					Object.entries(event.guesses).filter(
-						([part]) => part in event.patch || part in event || goal.guesses?.[part as Part],
+					Object.entries(event.guesses).filter(([part]) =>
+						part === 'measurable' && isSignTheirs
+							? false
+							: part in event.patch || part in event || goal.guesses?.[part as Part],
 					),
 				),
 				...(event.kind ? { kind: event.kind } : {}),

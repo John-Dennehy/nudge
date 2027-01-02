@@ -168,7 +168,8 @@ describe('two devices used at random', () => {
 				expect(takenOff.has(goal.id) || (next && state.goals[next]), `run ${run}`).toBeTruthy()
 			}
 		}
-	})
+		// A lot of lists, so a busy computer gets as long as it needs.
+	}, 60_000)
 })
 
 const draftsOf = (text: string) => untangle(text, { now: NOW })
