@@ -61,23 +61,36 @@ export interface Refusal {
 }
 
 /**
- * Unsaved changes that can go now: not those the server refused, nor later ones to the same goals,
- * so that a goal's changes stay in order.
+ * Unsaved changes that can go now, and what holds up each of the others. Later changes to a goal wait
+ * behind one the server refused, so that they stay in order, and they wait for the same reason.
  */
-export function canSend({ confirmed, pending }: Copy, refused: Refused): NudgeEvent[] {
-	if (!pending.some((e) => refused.has(e.id))) return pending
-	const stuck = new Set<string>()
+function sortWaiting({ confirmed, pending }: Copy, refused: Refused) {
+	const held = new Map<string, Refusal>()
+	if (!pending.some((e) => refused.has(e.id))) return { canGo: pending, held }
+	const stuck = new Map<string, Refusal>()
 	let state = safeReplay(confirmed)
-	return pending.filter((event) => {
+	const canGo = pending.filter((event) => {
 		const goals = goalsIn(event)
-		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
-		const result = waits ? null : apply(state, event)
-		if (result?.ok) state = result.state
+		const behind = goals.flatMap((id) => stuck.get(id) ?? [])[0]
+		const refusal = refused.get(event.id) ?? behind
+		const result = refusal ? null : apply(state, event)
+		if (result?.ok) {
+			state = result.state
+			return true
+		}
+		const why = refusal ?? { why: null }
+		held.set(event.id, why)
 		// Nothing ever waits for the order of the notes.
-		else if (event.type !== 'arranged') for (const id of goals) stuck.add(id)
-		return result?.ok
+		if (event.type !== 'arranged') for (const id of goals) stuck.set(id, stuck.get(id) ?? why)
+		return false
 	})
+	return { canGo, held }
 }
+
+export const canSend = (copy: Copy, refused: Refused) => sortWaiting(copy, refused).canGo
+
+/** Why each change is still waiting, by its id. */
+export const whyWaiting = (copy: Copy, refused: Refused) => sortWaiting(copy, refused).held
 
 /** As many of these as fit in one save, and always at least one. */
 export function oneSave(events: NudgeEvent[], most: number): NudgeEvent[] {

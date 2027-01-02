@@ -24,6 +24,9 @@ export function tryingAgain(tryNow: () => void) {
 	let timer: ReturnType<typeof setTimeout> | undefined
 	let failed = 0
 	let lastFailed = 0
+	let isTrying = false
+	/** Something said that the server may be back while a try was still waiting for its answer. */
+	let isMaybeBack = false
 	const setTimer = (ms: number) => {
 		clearTimeout(timer)
 		timer = setTimeout(
@@ -35,22 +38,36 @@ export function tryingAgain(tryNow: () => void) {
 		)
 	}
 	return {
+		/** A try has begun. */
+		trying() {
+			isTrying = true
+			isMaybeBack = false
+		},
 		/** A try has failed, so there'll be another. */
 		failed() {
-			failed++
+			failed = isMaybeBack ? 1 : failed + 1
 			lastFailed = performance.now()
-			setTimer(waitAfter(failed))
+			setTimer(isMaybeBack ? SOONEST_MS : waitAfter(failed))
+			isTrying = false
 		},
 		/** The server has answered. */
 		reached() {
 			failed = 0
+			isTrying = false
 			clearTimeout(timer)
 			timer = undefined
 		},
 		/** Nothing is wrong with the connection, but there's something to ask for then. */
 		at: (ms: number) => setTimer(Math.max(ms, FIRST_MS)),
-		/** The server may be back. Does nothing unless the last try failed. */
+		/**
+		 * The server may be back. Does nothing unless the last try failed, or one is still waiting: that
+		 * may have been sent before the server was back, and never get an answer.
+		 */
 		maybeBack() {
+			if (isTrying) {
+				isMaybeBack = true
+				return
+			}
 			if (!failed || timer === undefined) return
 			failed = 1
 			setTimer(Math.max(0, lastFailed + SOONEST_MS - performance.now()))

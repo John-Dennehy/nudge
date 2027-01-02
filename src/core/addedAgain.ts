@@ -4,6 +4,9 @@ import { ideasFor, needsAName, WHATS_LEFT } from './playbooks'
 import type { NextStep } from './steps'
 import type { Goal, GoalKind, NudgeState } from './types'
 
+/** Ids of changes this browser has let go of. */
+export type LetGoIds = Pick<ReadonlySet<string>, 'has'>
+
 /** Adding back something that had gone, as a new goal (crossed.ts). */
 export interface Again {
 	/** What it was before it went, if that's known. */
@@ -33,12 +36,20 @@ const idIn = (ids: string, n: number) => `${ids}-${n}`
 /** The main goal of what's added back. It's the first to get an id. */
 export const mainIdOf = ({ ids }: Again) => idIn(ids, 1)
 
-/** `left` is all there is to add back. The same words can go and come back more than once. */
-export function againFrom(of: string | null, left: unknown, { goals }: NudgeState): Again {
+/**
+ * `left` is all there is to add back. The same words can go and come back more than once. A change
+ * this browser has let go of never comes back (lib/browserCopy.ts), so its id can't be used again.
+ */
+export function againFrom(
+	of: string | null,
+	left: unknown,
+	{ goals }: NudgeState,
+	letGo: LetGoIds,
+): Again {
 	const code = codeFor(JSON.stringify(left))
 	for (let time = 1; ; time++) {
 		const again = { of, ids: `again-${code}-${time}` }
-		if (!goals[mainIdOf(again)]) return again
+		if (!goals[mainIdOf(again)] && !letGo.has(again.ids)) return again
 	}
 }
 

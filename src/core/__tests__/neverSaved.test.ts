@@ -43,3 +43,19 @@ it('never lets go of taking off something that’s saved', () => {
 	const waiting = s.run({ type: 'remove', goalId: s.goal('Call mum').id })
 	expect(withoutNeverSaved(saved, waiting, later(2 * HOUR))).toBe(waiting)
 })
+
+it('keeps it if letting go would change something else', () => {
+	const s = session()
+	s.dump('call mum')
+	s.run({ type: 'agree', goalId: s.goal('Call mum').id })
+	const saved = s.state()
+	const before = s.events.length
+	s.dump('buy milk')
+	// Starting this one put the other back with the rest, where it has to stay.
+	s.run({ type: 'agree', goalId: s.goal('Buy milk').id })
+	s.run({ type: 'remove', goalId: s.goal('Buy milk').id })
+	const waiting = s.events.slice(before)
+	expect(saved.agreedId).toBe(s.goal('Call mum').id)
+	expect(s.state().agreedId).toBeNull()
+	expect(withoutNeverSaved(saved, waiting, later(2 * HOUR))).toBe(waiting)
+})

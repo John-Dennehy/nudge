@@ -87,7 +87,7 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 							</div>
 						))}
 					</dl>
-					{hasMore(left) && (
+					{hasMore(left, missing) && (
 						<p className="max-w-3xl">
 							Add it again, and everything else you’d said about it comes back too.
 						</p>

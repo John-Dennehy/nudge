@@ -6,6 +6,7 @@ import {
 	type LeftOut,
 	mendCrossing,
 	notOnList,
+	ontoTheirs,
 	withWhatTheyGave,
 	wordsIn,
 } from '../crossed'
@@ -690,10 +691,39 @@ describe('something finished on another device while it’s being put right here
 		const { list, state, leftOut } = finished()
 		const [left] = leftOut as [LeftOut]
 		expect(notOnList(left, state)).toEqual(['measurable'])
-		expect(hasMore(left)).toBe(true)
+		expect(hasMore(left, notOnList(left, state))).toBe(true)
 		const again = addAgain(left, state, NOW) as Command
 		const after = replay([...list, ...away(list, 'again', NOW, [again])])
 		expect(open(after)).toMatchObject([{ smart: { relevant: WHY, measurable: MORE } }])
+	})
+
+	/** They type it in again themselves, with `patch` in it. */
+	const byHand = (list: NudgeEvent[], patch: Record<string, string>) => {
+		const s = session(NOW, list)
+		s.dump('call the plumber')
+		const [there] = open(s.state()) as [Goal]
+		s.run({ type: 'edit', goalId: there.id, patch })
+		return { s, there }
+	}
+
+	it('still has what they’d said before, if they add it by hand with only what was listed', () => {
+		const { list, leftOut } = finished()
+		const [left] = leftOut as [LeftOut]
+		const { s, there } = byHand(list, { measurable: MORE })
+		expect(notOnList(left, s.state())).toEqual(['relevant'])
+		expect(hasMore(left, ['relevant'])).toBe(false)
+		// It goes onto the one they added, and there's still only that one.
+		const command = addAgain(ontoTheirs(left, s.state(), NOW), s.state(), NOW) as Command
+		expect(command).toEqual({ type: 'edit', goalId: there.id, patch: { relevant: WHY } })
+		s.run(command)
+		expect(open(s.state())).toMatchObject([{ smart: { relevant: WHY, measurable: MORE } }])
+		expect(notOnList(left, s.state())).toEqual([])
+	})
+
+	it('doesn’t go on about what they’ve since said another way', () => {
+		const { list, leftOut } = finished()
+		const { s } = byHand(list, { measurable: MORE, relevant: 'Mum’s coming to stay' })
+		expect(notOnList(leftOut[0] as LeftOut, s.state())).toEqual([])
 	})
 
 	it('is added once when two tabs add it at the same moment', () => {

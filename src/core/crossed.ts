@@ -1,4 +1,4 @@
-import { againFrom } from './addedAgain'
+import { againFrom, type LetGoIds } from './addedAgain'
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { isNotForAList, saysPlainly } from './distress'
 import { apply, isOpen, listGoals } from './journal'
@@ -498,8 +498,9 @@ export function mendCrossing(
 }
 
 /**
- * What of it isn't on the list. The rest may have been added since, here or in another tab. Only what
- * they'd just typed, if the rest is there to go back with it.
+ * What of it isn't on the list. The rest may have been added since, here or in another tab. While the
+ * thing itself is gone, that's only what they'd just typed, as the rest goes back with it. If they've
+ * added it by hand, it's whatever else they'd said that they haven't said again.
  */
 export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | 'step')[] {
 	const { title, kind, pace, patch } = left.change
@@ -508,8 +509,13 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | '
 	const there = left.goalId
 		? sameThing(left.goalId, state, state)
 		: listGoals(state, isOpen).find((goal) => goal.title === name)
+	const isNews = (part: Typed) => left.typed?.includes(part) ?? true
+	const isSaidAfresh = (part: Typed) =>
+		there && partOf(there, part) !== null && isTheirs(there, part)
+	const isOlderNews = (part: Typed) =>
+		there && part !== 'title' && part !== 'kind' && hasRoomFor(there, part) && !isSaidAfresh(part)
 	const isMissing = (part: Typed) =>
-		(left.typed?.includes(part) ?? true) &&
+		(isNews(part) || isOlderNews(part)) &&
 		typed[part] !== undefined &&
 		(!there || partOf(there, part) !== typed[part])
 	const isNoteKept = Object.values(state.goals).some(
@@ -525,15 +531,46 @@ export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | '
 	]
 }
 
-/** Whether there's more to go back with it than what didn't go in. */
-export const hasMore = ({ typed, change }: LeftOut) =>
-	typed !== undefined && partsIn(change).some((part) => !['title', 'kind', ...typed].includes(part))
+/** Whether there's more to go back with it than `missing`, which is what the person is shown. */
+export const hasMore = ({ typed, change }: LeftOut, missing: readonly string[]) =>
+	typed !== undefined &&
+	partsIn(change).some((part) => !['title', 'kind', ...typed, ...missing].includes(part))
+
+/**
+ * The same, but for something they've added again by hand: only what's still missing, to go onto that
+ * one. Otherwise it would be on the list twice.
+ */
+export function ontoTheirs(left: LeftOut, state: NudgeState, now: Date): LeftOut {
+	const name = left.change.title ?? left.title
+	const there = listGoals(state, isOpen).find((goal) => goal.title === name)
+	const missing = notOnList(left, state)
+	// There's only a way to add a step or a note along with a new one.
+	if (left.goalId || !there || missing.includes('step') || missing.includes('note')) return left
+	const { title, kind, pace, patch } = left.change
+	const isMissing = ([part, value]: [string, unknown]) =>
+		missing.includes(part as Typed) &&
+		!(part === 'dueAt' && Date.parse(value as string) <= now.getTime())
+	const { patch: rest, ...main } = { title, kind, pace, patch }
+	return {
+		...left,
+		goalId: there.id,
+		change: {
+			...Object.fromEntries(Object.entries(main).filter(isMissing)),
+			patch: Object.fromEntries(Object.entries(rest).filter(isMissing)),
+		},
+	}
+}
 
 /**
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
  * has words, with nowhere on the list for them.
  */
-export function addAgain(left: LeftOut, state: NudgeState, now: Date): Command | null {
+export function addAgain(
+	left: LeftOut,
+	state: NudgeState,
+	now: Date,
+	letGo: LetGoIds = new Set(),
+): Command | null {
 	const { goalId, title, change, nowhere, step } = left
 	if (nowhere === 'noRoom') return null
 	// It may have become another kind of thing since, or gone.
@@ -559,7 +596,7 @@ export function addAgain(left: LeftOut, state: NudgeState, now: Date): Command |
 		distress: null,
 	}
 	// One from before a release may not say what it was.
-	const again = againFrom(left.was ?? goalId, left, state)
+	const again = againFrom(left.was ?? goalId, left, state, letGo)
 	return { type: 'dump', text: '', drafts: [draft], again }
 }
 

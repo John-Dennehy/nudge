@@ -40,6 +40,7 @@ import {
 	safeReplay,
 	sameCopy,
 	unsavedOn,
+	whyWaiting,
 	withLocal,
 } from './unsaved'
 
@@ -84,6 +85,9 @@ export function useJournal() {
 	// Changes the server wouldn't take. They stay on the list here, and are tried again next time
 	// Nudge is opened or come back to, and once any that are dated ahead are due.
 	const refused = useRef(new Map<string, Refusal>())
+	// Let go of by this tab. It's in storage for the others too, but that can be full, and something
+	// the server refuses would then come back from the copy kept for older versions, again and again.
+	const letGoHere = useRef(new Set<string>())
 	const oneAtATime = useRef(false)
 	const sent = useRef<NudgeEvent[]>([])
 	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
@@ -147,7 +151,9 @@ export function useJournal() {
 		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
 		const letGo = readLetGo()
-		const known = [...mine.pending, ...stored.pending].filter(({ id }) => letGo.get(id) !== 'never')
+		const known = [...mine.pending, ...stored.pending].filter(
+			({ id }) => letGo.get(id) !== 'never' && !letGoHere.current.has(id),
+		)
 		const merged = {
 			seq,
 			confirmed,
@@ -216,6 +222,7 @@ export function useJournal() {
 			const gone = ref.current.pending.filter(({ id }) => !staying.has(id))
 			if (!gone.length) return
 			const next = { ...ref.current, pending: unsavedOn(ref.current.confirmed, pending) }
+			for (const { id } of gone) letGoHere.current.add(id)
 			keepUnsaved(next.pending)
 			letGoOf(gone.map(({ id }) => id))
 			keepForOld(next)
@@ -327,8 +334,9 @@ export function useJournal() {
 		const { confirmed, pending } = ref.current
 		if (pending.length) swapPending(withoutNeverSaved(safeReplay(confirmed), pending, Date.now()))
 		const left = ref.current.pending
+		const held = whyWaiting(ref.current, refused.current)
 		const reasons = left.flatMap(({ id, type }) => {
-			const why = refused.current.get(id)?.why
+			const why = held.get(id)?.why
 			return why && type !== 'arranged' ? [[id, why] as const] : []
 		})
 		setWhyRefused((before) => (before.size || reasons.length ? new Map(reasons) : before))
@@ -345,6 +353,7 @@ export function useJournal() {
 	const flush = useCallback(async () => {
 		if (flushing.current) return
 		flushing.current = true
+		again.trying()
 		try {
 			for (let isReached = false; ; isReached = true) {
 				const isToLoad = !isLoaded.current && !isClosed.current
@@ -373,6 +382,9 @@ export function useJournal() {
 			void flush()
 		}
 	}, [flush])
+
+	/** Whether a change with this id would never come back (core/addedAgain.ts). */
+	const hasLetGo = useCallback((id: string) => letGoHere.current.has(id) || readLetGo().has(id), [])
 
 	/** Has another go at what the server refused. */
 	const tryAgain = useCallback(() => {
@@ -521,6 +533,7 @@ export function useJournal() {
 		status,
 		couldNotSave,
 		whyRefused,
+		hasLetGo,
 		tryAgain,
 		leftOut,
 		tell,

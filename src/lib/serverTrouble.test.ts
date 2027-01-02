@@ -2,7 +2,8 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { numbers } from '@/core/__tests__/devices'
 import { session } from '@/core/__tests__/helpers'
-import { addAgain } from '@/core/crossed'
+import { addAgain, type LeftOut } from '@/core/crossed'
+import type { Command } from '@/core/decide'
 import { isOpen, listGoals, replay } from '@/core/journal'
 import type { WhyRefused } from '@/core/refusals'
 import type { NudgeEvent } from '@/core/types'
@@ -10,7 +11,10 @@ import { untangle } from '@/core/untangle'
 import { acceptBatch, saveSchema } from '@/server/accept'
 import { appendEvents, loadJournal } from '@/server/journal'
 import { standInLocks } from './__tests__/standInLocks'
+import type { useAside } from './useAside'
+import { useChangingGoals } from './useChangingGoals'
 import { useJournal } from './useJournal'
+import { useNotSaved } from './useNotSaved'
 
 /** The server fails, loses its answers and refuses things. Nothing typed is lost, in any tab. */
 
@@ -25,6 +29,8 @@ function startServer(list: NudgeEvent[] = []) {
 		list,
 		asked: 0,
 		isDown: false,
+		/** Calls are never answered, until the browser gives up on them. */
+		hangs: false,
 		/** It saves, but the answer never arrives. */
 		losesAnswers: false,
 		/** It won't take anything with these words in it. */
@@ -34,16 +40,22 @@ function startServer(list: NudgeEvent[] = []) {
 		ahead: 0,
 	}
 	const now = () => new Date(Date.now() - server.ahead)
-	const answer = async (work: () => unknown) => {
+	const answer = async (work: () => unknown, signal?: AbortSignal) => {
 		server.asked++
+		// A save sent again for ever ends the test instead of hanging it.
+		if (server.asked > 1000) throw new Error('Asked again and again')
+		if (server.hangs)
+			await new Promise((_, fail) => {
+				signal?.addEventListener('abort', () => fail(signal.reason))
+			})
 		if (server.isDown) throw new Error('offline')
 		const result = work()
 		if (server.losesAnswers) throw new Error('offline')
 		return JSON.parse(JSON.stringify(result))
 	}
-	vi.mocked(loadJournal).mockImplementation((() =>
-		answer(() => ({ events: server.list, seq: server.list.length, ai: false }))) as never)
-	vi.mocked(appendEvents).mockImplementation(((call: { data: unknown }) =>
+	vi.mocked(loadJournal).mockImplementation((({ signal }: { signal?: AbortSignal }) =>
+		answer(() => ({ events: server.list, seq: server.list.length, ai: false }), signal)) as never)
+	vi.mocked(appendEvents).mockImplementation(((call: { data: unknown; signal?: AbortSignal }) =>
 		answer(() => {
 			const { afterSeq, events } = saveSchema.parse(JSON.parse(JSON.stringify(call.data)))
 			const seq = server.list.length
@@ -55,7 +67,7 @@ function startServer(list: NudgeEvent[] = []) {
 			if (!verdict.ok) return { ...verdict, conflict: false }
 			server.list = [...server.list, ...events]
 			return { ok: true, seq: server.list.length }
-		})) as never)
+		}, call.signal)) as never)
 	return server
 }
 
@@ -135,6 +147,96 @@ it('asks within seconds when the connection is back', async () => {
 	await pass(3100)
 	expect(tab.current.status).toBe('saved')
 	expect(titles(server.list)).toEqual(['Call mum'])
+})
+
+it('doesn’t forget that the connection is back because a call was hanging then', async () => {
+	const server = startServer()
+	server.isDown = true
+	const { tab } = await openTab()
+	await add(tab, 'call mum')
+	await pass(20 * MINUTE)
+	server.hangs = true
+	server.asked = 0
+	for (let i = 0; i < 150 && !server.asked; i++) await pass(1000)
+	expect(server.asked).toBe(1)
+	window.dispatchEvent(new Event('online'))
+	Object.assign(server, { isDown: false, hangs: false })
+	// It gives up on that one after a while, and then there's only a moment in between.
+	await pass(35_000)
+	expect(tab.current.status).toBe('saved')
+	expect(titles(server.list)).toEqual(['Call mum'])
+})
+
+it.each([
+	['clockAhead', /save it by itself when that time comes/],
+	['tooBig', /too much in it to save in one go/],
+] as const)(
+	'still gives the reason (%s) once what was refused has been changed',
+	async (why, words) => {
+		const server = startServer()
+		if (why === 'clockAhead') server.ahead = 3 * DAY
+		else Object.assign(server, { refuses: 'Call mum', why })
+		const { tab } = await openTab()
+		await add(tab, 'call mum next month')
+		// The clock is put right, and what comes next has nothing wrong with it.
+		server.ahead = 0
+		if (why === 'clockAhead') vi.setSystemTime(Date.now() - 3 * DAY)
+		const change = {
+			type: 'edit',
+			goalId: idOf(tab, 'Call mum'),
+			patch: { relevant: 'It’s her day' },
+		}
+		await act(async () => void tab.current.dispatch(change as Command))
+		await pass(50)
+		const { couldNotSave, whyRefused, state } = tab.current
+		expect(couldNotSave).toHaveLength(2)
+		expect(couldNotSave.map(({ id }) => whyRefused.get(id))).toEqual([why, why])
+		const { result } = renderHook(() => useNotSaved(couldNotSave, whyRefused, state))
+		expect(result.current.notSaved?.whatNext).toMatch(words)
+	},
+)
+
+it('the same words can be added back again after that was refused, removed and let go', async () => {
+	const s = session(new Date())
+	s.dump('call the plumber')
+	const server = startServer([...s.events])
+	const { result } = renderHook(() => {
+		const journal = useJournal()
+		const aside = { isSetAside: () => false } as unknown as ReturnType<typeof useAside>
+		return { journal, changing: useChangingGoals({ journal, aside, announce: () => {} }) }
+	})
+	await pass(50)
+	const now = () => mine(result.current.journal.events)
+	const was = now()[0]?.id ?? ''
+	const remove = async (goalId: string) => {
+		await act(async () => void result.current.journal.dispatch({ type: 'remove', goalId }))
+		await pass(50)
+	}
+	await remove(was)
+	const left: LeftOut = {
+		...{ goalId: null, was, title: 'Call the plumber', nowhere: 'removed' },
+		...{ change: { patch: { relevant: 'The ceiling is dripping' } }, instead: { patch: {} } },
+	}
+	const addBack = async () => {
+		await act(async () => void result.current.changing.addLeftOut(left))
+		await pass(50)
+	}
+	server.refuses = 'dripping'
+	await addBack()
+	expect(now()).toHaveLength(1)
+	await remove(now()[0]?.id ?? '')
+	await pass(61 * MINUTE)
+	await act(async () => result.current.journal.tryAgain())
+	await pass(50)
+	expect(JSON.stringify(result.current.journal.events)).not.toContain('dripping')
+
+	server.refuses = null
+	await addBack()
+	expect(now()).toMatchObject([{ title: 'Call the plumber' }])
+	await tellTabs()
+	await pass(50)
+	expect(now()).toMatchObject([{ smart: { relevant: 'The ceiling is dripping' } }])
+	expect(titles(server.list)).toEqual(['Call the plumber'])
 })
 
 it('gives the server’s reason for what it wouldn’t take, and saves the rest', async () => {
@@ -231,6 +333,31 @@ it('a move made while the clock was days ahead is saved now, and so is every lat
 	const { arranged } = replay(server.list)
 	expect(arranged?.ids.at(-1)).toBe(b)
 	expect(Date.parse(arranged?.at ?? '')).toBeLessThan(start + DAY)
+})
+
+it('a move from a clock that’s ahead is dated once, even with storage full', async () => {
+	const s = session(new Date())
+	s.dump('buy milk next month\ncall mum next month')
+	const server = startServer([...s.events])
+	server.ahead = 3 * DAY
+	const { tab } = await openTab()
+	const shown = mine(tab.current.events).map(({ id }) => id)
+	// The move itself just fits, and nothing after it does.
+	const full = () => {
+		throw new DOMException('No', 'QuotaExceededError')
+	}
+	const keep = Storage.prototype.setItem
+	vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+		if (value.includes('dated-') || key === 'nudge_let_go_v1') full()
+		keep.call(this, key, value)
+	})
+	server.asked = 0
+	const move = { type: 'arrange', goalId: shown[0] ?? '', shown, to: 1 } as const
+	await act(async () => void tab.current.dispatch(move))
+	await pass(50)
+	expect(server.asked).toBeLessThan(10)
+	expect(tab.current.status).toBe('saved')
+	expect(replay(server.list).arranged?.ids.at(-1)).toBe(shown[0])
 })
 
 it('what has a date still to come saves by itself once that comes, with nobody looking', async () => {

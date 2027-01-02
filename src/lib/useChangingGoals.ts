@@ -6,6 +6,7 @@ import {
 	addAgain,
 	type LeftOut,
 	notOnList,
+	ontoTheirs,
 	restOfIt,
 	withWhatTheyGave,
 	wordsIn,
@@ -37,7 +38,9 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 
 	/** Puts words that lost their place back on the list. Null if there's nowhere for them. */
 	const putBack = (left: LeftOut): string | null => {
-		const command = addAgain(left, journal.stateNow(), new Date())
+		const command = addAgain(left, journal.stateNow(), new Date(), {
+			has: journal.hasLetGo,
+		})
 		const result = command && flushSync(() => dispatch(command))
 		if (!command || !result?.ok) return null
 		const added = newGoalIn(result.events)
@@ -86,7 +89,7 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 		stillOut: leftOut.filter((left) => notOnList(left, state).length),
 		/** Returns the goal it's on now, or null if its words went back in the box. */
 		addLeftOut: (left: LeftOut) => {
-			const goalId = putBack(left)
+			const goalId = putBack(ontoTheirs(left, journal.stateNow(), new Date()))
 			if (!goalId) giveBack(wordsIn(left))
 			putAway(left)
 			return goalId

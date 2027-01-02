@@ -52,3 +52,25 @@ it('does nothing about a connection when nothing was wrong', () => {
 	vi.advanceTimersByTime(60 * 60_000)
 	expect(tries).toEqual([])
 })
+
+it('remembers a sign that came while a try was hanging, and tries soon after that fails', () => {
+	const tries: number[] = []
+	const again = tryingAgain(() => {
+		tries.push(Date.now())
+		again.trying()
+	})
+	for (let i = 0; i < 6; i++) again.failed()
+	vi.advanceTimersByTime(2 * 60_000)
+	expect(tries).toHaveLength(1)
+	again.maybeBack()
+	vi.advanceTimersByTime(30_000)
+	// Only once it has failed, as there's one try at a time.
+	expect(tries).toHaveLength(1)
+	again.failed()
+	vi.advanceTimersByTime(3000)
+	expect(tries).toHaveLength(2)
+	// That was for the one sign.
+	again.failed()
+	vi.advanceTimersByTime(9000)
+	expect(tries).toHaveLength(2)
+})

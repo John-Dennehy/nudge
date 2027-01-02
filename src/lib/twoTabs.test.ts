@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { session } from '@/core/__tests__/helpers'
 import { listGoals, replay } from '@/core/journal'
@@ -8,7 +8,7 @@ import { untangle } from '@/core/untangle'
 import { acceptBatch } from '@/server/accept'
 import { appendEvents, loadJournal } from '@/server/journal'
 import { standInLocks } from './__tests__/standInLocks'
-import { leaveSpace } from './browserCopy'
+import { leaveSpace as askToLeave } from './browserCopy'
 import { useJournal } from './useJournal'
 
 vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn() }))
@@ -34,6 +34,36 @@ const tellTabs = () =>
 	act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })))
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Time only passes when a test says so, however slow the computer is. So a closed tab's next try, 10
+ * seconds on, never comes in the middle of something else.
+ */
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+/** Lets what's under way carry on until `check` passes. That's well under 10 seconds for the tabs. */
+async function until(check: () => void) {
+	for (let turns = 0; turns < 400; turns++) {
+		try {
+			return check()
+		} catch {
+			await pass(10)
+		}
+	}
+	check()
+}
+
+/** Leaves the list, with time passing meanwhile for what it waits for. */
+async function leaveSpace(...how: Parameters<typeof askToLeave>) {
+	let isOver = false
+	const leaving = askToLeave(...how).finally(() => {
+		isOver = true
+	})
+	// Whoever awaits it hears of any trouble.
+	leaving.catch(() => {})
+	while (!isOver) await vi.advanceTimersByTimeAsync(10)
+	return leaving
+}
 
 /**
  * A server that behaves: one list, saved in order. Set `list` to swap it, `down` to stop it, `lag`
@@ -85,8 +115,13 @@ beforeEach(() => {
 	Object.defineProperty(navigator, 'locks', { value: standInLocks(), configurable: true })
 	localStorage.clear()
 	vi.resetAllMocks()
-	// At their usual speed. What a tab from one test still meant to do doesn't happen in the next.
-	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+	vi.useFakeTimers()
+	// The browser's own timer for giving up on a lock goes by the real clock otherwise.
+	vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+		const limit = new AbortController()
+		setTimeout(() => limit.abort(new DOMException('Too long', 'TimeoutError')), ms)
+		return limit.signal
+	})
 })
 
 afterEach(() => {
@@ -98,7 +133,7 @@ afterEach(() => {
 /** Each open hook stands in for a tab: they share this browser's storage and nothing else. */
 async function openTab() {
 	const { result, unmount } = renderHook(() => useJournal())
-	await waitFor(() => expect(result.current.status).not.toBe('loading'))
+	await until(() => expect(result.current.status).not.toBe('loading'))
 	return { tab: result, close: unmount }
 }
 
@@ -149,19 +184,19 @@ it('saves everything around a change the server refuses, which stays on the list
 	server.down = false
 	await tellTabs()
 	for (const { tab } of [one, two]) {
-		await waitFor(() => expect(tab.current.status).toBe('problem'))
+		await until(() => expect(tab.current.status).toBe('problem'))
 		expect(titles(tab).sort()).toEqual(['Buy milk', 'Call mum', 'Water the plants'])
 		expect(tab.current.state.agreedId).toBe(goalId)
 	}
 	expect(onServer(server.list)).toEqual(['Buy milk', 'Water the plants'])
 	await add(one.tab, 'post the letter')
-	await waitFor(() => expect(onServer(server.list)).toContain('Post the letter'))
+	await until(() => expect(onServer(server.list)).toContain('Post the letter'))
 
 	one.close()
 	two.close()
 	refusing = false
 	const { tab } = await openTab()
-	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	await until(() => expect(tab.current.status).toBe('saved'))
 	expect(onServer(server.list)).toEqual([
 		'Buy milk',
 		'Water the plants',
@@ -190,12 +225,12 @@ it('stops saying something could not be saved once another tab has saved it', as
 	await add(one.tab, 'call mum')
 	await tellTabs()
 	for (const { tab } of [one, two]) {
-		await waitFor(() => expect(tab.current.status).toBe('problem'))
+		await until(() => expect(tab.current.status).toBe('problem'))
 		expect(tab.current.couldNotSave).toHaveLength(1)
 	}
 	server.refusing = false
 	await act(async () => one.tab.current.tryAgain())
-	await waitFor(() => expect(one.tab.current.status).toBe('saved'))
+	await until(() => expect(one.tab.current.status).toBe('saved'))
 	await tellTabs()
 	expect(two.tab.current.status).toBe('saved')
 	expect(two.tab.current.couldNotSave).toEqual([])
@@ -211,7 +246,7 @@ it('saves what comes after an order of the notes that the server would not take'
 	const [goalId = ''] = shown
 	await act(async () => void tab.current.dispatch({ type: 'arrange', goalId, shown, to: 1 }))
 	await act(async () => void tab.current.dispatch({ type: 'agree', goalId, among: shown }))
-	await waitFor(() => expect(replay(server.list).agreedId).toBe(goalId))
+	await until(() => expect(replay(server.list).agreedId).toBe(goalId))
 	expect(server.list.some(({ type }) => type === 'arranged')).toBe(false)
 })
 
@@ -219,7 +254,7 @@ it('forgets what could not be saved when the list it was on is deleted or swappe
 	pickyServer('Call mum')
 	const { tab } = await openTab()
 	await add(tab, 'call mum')
-	await waitFor(() => expect(tab.current.couldNotSave).toHaveLength(1))
+	await until(() => expect(tab.current.couldNotSave).toHaveLength(1))
 	// The new list can't be loaded yet, so nothing else can clear it.
 	vi.mocked(loadJournal).mockReturnValue(new Promise(() => {}) as never)
 	await act(() => leaveSpace(async () => ({ ok: true })))
@@ -239,7 +274,7 @@ it('a copy to keep has goals the server refused, but not a "Doing now" since rep
 	const { tab } = await openTab()
 	await add(tab, 'buy milk')
 	await add(tab, 'call mum')
-	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	await until(() => expect(tab.current.status).toBe('problem'))
 	const [milk = '', mum = ''] = listGoals(tab.current.state).map((g) => g.id)
 	await act(async () => void tab.current.dispatch({ type: 'agree', goalId: mum }))
 	expect(onServer(server.list)).toEqual(['Buy milk'])
@@ -275,7 +310,7 @@ it('saves a lot of waiting changes in several goes, none bigger than the server 
 	vi.mocked(appendEvents).mockClear()
 	const { tab } = await openTab()
 	// Thousands of goals take a good part of a second to save, and longer on a busy computer.
-	await waitFor(() => expect(tab.current.status).toBe('saved'), { timeout: 15_000 })
+	await until(() => expect(tab.current.status).toBe('saved'))
 	expect(onServer(server.list)).toEqual(shown)
 	const sizes = vi.mocked(appendEvents).mock.calls.map(([call]) => sizeOf(call.data.events))
 	expect(sizes.length).toBeGreaterThan(1)
@@ -303,7 +338,7 @@ it('asks once at each look about changes from a fast clock, however many, and sa
 	writeOldCopy([], waiting)
 
 	const { tab } = await openTab()
-	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	await until(() => expect(tab.current.status).toBe('problem'))
 	expect(server.list).toEqual([milk, picked])
 	expect(titles(tab)).toHaveLength(61)
 
@@ -311,14 +346,14 @@ it('asks once at each look about changes from a fast clock, however many, and sa
 	vi.mocked(loadJournal).mockClear()
 	const look = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
 	await look()
-	await waitFor(() => expect(tab.current.status).toBe('problem'))
+	await until(() => expect(tab.current.status).toBe('problem'))
 	expect(appendEvents).toHaveBeenCalledTimes(1)
 	expect(loadJournal).toHaveBeenCalledTimes(1)
 	expect(titles(tab)).toHaveLength(61)
 
 	now = new Date(Date.now() + day)
 	await look()
-	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	await until(() => expect(tab.current.status).toBe('saved'))
 	expect(server.list).toEqual([milk, picked, ...waiting.slice(0, 60)])
 	expect(titles(tab)).toHaveLength(61)
 })
@@ -352,7 +387,7 @@ for (const how of ['deleted', 'linked'] as const) {
 			how === 'linked'
 				? ['Post the letter', 'Ring the dentist', 'Water the plants']
 				: ['Water the plants']
-		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		await until(() => expect(onServer(server.list)).toEqual(expected))
 		expect(titles(tab)).toEqual(expected)
 	})
 }
@@ -367,7 +402,7 @@ for (const how of ['deleted', 'linked'] as const) {
 		const server = fakeServer()
 		const { tab } = await openTab()
 		const expected = ['Water the plants', 'Buy milk', 'Ring the dentist']
-		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		await until(() => expect(onServer(server.list)).toEqual(expected))
 		expect(titles(tab)).toEqual(expected)
 	})
 }
@@ -388,7 +423,7 @@ for (const [first, second] of [
 			await leaveSpace(async () => ({ ok: true }), { takeUnsaved: how === 'linked' })
 			server.list = how === 'linked' ? dumps(goal) : []
 			const { tab, close } = await openTab()
-			await waitFor(() => expect(tab.current.status).toBe('saved'))
+			await until(() => expect(tab.current.status).toBe('saved'))
 			close()
 		}
 		// The old tab never heard about either, so it still has its first list.
@@ -396,7 +431,7 @@ for (const [first, second] of [
 		const { tab } = await openTab()
 		const expected =
 			second === 'linked' ? ['Ring the dentist', 'Water the plants'] : ['Water the plants']
-		await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+		await until(() => expect(onServer(server.list)).toEqual(expected))
 		expect(titles(tab)).toEqual(expected)
 	})
 }
@@ -409,7 +444,7 @@ it('puts back the goals of an earlier list it was linked back to, if cookies are
 		await leaveSpace(async () => ({ ok: true }), { takeUnsaved: true })
 		server.list = list
 		const { tab, close } = await openTab()
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		await until(() => expect(tab.current.status).toBe('saved'))
 		close()
 	}
 	// The old tab adds one and writes this browser's copy last. Then the cookies go.
@@ -417,7 +452,7 @@ it('puts back the goals of an earlier list it was linked back to, if cookies are
 	server.list = []
 	const { tab } = await openTab()
 	const expected = ['Call mum', 'Buy milk', 'Water the plants']
-	await waitFor(() => expect(onServer(server.list)).toEqual(expected))
+	await until(() => expect(onServer(server.list)).toEqual(expected))
 	expect(titles(tab)).toEqual(expected)
 })
 
@@ -441,7 +476,7 @@ it('puts back a saved goal and its unsaved change in order, even if closed part-
 	second.close()
 	server.saves = Number.POSITIVE_INFINITY
 	await openTab()
-	await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
+	await until(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
 })
 
 it('keeps a goal it shows from one tab on the version before this one when another writes over it', async () => {
@@ -456,9 +491,7 @@ it('keeps a goal it shows from one tab on the version before this one when anoth
 	close()
 	server.down = false
 	await openTab()
-	await waitFor(() =>
-		expect(onServer(server.list).sort()).toEqual(['Call mum', 'Water the plants']),
-	)
+	await until(() => expect(onServer(server.list).sort()).toEqual(['Call mum', 'Water the plants']))
 })
 
 for (const cleared of [false, true]) {
@@ -482,7 +515,7 @@ for (const cleared of [false, true]) {
 			{ takeUnsaved: true },
 		)
 		await tellTabs()
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		await until(() => expect(tab.current.status).toBe('saved'))
 		expect(titles(tab)).toEqual(['Post the letter'])
 		expect(onServer(server.list)).toEqual(['Post the letter'])
 	})
@@ -497,7 +530,7 @@ for (const open of [true, false]) {
 		const { tab, close } = await openTab()
 		await add(tab, 'water the plants')
 		await add(tab, 'buy milk')
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		await until(() => expect(tab.current.status).toBe('saved'))
 		if (!open) close()
 		// The old tab never got those two, and has one more of its own.
 		writeOldCopy([...old, ...dumps('post the letter')], [])
@@ -508,7 +541,7 @@ for (const open of [true, false]) {
 		server.list = []
 		const again = await openTab()
 		const expected = ['Buy milk', 'Post the letter', 'Water the plants']
-		await waitFor(() => expect(onServer(server.list).sort()).toEqual(expected))
+		await until(() => expect(onServer(server.list).sort()).toEqual(expected))
 		expect(titles(again.tab).sort()).toEqual(expected)
 	})
 }
@@ -526,7 +559,7 @@ for (const storage of ['working', 'full'] as const) {
 			})
 		const server = fakeServer()
 		const { tab } = await openTab()
-		await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum', 'Buy milk']))
+		await until(() => expect(onServer(server.list)).toEqual(['Call mum', 'Buy milk']))
 		expect(titles(tab)).toEqual(['Call mum', 'Buy milk'])
 	})
 }
@@ -541,7 +574,7 @@ it('does not blank a tab on the version before this one while goals are put back
 	await real.appendEvents({ data: { afterSeq: 0, events: list } })
 	writeOldCopy(list, [])
 	const { tab } = await openTab()
-	await waitFor(() => expect(titles(tab)).toHaveLength(3))
+	await until(() => expect(titles(tab)).toHaveLength(3))
 
 	// Cookies cleared, then a goal added in that tab. It saves the way that version does.
 	cookies.clear()
@@ -556,7 +589,7 @@ it('does not blank a tab on the version before this one while goals are put back
 	await trySaving()
 	writeOldCopy(old.confirmed, old.pending)
 	await tellTabs()
-	await waitFor(() => expect(tab.current.status).toBe('saved'))
+	await until(() => expect(tab.current.status).toBe('saved'))
 	await trySaving()
 
 	const all = ['Call mum', 'Buy milk', 'Post the letter', 'Water the plants']
@@ -599,7 +632,7 @@ for (const open of [true, false]) {
 		localStorage.removeItem('nudge_journal_v2')
 		if (open) await tellTabs()
 		const shown = open ? tab : (await openTab()).tab
-		await waitFor(() => expect(shown.current.status).toBe('saved'))
+		await until(() => expect(shown.current.status).toBe('saved'))
 		expect(titles(shown)).toEqual([])
 		expect(server.list).toEqual([])
 	})
@@ -612,12 +645,12 @@ it('puts back a list it was linked back to while the release was undone, if cook
 	await leaveSpace(async () => ({ ok: true }), { takeUnsaved: true })
 	server.list = dumps('post the letter')
 	const { tab, close } = await openTab()
-	await waitFor(() => expect(titles(tab)).toEqual(['Post the letter']))
+	await until(() => expect(titles(tab)).toEqual(['Post the letter']))
 	close()
 	writeOldCopy(old, [])
 	server.list = []
 	await openTab()
-	await waitFor(() => expect(onServer(server.list)).toEqual(['Post the letter', 'Call mum']))
+	await until(() => expect(onServer(server.list)).toEqual(['Post the letter', 'Call mum']))
 })
 
 it('keeps a goal from a tab on the version before this one that this one has written over', async () => {
@@ -653,7 +686,7 @@ it('keeps goals the server refused only because it now holds a different list of
 	server.down = false
 	await add(tab, 'buy milk')
 	const expected = ['Buy milk', 'Call mum', 'Post the letter', 'Water the plants']
-	await waitFor(() => expect(onServer(server.list).sort()).toEqual(expected))
+	await until(() => expect(onServer(server.list).sort()).toEqual(expected))
 	expect(titles(tab).sort()).toEqual(expected)
 })
 
@@ -672,7 +705,7 @@ it('keeps an unsaved change made after a release was undone, then released again
 	writeOldCopy(list, [edit])
 	const server = fakeServer(list)
 	await openTab()
-	await waitFor(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
+	await until(() => expect(onServer(server.list)).toEqual(['Call mum tonight']))
 })
 
 // Over and over with a slow server, as its answers can then come in any order.
@@ -693,10 +726,10 @@ it.each([0, ...Array.from({ length: 12 }, () => 12)])(
 			{ takeUnsaved: true },
 		)
 		await tellTabs()
-		await waitFor(() =>
+		await until(() =>
 			expect(onServer(server.list)).toEqual(['Post the letter', 'Water the plants']),
 		)
-		await waitFor(() => expect(titles(tab)).toEqual(['Post the letter', 'Water the plants']))
+		await until(() => expect(titles(tab)).toEqual(['Post the letter', 'Water the plants']))
 	},
 )
 
@@ -712,7 +745,7 @@ it('deletes what was there when asked, but not a goal added while it was deletin
 		return { ok: true }
 	})
 	await tellTabs()
-	await waitFor(() => expect(onServer(server.list)).toEqual(['Water the plants']))
+	await until(() => expect(onServer(server.list)).toEqual(['Water the plants']))
 	expect(titles(tab)).toEqual(['Water the plants'])
 })
 
@@ -730,13 +763,13 @@ for (const storage of ['working', 'full'] as const) {
 		server.list = []
 		server.saves = 1
 		await add(one.tab, 'call mum')
-		await waitFor(() => expect(server.list).toHaveLength(50))
-		await waitFor(() => expect(one.tab.current.status).toBe('offline'))
+		await until(() => expect(server.list).toHaveLength(50))
+		await until(() => expect(one.tab.current.status).toBe('offline'))
 		one.close()
 
 		server.saves = Number.POSITIVE_INFINITY
 		await add(two.tab, 'water the plants')
-		await waitFor(() => expect(two.tab.current.status).toBe('saved'))
+		await until(() => expect(two.tab.current.status).toBe('saved'))
 		const all = names.map((n) => `Phone${n.slice(5)}`)
 		// With storage full, a goal only the closed tab held had nowhere to go.
 		if (storage === 'working') all.push('Call mum')
@@ -758,7 +791,7 @@ it('reads the list once for a long run of unsaved changes from another tab, not 
 			window.dispatchEvent(new StorageEvent('storage', { key }))
 		}
 	})
-	await waitFor(() => expect(titles(tab)).toHaveLength(100))
+	await until(() => expect(titles(tab)).toHaveLength(100))
 	// Once for each would be thousands.
 	expect(reads.mock.calls.length).toBeLessThan(list.length * 10)
 })
@@ -771,7 +804,7 @@ describe('another device saving first', () => {
 		s.dump('call the plumber')
 		const server = fakeServer([...s.events])
 		const { tab, close } = await openTab()
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		await until(() => expect(tab.current.status).toBe('saved'))
 		const { id } = s.goal('Call the plumber')
 		others(s, id)
 		server.list = [...s.events]
@@ -788,7 +821,7 @@ describe('another device saving first', () => {
 			s.run({ type: 'edit', goalId, kind: 'job', patch: {} }),
 		)
 		await type()
-		await waitFor(() => expect(tab.current.status).toBe('saved'))
+		await until(() => expect(tab.current.status).toBe('saved'))
 		const [job] = listGoals(replay(server.list), ({ status }) => status === 'split')
 		expect(job?.smart.relevant).toBe(WHY)
 		expect(tab.current.leftOut).toEqual([])
@@ -797,7 +830,7 @@ describe('another device saving first', () => {
 	it('shows it when there’s nowhere to put it, also on the next visit, until told', async () => {
 		const { tab, close, type } = await crossed((s, goalId) => s.run({ type: 'remove', goalId }))
 		await type()
-		await waitFor(() => expect(tab.current.leftOut).toHaveLength(1))
+		await until(() => expect(tab.current.leftOut).toHaveLength(1))
 		expect(tab.current.leftOut[0]?.change.patch.relevant).toBe(WHY)
 		close()
 
@@ -812,7 +845,7 @@ describe('another device saving first', () => {
 	it('lets go of it when everything is deleted', async () => {
 		const { type, tab } = await crossed((s, goalId) => s.run({ type: 'remove', goalId }))
 		await type()
-		await waitFor(() => expect(tab.current.leftOut).toHaveLength(1))
+		await until(() => expect(tab.current.leftOut).toHaveLength(1))
 		await act(async () => void (await leaveSpace(async () => ({ ok: true }))))
 		expect(localStorage.getItem('nudge_left_out_v1')).toBeNull()
 	})
