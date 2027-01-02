@@ -8,6 +8,7 @@ import type { ProgressCounts } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import { isNearlyDue, isResting } from '@/core/steps'
 import type { Goal } from '@/core/types'
+import type { useArranging } from '@/lib/useArranging'
 import type { useChangingGoals } from '@/lib/useChangingGoals'
 import type { useChecking } from '@/lib/useChecking'
 import type { useDoing } from '@/lib/useDoing'
@@ -45,6 +46,7 @@ interface Props {
 	changing: ReturnType<typeof useChangingGoals>
 	lookingBack: ReturnType<typeof useLookingBack>
 	picking: ReturnType<typeof useNotesToPick>
+	arranging: ReturnType<typeof useArranging>
 	now: Date
 	today: ProgressCounts
 	/** What happened elsewhere, or why something didn't work. */
@@ -68,6 +70,7 @@ export function Home(props: Props) {
 	const isHugeText = useIsHugeText()
 	const { hasNudged, nudged } = useNudgeOnce()
 	const { notes, moreDue, canDealAgain, dealAgain } = props.picking
+	const shown = notes.map(({ id }) => id)
 	const bigger = listGoals(state, (g) => g.status === 'split' && !isNotForAList(g, state))
 	const isAnyDueSoon = bigger.some((goal) => isNearlyDue(goal, now, A_DAY))
 	const mayBeAll = bigger.find(({ card }) => card !== null)
@@ -177,7 +180,9 @@ export function Home(props: Props) {
 						dealAgain()
 						announce('No problem. How about these?')
 					}}
-					onStart={doing.start}
+					onStart={(goalId, colour) => doing.start(goalId, shown, colour)}
+					onMove={props.arranging.move}
+					onAtTheEnd={props.arranging.sayItIsAtTheEnd}
 					startsInId={DOING_ID}
 					hasNudged={hasNudged}
 					onNudged={nudged}
@@ -238,7 +243,7 @@ export function Home(props: Props) {
 				<Everything
 					state={state}
 					now={now}
-					onPick={doing.start}
+					onPick={(goalId) => doing.start(goalId, shown)}
 					onRemove={letGoOf}
 					onEdit={(goalId, change) => {
 						const changed = undoing.undoably(goalId, () => changing.change(goalId, change))

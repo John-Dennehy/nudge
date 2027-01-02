@@ -1,8 +1,10 @@
+import { heldToday, inTheirOrder } from './arranging'
 import type { Calibration } from './calibration'
 import { describeDue, describeMinutes } from './dates'
 import { isNotForAList } from './distress'
 import { listGoals } from './journal'
 import { isGuess, kindOf, minutesOf, parentOf } from './kinds'
+import { type Leanings, NO_LEANINGS, quickWin, suitedFirst } from './leanings'
 import { startWithCapital, wayInLine, wordsForEach } from './noteWords'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
@@ -19,6 +21,8 @@ export type NudgeKind = 'quick' | 'step' | 'urgent' | 'important' | 'frog'
 export interface Nudge {
 	goalId: string
 	kind: NudgeKind
+	/** Its place before they moved any, from the quick win to the frog. Its colour goes by this. */
+	dealtPlace: number
 	/** What it's about, in big letters. */
 	heading: string
 	/** How long it takes, and the way in or why it's there. */
@@ -113,6 +117,8 @@ interface Hand {
 	count?: number
 	/** Goals already turned down with "Not these". */
 	passedOver?: readonly string[]
+	/** What they tend to pick first. */
+	leanings?: Leanings
 }
 
 /** The goals turned down so far. Once they all have been, they start coming round again. */
@@ -133,7 +139,7 @@ export function curateNudges(
 	state: NudgeState,
 	calibration: Calibration,
 	now: Date,
-	{ count = MOST, passedOver = [] }: Hand = {},
+	{ count = MOST, passedOver = [], leanings = NO_LEANINGS }: Hand = {},
 ): Nudge[] {
 	const all = readyGoals(state)
 	const notSeen = all.filter((g) => !passedOver.includes(g.id))
@@ -147,14 +153,27 @@ export function curateNudges(
 	const picked = new Map<string, NudgeKind>()
 	const rest = () => ready.filter((g) => !picked.has(g.id))
 
-	/** Those with a claim on a place: only urgent ones, once there's just enough room left for them. */
-	const candidates = () => {
-		const urgent = rest().filter((g) => isUrgent(g, now))
-		return urgent.length >= count - picked.size && urgent.length ? urgent : rest()
+	// Urgent ones have a claim on a place, and then the notes they've put in order today.
+	const urgent = ready.filter((g) => isUrgent(g, now))
+	const held = heldToday(state.arranged, now).flatMap((id) => ready.find((g) => g.id === id) ?? [])
+	const claims = new Set(
+		urgent.length < count
+			? [...new Set([...urgent, ...held])].slice(0, count).map(({ id }) => id)
+			: urgent.map(({ id }) => id),
+	)
+	/** Once there's just enough room left for those with a claim, nothing else can have a place. */
+	const isOpenToAll = () => {
+		const claiming = [...claims].filter((id) => !picked.has(id)).length
+		return claiming === 0 || claiming < count - picked.size
 	}
+	const candidates = () => (isOpenToAll() ? rest() : rest().filter((g) => claims.has(g.id)))
 
 	// The quick win: the smallest thing that's ready.
-	const quick = candidates().sort((a, b) => minutesOf(a) - minutesOf(b))[0]
+	const quick = quickWin(
+		candidates().sort((a, b) => minutesOf(a) - minutesOf(b)),
+		leanings,
+		state,
+	)
 	if (quick) picked.set(quick.id, 'quick')
 
 	// The frog: of the rest, the thing most likely being avoided.
@@ -170,35 +189,44 @@ export function curateNudges(
 		)
 	for (const g of pressing) {
 		if (picked.size >= count) break
+		if (!claims.has(g.id) && !isOpenToAll()) continue
 		picked.set(g.id, isUrgent(g, now) ? 'urgent' : 'important')
 	}
 
 	// Steps in between, to fill the places left: steps of bigger goals first, then the smallest.
-	const between = rest().sort(
+	const between = candidates().sort(
 		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesOf(a) - minutesOf(b),
 	)
-	for (const g of between) {
+	for (const g of suitedFirst(between, leanings, state)) {
 		if (picked.size >= count) break
+		if (!claims.has(g.id) && !isOpenToAll()) continue
 		picked.set(g.id, 'step')
 	}
 
-	// Shown from the quick win, through the steps, to the frog.
+	// Dealt from the quick win, through the steps, to the frog.
 	const rank = (kind: NudgeKind) => (kind === 'quick' ? 0 : kind === 'frog' ? 2 : 1)
 	const hand = [...picked]
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
-		.sort((a, b) => rank(a.kind) - rank(b.kind) || minutesOf(a.goal) - minutesOf(b.goal))
+		.sort(
+			(a, b) =>
+				rank(a.kind) - rank(b.kind) ||
+				minutesOf(a.goal) - minutesOf(b.goal) ||
+				ready.indexOf(a.goal) - ready.indexOf(b.goal),
+		)
 	const words = wordsForEach(
 		hand.map(({ goal }) => goal),
 		state,
 	)
-	return hand.map(({ goal, kind }, i) => {
+	const dealt = hand.map(({ goal, kind }, i) => {
 		const { heading, wayIn } = words[i] as (typeof words)[number]
 		const minutes = minutesOf(goal)
 		const smallPrint = wayIn
 			? wayInLine(wayIn, minutes, dueSoon(goal, now))
 			: `${startWithCapital(describeMinutes(minutes))}. ${reasonFor(kind, goal, state, ctx)}`
-		return { goalId: goal.id, kind, heading, smallPrint }
+		const nudge: Nudge = { goalId: goal.id, kind, dealtPlace: i, heading, smallPrint }
+		return { id: goal.id, isUrgent: isUrgent(goal, now), nudge }
 	})
+	return inTheirOrder(dealt, state.arranged).map(({ nudge }) => nudge)
 }
 
 /**

@@ -117,7 +117,8 @@ function canSend({ confirmed, pending }: Copy, refused: ReadonlySet<string>): Nu
 		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
 		const result = waits ? null : apply(state, event)
 		if (result?.ok) state = result.state
-		else for (const id of goals) stuck.add(id)
+		// Nothing ever waits for the order of the notes.
+		else if (event.type !== 'arranged') for (const id of goals) stuck.add(id)
 		return result?.ok
 	})
 }

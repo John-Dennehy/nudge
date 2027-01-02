@@ -1,8 +1,13 @@
-import { type CSSProperties, useRef } from 'react'
+import { type CSSProperties, type KeyboardEvent, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '@/components/atoms/Button'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
+import { NoteToMove } from '@/components/molecules/NoteToMove'
 import { TaskNote } from '@/components/molecules/TaskNote'
 import { leaveBoard } from './leaveBoard'
+import { sideOf } from './noteSlots'
+import { slideNotes } from './slideNotes'
+import { useDraggingNotes } from './useDraggingNotes'
 import { useNotesArriving } from './useNotesArriving'
 import { useSteadyButton } from './useSteadyButton'
 
@@ -10,10 +15,12 @@ export interface NoteToPick {
 	id: string
 	heading: string
 	smallPrint: string
+	/** Its place before any were moved, from the tiny starter to the frog. */
+	dealtPlace: number
 }
 
 interface Props {
-	/** From the tiny starter to the frog. */
+	/** In the order to show them. */
 	notes: NoteToPick[]
 	/** Such as "2 more due today", when there wasn't room for them all. */
 	moreDue: string | null
@@ -21,6 +28,10 @@ interface Props {
 	canDealAgain: boolean
 	onDealAgain: () => void
 	onStart: (id: string, colour: NoteColour) => void
+	/** They've put it in another place, counting from 0. */
+	onMove: (id: string, to: number) => void
+	/** They tried to move it further than it goes. */
+	onAtTheEnd: (id: string, end: 'first' | 'last') => void
 	/** The heading a picked note's words move to, once it has started. */
 	startsInId: string
 	/** True once a note has given its one small nudge. */
@@ -36,7 +47,12 @@ interface Props {
 const TILTS = [-3, 2, -1.5, 1.5, -2]
 const COLOURS_BETWEEN: NoteColour[] = ['black', 'white', 'yellow']
 
-/** The tiny starter is yellow and the frog is blue, with a mix in between. */
+/** A second tap this soon was meant for the note that has just moved away, not the one now there. */
+const SECOND_TAP_MS = 500
+
+const STEPS: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }
+
+/** The tiny starter is yellow and the frog is blue, with a mix in between. Moved, it keeps its colour. */
 function colourAt(place: number, howMany: number): NoteColour {
 	if (place === 0) return 'yellow'
 	if (place === howMany - 1) return 'blue'
@@ -50,6 +66,8 @@ export function ScatteredNotes({
 	canDealAgain,
 	onDealAgain,
 	onStart,
+	onMove,
+	onAtTheEnd,
 	startsInId,
 	hasNudged,
 	onNudged,
@@ -57,7 +75,7 @@ export function ScatteredNotes({
 	addWords,
 	onAdd,
 }: Props) {
-	const { dealNumber, arriving, nudgingPlace, landed, nudged, startDeal } = useNotesArriving({
+	const { dealNumber, arriving, nudgingPlace, landed, nudged, startDeal, stop } = useNotesArriving({
 		howMany: notes.length,
 		hasNudged,
 		onNudged,
@@ -67,9 +85,57 @@ export function ScatteredNotes({
 	const notThese = useRef<HTMLButtonElement>(null)
 	const { minHeight, hold } = useSteadyButton(board, notThese, dealNumber)
 
+	const [isChangingOrder, setChangingOrder] = useState(false)
+	const changeOrder = useRef<HTMLButtonElement>(null)
+	const lastTap = useRef({ id: '', at: 0 })
+	const { heldId, order } = useDraggingNotes({
+		...{ board, boardNumber: dealNumber, onPickUp: stop, onMove },
+		ids: notes.map(({ id }) => id),
+	})
+
+	/** One place up or down. The keyboard stays on whatever moved it. */
+	const moveBy = (id: string, step: number) => {
+		const to = notes.findIndex((note) => note.id === id) + step
+		if (to < 0 || to >= notes.length) return onAtTheEnd(id, to < 0 ? 'first' : 'last')
+		const list = board.current
+		const focused = document.activeElement as HTMLElement | null
+		if (!list || heldId) return
+		flushSync(stop)
+		slideNotes(list, () => {
+			flushSync(() => onMove(id, to))
+			if (!list.contains(focused)) return
+			// Moving something on the page takes the keyboard off it.
+			focused?.focus({ preventScroll: true })
+			focused?.closest('li')?.scrollIntoView?.({ block: 'nearest' })
+		})
+	}
+	const moveByKey = (id: string) => (event: KeyboardEvent) => {
+		const step = STEPS[event.key]
+		if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+		event.preventDefault()
+		moveBy(id, step)
+	}
+	const moveByTap = (id: string, step: number, isByHand: boolean) => {
+		const now = performance.now()
+		if (isByHand && lastTap.current.id !== id && now - lastTap.current.at < SECOND_TAP_MS) return
+		lastTap.current = { id, at: now }
+		moveBy(id, step)
+	}
+	const startChangingOrder = () => {
+		flushSync(() => {
+			stop()
+			setChangingOrder(true)
+		})
+		board.current?.querySelector<HTMLElement>('button:not([aria-disabled=true])')?.focus()
+	}
+	const finishChangingOrder = () => {
+		flushSync(() => setChangingOrder(false))
+		changeOrder.current?.focus()
+	}
+
 	const start = (id: string, place: number) => {
 		const leave = leaveBoard(board.current, place)
-		onStart(id, colourAt(place, notes.length))
+		onStart(id, colourAt(notes[place]?.dealtPlace ?? place, notes.length))
 		leave(document.getElementById(startsInId))
 	}
 	const dealAgain = () => {
@@ -92,39 +158,71 @@ export function ScatteredNotes({
 				className="-mx-4 flex flex-col gap-5 overflow-x-clip content-start px-board-side pt-3 pb-4 very-small:gap-4 wide:flex-row wide:flex-wrap wide:justify-center wide:gap-7 wide:pt-7"
 				onAnimationEnd={landed}
 			>
-				{notes.map((note, place) => (
-					<li
-						key={note.id}
-						style={{ '--place': place } as CSSProperties}
-						className={`flex most-of-the-width max-w-88 very-small:w-11/12 even:self-end wide:w-78 wide:even:relative wide:even:-top-3.5 wide:even:self-auto ${
-							arriving ? 'motion-safe:animate-note-deal' : ''
-						}`}
-					>
-						<TaskNote
-							heading={note.heading}
-							smallPrint={note.smallPrint}
-							colour={colourAt(place, notes.length)}
-							tilt={TILTS[place % TILTS.length] ?? 0}
-							nudging={place === nudgingPlace}
-							onNudged={nudged}
-							onStart={() => start(note.id, place)}
-						/>
-					</li>
-				))}
+				{notes.map((note, at) => {
+					// While one is in hand only the look changes, as moving the real ones would let go of it. The
+					// real order follows as it's dropped, so reading order never differs from what's seen.
+					const place = order.indexOf(note.id)
+					const colour = colourAt(note.dealtPlace, notes.length)
+					const tilt = TILTS[place % TILTS.length] ?? 0
+					const isHeld = note.id === heldId
+					return (
+						<li
+							key={note.id}
+							data-note={note.id}
+							data-side={sideOf(place)}
+							style={{ '--place': place, order: heldId ? place : undefined } as CSSProperties}
+							className={`flex most-of-the-width max-w-88 very-small:w-11/12 data-[side=far]:self-end wide:w-78 wide:data-[side=far]:relative wide:data-[side=far]:-top-3.5 wide:data-[side=far]:self-auto ${
+								arriving ? 'motion-safe:animate-note-deal' : ''
+							} ${notes.length > 1 ? (isHeld ? 'z-5 cursor-grabbing *:cursor-grabbing' : '*:cursor-grab') : ''}`}
+						>
+							{isChangingOrder && notes.length > 1 ? (
+								<NoteToMove
+									{...{ heading: note.heading, colour, tilt, isHeld }}
+									isFirst={at === 0}
+									isLast={at === notes.length - 1}
+									onSooner={(isByHand) => moveByTap(note.id, -1, isByHand)}
+									onLater={(isByHand) => moveByTap(note.id, 1, isByHand)}
+								/>
+							) : (
+								<TaskNote
+									{...{ heading: note.heading, smallPrint: note.smallPrint, colour, tilt, isHeld }}
+									nudging={place === nudgingPlace}
+									onNudged={nudged}
+									onKeyDown={notes.length > 1 ? moveByKey(note.id) : undefined}
+									onStart={() => start(note.id, at)}
+								/>
+							)}
+						</li>
+					)
+				})}
 			</ul>
-			<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-				{canDealAgain && (
-					<Button ref={notThese} look="quiet" onClick={dealAgain}>
-						Not these
+			{isChangingOrder && notes.length > 1 ? (
+				<div className="flex flex-col items-center gap-2 text-center">
+					<p className="text-balance">Tap the arrows. Or hold a note and drag it.</p>
+					<Button look="quiet" onClick={finishChangingOrder}>
+						That’ll do
 					</Button>
-				)}
-				<Button asChild look="link">
-					<a href={fullListHref}>Full list</a>
-				</Button>
-				<Button look="link" onClick={onAdd}>
-					{addWords}
-				</Button>
-			</div>
+				</div>
+			) : (
+				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+					{canDealAgain && (
+						<Button ref={notThese} look="quiet" onClick={dealAgain}>
+							Not these
+						</Button>
+					)}
+					<Button asChild look="link">
+						<a href={fullListHref}>Full list</a>
+					</Button>
+					<Button look="link" onClick={onAdd}>
+						{addWords}
+					</Button>
+					{notes.length > 1 && (
+						<Button ref={changeOrder} look="link" onClick={startChangingOrder}>
+							Change the order
+						</Button>
+					)}
+				</div>
+			)}
 			{/* On a line of its own, so that its coming and going never moves the buttons. */}
 			{moreDue && (
 				<Button asChild look="link" className="self-center">

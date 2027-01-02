@@ -150,10 +150,11 @@ export function useDoing(options: Options) {
 		nextToAsk,
 		asked,
 
-		start: (goalId: string, colour: NoteColour = 'yellow') => {
+		/** `among` is the notes on the screen, whether or not it's one of them. */
+		start: (goalId: string, among: readonly string[], colour: NoteColour = 'yellow') => {
 			tell('')
 			const result = flushSync(() => {
-				const result = journal.dispatch({ type: 'agree', goalId })
+				const result = journal.dispatch({ type: 'agree', goalId, among })
 				if (result.ok) {
 					keep(() => ({ colour }))
 					show('doing', goalId)

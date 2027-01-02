@@ -219,6 +219,19 @@ it('stops saying something could not be saved once another tab has saved it', as
 	expect(titles(two.tab)).toEqual(['Call mum'])
 })
 
+it('saves what comes after an order of the notes that the server would not take', async () => {
+	const server = pickyServer('"arranged"')
+	const { tab } = await openTab()
+	await add(tab, 'buy milk')
+	await add(tab, 'call mum')
+	const shown = listGoals(tab.current.state).map(({ id }) => id)
+	const [goalId = ''] = shown
+	await act(async () => void tab.current.dispatch({ type: 'arrange', goalId, shown, to: 1 }))
+	await act(async () => void tab.current.dispatch({ type: 'agree', goalId, among: shown }))
+	await waitFor(() => expect(replay(server.list).agreedId).toBe(goalId))
+	expect(server.list.some(({ type }) => type === 'arranged')).toBe(false)
+})
+
 it('forgets what could not be saved when the list it was on is deleted or swapped', async () => {
 	pickyServer('Call mum')
 	const { tab } = await openTab()

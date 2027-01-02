@@ -116,6 +116,8 @@
 	--shadow-note: 0 10px 20px rgb(0 0 0 / 0.2);
 	--shadow-note-lifted: 0 18px 30px rgb(0 0 0 / 0.27);
 	--shadow-note-pressed: 0 3px 6px rgb(0 0 0 / 0.3);
+	/* Picked up off the desk, while it's being moved. */
+	--shadow-note-held: 0 26px 40px rgb(0 0 0 / 0.33);
 
 	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -335,11 +337,19 @@
 	@apply border-3 border-edge bg-surface;
 }
 
-/* Bounces back after a hover or a press. */
+/* Bounces back after a hover or a press. A note that's moved leans the way its new place does. */
 @utility springy {
 	@media (prefers-reduced-motion: no-preference) {
-		transition: scale 0.35s var(--ease-spring);
+		transition:
+			scale 0.35s var(--ease-spring),
+			rotate 0.35s var(--ease-spring);
 	}
+}
+
+/* Holding a finger on it picks it up, rather than selecting its words or opening a menu. */
+@utility can-be-held {
+	@apply select-none;
+	-webkit-touch-callout: none;
 }
 
 @utility fades {

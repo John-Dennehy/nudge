@@ -1,4 +1,5 @@
 import { freshTry, type GoOn } from './afterFailing'
+import { afterMoving, dateMove } from './arranging'
 import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
 import { isNotForAList } from './distress'
@@ -6,6 +7,7 @@ import { guessDue, guessLookAgain, guessParts } from './guess'
 import { dayIfWanted, isGuessedDayGone, nextGuessedDay } from './guessedDays'
 import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
 import { isGuess, kindOf, minutesOf, partOf, type Typed } from './kinds'
+import { MAX_NOTES } from './limits'
 import { knownTask } from './smallTasks'
 import {
 	type Bigger,
@@ -42,7 +44,10 @@ export type Command =
 	| { type: 'dump'; text: string; drafts: Draft[] }
 	| { type: 'import'; drafts: Draft[] }
 	| { type: 'answer'; goalId: string; optionId: string }
-	| { type: 'agree'; goalId: string }
+	/** `among` is the notes it was picked from. */
+	| { type: 'agree'; goalId: string; among?: readonly string[] }
+	/** They moved a note to another place among those shown. */
+	| { type: 'arrange'; goalId: string; shown: readonly string[]; to: number }
 	| { type: 'putBack'; goalId: string }
 	| { type: 'finish'; goalId: string; outcome: 'succeeded' | 'failed' }
 	| { type: 'expire' }
@@ -326,9 +331,23 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 
 		case 'agree':
 			return check(state, [
-				event({ type: 'agreed', goalId: command.goalId }),
+				event({
+					type: 'agreed',
+					goalId: command.goalId,
+					...(command.among?.length ? { among: othersOnShow(command.among, command.goalId) } : {}),
+				}),
 				...freshDay(state.agreedId, state, ctx),
 			])
+
+		case 'arrange': {
+			const { goalId, shown, to } = command
+			const from = shown.indexOf(goalId)
+			if (from < 0) return no('That note is not there any more.')
+			const order = afterMoving(shown, goalId, to)
+			if (order.indexOf(goalId) === from) return { ok: true, events: [] }
+			const move = event({ type: 'arranged', goalId, order, from })
+			return check(state, [{ ...move, at: dateMove(ctx.now, state.arranged) }])
+		}
 
 		case 'putBack':
 			return check(state, [
@@ -543,6 +562,9 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		}
 	}
 }
+
+const othersOnShow = (shown: readonly string[], picked: string) =>
+	shown.filter((id) => id !== picked).slice(0, MAX_NOTES)
 
 /** For a yes to something that has just become something else, on another device or tab. */
 export const CHANGED_MEANWHILE = 'This has just changed on another device or tab. Is it right now?'

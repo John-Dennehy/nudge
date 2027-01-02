@@ -9,6 +9,8 @@ export const MAX_PIECE = 4000
 export const MAX_TEXT = 5000
 /** 2,000 ideas of one letter each, each with a first step. */
 export const MAX_GOALS = 4000
+/** More notes than any screen offers at once (lib/useNoteCount.ts), with room to spare. */
+export const MAX_NOTES = 12
 /** The longest guess is 10 hours, and half as much again if things often take longer. */
 export const MAX_MINUTES = 900
 /**

@@ -29,6 +29,12 @@ export function useNotesArriving({ howMany, hasNudged, onNudged }: Options) {
 			onNudged()
 			setArriving(false)
 		},
+		/** Puts them all in place at once, as someone has hold of one. */
+		stop: () => {
+			if (!arriving) return
+			if (deal.endsWithNudge) onNudged()
+			setArriving(false)
+		},
 		startDeal: () => {
 			if (deal.endsWithNudge) onNudged()
 			setDeal({ number: deal.number + 1, endsWithNudge: false })

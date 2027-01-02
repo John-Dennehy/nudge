@@ -5,6 +5,7 @@ import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { parentOf } from '@/core/kinds'
+import { leaningsFrom, learnedLine } from '@/core/leanings'
 import { wordsFor } from '@/core/noteWords'
 import { howItWent, quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
@@ -49,6 +50,7 @@ function ProgressPage() {
 		.sort((a, b) => Date.parse(b.finishedAt ?? '') - Date.parse(a.finishedAt ?? ''))
 		.slice(0, 12)
 	const lines = progressLines(progress.allTime)
+	const learned = useMemo(() => learnedLine(leaningsFrom(events, state, now)), [events, state, now])
 
 	return (
 		<div className="@container mx-auto max-w-3xl space-y-10 pt-4">
@@ -93,6 +95,7 @@ function ProgressPage() {
 						spot.
 					</p>
 				)}
+				{learned && <p>{learned}</p>}
 				{calibration.results > 0 && (
 					<table className="w-full text-left">
 						<caption className="sr-only">How often goals of each size got done</caption>
