@@ -168,17 +168,17 @@ test.describe('a list that was stuck', () => {
 		await page.goto('/today')
 		await expect(saved(page)).toBeVisible()
 		const saveAgain = await stopSaving(context)
-		await add(page, `sort out tax-${'x'.repeat(250)}`)
+		await add(page, `sort my ${'x'.repeat(250)} garage`)
 		await page.getByRole('button', { name: 'Do this' }).first().press('Enter')
 		await page.getByRole('button', { name: 'Done', exact: true }).press('Enter')
 		await page.getByRole('button', { name: 'Another little one?' }).press('Enter')
 		// The next step comes by itself.
-		const step = 'Log in to the tax website'
+		const step = 'Fill one bag with things to throw away'
 		await row(page, step).getByRole('button', { name: 'Do this' }).press('Enter')
 		await page.goBack()
 		await add(page, 'ring the bank')
 		const shown = await titles(page)
-		expect(shown).toEqual([`Sort out tax-${'x'.repeat(250)}`, step, 'Ring the bank'])
+		expect(shown).toEqual([`Sort my ${'x'.repeat(250)} garage`, step, 'Ring the bank'])
 		await saveAgain()
 		await savesAsShown(page, shown, { doing: true })
 		await page.goForward()
