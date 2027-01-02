@@ -1,3 +1,4 @@
+import { FIRST_NAMES } from './firstNames'
 import { inSmallLetters } from './writeOut'
 
 /**
@@ -23,14 +24,37 @@ const OTHER_HALF =
 export const isSorting = (plain: string) =>
 	SORTING.test(plain) || (HALF.test(plain) && OTHER_HALF.test(plain))
 
+/**
+ * Most people leave the apostrophe out on a phone: "dads room", "jims shed". With a thing after it,
+ * it's his. Without one there's only more than one of them: "take the dogs to the vet".
+ */
+const WHOSE_IT_COULD_BE = new Set(
+	`${PARENT}|nan|nana|nanna|nanny|nans|gran|granny|grandma|grandad|granddad|grandpa|son|daughter|brother|sister|uncle|aunt|auntie|aunty|niece|nephew|cousin|mother|father|stepdad|stepmum|friend|mate|flatmate|housemate|neighbour|lodger|boss|landlord|baby|toddler|dog|cat|puppy|kitten|rabbit|hamster|horse|pony`.split(
+		'|',
+	),
+)
+const withApostrophes = (plain: string) =>
+	plain.replace(WITHOUT_ONE, (said, name: string) =>
+		WHOSE_IT_COULD_BE.has(name) || FIRST_NAMES.has(name) ? `${name}'s` : said,
+	)
+
 /** What follows isn't a thing that's theirs: "take her to school", "get the baby dressed". */
 const NOT_A_THING =
 	'(?!(?:to|at|from|off|up|back|out|over|round|around|about|and|or|when|if|for|in|into|on|with|by|before|after|is|are|home|a|an|the|some|any|more|this|that|it|now|today|tonight|tomorrow|again|later|first|ready|fed|\\S{4,}ed)(?!\\S))\\S'
 
+/** "Mums coming round" and "the dogs need a walk" aren't about a thing of theirs. */
+const NOT_A_THING_EITHER =
+	'(?:needs?|wants?|has|have|had|says|said|gets?|gone|not|ill|poorly|can|will|coming|going|staying|visiting|asking|waiting|arriving)'
+const WITHOUT_ONE = new RegExp(
+	`(?<!\\S)([a-z]{2,})s(?= (?!${NOT_A_THING_EITHER}(?!\\S))${NOT_A_THING})`,
+	'g',
+)
+
 /** "It's" and "today's" aren't anybody's. Nor is what's for living children, such as "the kids' tea". */
 const NOBODY =
 	"(?:it|that|what|who|where|there|here|how|when|let|he|she|one|today|tonight|tomorrow|yesterday|day|week|month|year|(?:mon|tues|wednes|thurs|fri|satur|sun)day|doctor|dentist|vet|optician|chemist|hairdresser|barber|new year|men|women)'s"
-const CHILDREN = "(?:kids|children|child|boys|girls|twins|toddler|grandkids|grandchildren)(?:'s|')"
+const CHILDREN =
+	"(?:kids|children|child|boys|girls|twins|toddler|grandkids|grandchildren)(?:'s|'|(?<=s)|s)"
 const SOMEONES = new RegExp(
 	`(?<!\\S)(?:his|her|their|(?!(?:${NOBODY}|${CHILDREN}) )\\S+(?:'s|s')) ${NOT_A_THING}`,
 )
@@ -49,6 +73,9 @@ const PET =
 const A_PETS = new RegExp(
 	`\\b${PET}(?:s|'s|s')? ${NOT_A_THING}|\\b(?:cage|hutch|coop|kennel|stable|(?:fish ?|the )tank|collar|(?:the|his|her|dog) lead)\\b`,
 )
+/** Photos and messages are what's left of someone as well, or of two people who aren't together now. */
+const OF_US =
+	/\b(?:our|us) (?:\S+ )?(?:photos?|pictures?|pics|videos?|messages|texts|chats?)\b|\b(?:photos?|pictures?|pics|videos?|messages|texts|chats?|emails) (?:of|from|with) (?:us|him|her|them|me and|my)\b/
 /** To feed or walk is everyday. To sell or give back isn't. */
 const A_PET_OR_BABY = new RegExp(`\\b(?:${PET}s?|baby)\\b`)
 
@@ -81,7 +108,7 @@ const A_COUPLES = / and \S+'s (?:\S+ )?anniversary\b/
 
 /** Nearly everything has none of these, and then there's no need to get the rest ready (ADR 14). */
 const COULD_BE = new RegExp(
-	`'|\\b(?:his|her|their|bab|cot|crib|pram|bugg|pushchair|moses|maternity|bassinet|high|car seat|scan|nursery|wedding|engagement|honeymoon|brid|ring|${PET}|cage|hutch|coop|kennel|stable|tank|collar|lead|service)`,
+	`'|\\b(?:his|her|their|bab|kids|child|boys|girls|twins|toddler|grand|cot|crib|pram|bugg|pushchair|moses|maternity|bassinet|high|car seat|scan|nursery|wedding|engagement|honeymoon|brid|ring|${PET}|cage|hutch|coop|kennel|stable|tank|collar|lead|service|our|photo|picture|pics|video|messages|texts|chat|emails)`,
 )
 
 /**
@@ -89,13 +116,14 @@ const COULD_BE = new RegExp(
  * is to do, without when.
  */
 export function needsCare(words: string): boolean {
-	const plain = inSmallLetters(words)
+	const plain = withApostrophes(inSmallLetters(words))
 	if (!COULD_BE.test(plain)) return false
 	if (ANNIVERSARY.test(plain)) return !A_COUPLES.test(plain)
 	if (SERVICE.test(plain) && !OF_A_MACHINE.test(plain)) return true
 	if (EVERYDAY.test(plain)) return false
 	if (LIGHT.test(plain)) return false
 	const isSorted = isSorting(plain)
+	if (isSorted && OF_US.test(plain)) return true
 	if (isSorted && (THE_CHILDRENS.test(plain) || A_PET_OR_BABY.test(plain))) return true
 	if (!isSomeonesThing(plain) || TO_SEND.test(plain) || A_QUICK_WIPE.test(plain)) return false
 	return isSorted || !(EVERYDAY_TO_DO.test(plain) || FOR_THE_DAY.test(plain))

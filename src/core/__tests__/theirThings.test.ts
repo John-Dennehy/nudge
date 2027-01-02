@@ -71,6 +71,7 @@ const THINGS = {
 		'my ex’s things',
 		'mum’s birthday cards',
 	],
+	'a son’s': ['my son’s room'],
 	'a baby’s': [
 		'the baby clothes',
 		'the cot',
@@ -106,8 +107,13 @@ function wayInto(typed: string) {
 		: openSteps(s.state().goals, goal.id)[0]?.title
 }
 
+/** Most people leave the apostrophe out on a phone. */
+const AS_TYPED = (thing: string) => [
+	...new Set([thing, thing.replace(/’/g, "'"), thing.replace(/’/g, '')]),
+]
+
 describe.each(Object.entries(THINGS))('handling %s things', (_, things) => {
-	it.each(things)('goes gently with “%s”, whatever is done with it', (thing) => {
+	it.each(things.flatMap(AS_TYPED))('goes gently with “%s”, whatever is done with it', (thing) => {
 		const cheerful = WAYS_TO_HANDLE.map((way) => said(way, thing)).filter(
 			(words) =>
 				!needsCare(words) ||
@@ -121,10 +127,26 @@ describe.each(Object.entries(THINGS))('handling %s things', (_, things) => {
 	})
 })
 
+it.each([
+	'take mums clothes to the charity shop',
+	'tidy dads room',
+	'delete mums photos',
+	'pack dads things',
+	'sell dads guitar',
+	'sort the boys clothes',
+	'delete our photos',
+	'sort out our photos',
+	'clear our messages',
+	'delete the photos of us',
+	'burn the photos of him',
+])('has no first step for “%s”', (typed) => expect(PLAIN).toContain(wayInto(typed)))
+
 it('says so on the screens, too', () => {
 	for (const things of Object.values(THINGS))
 		for (const [at, way] of WAYS_TO_HANDLE.entries()) {
-			const typed = said(way, things[at % things.length] as string)
+			const [, , typed = said(way, things[at % things.length] as string)] = AS_TYPED(
+				said(way, things[at % things.length] as string),
+			)
 			expect(PLAIN, typed).toContain(wayInto(typed))
 			const { s, goal } = failed(typed)
 			expect(['unsure', 'gentle'], typed).toContain(toneOf(goal, s.state()))
@@ -154,6 +176,9 @@ describe('something clearly everyday is light', () => {
 		['feed the cat', 'Get the food out.'],
 		['walk the dog', 'Put my shoes on'],
 		['bath the dog', 'Get a towel out.'],
+		['take the dogs to the vet', 'Put what I need by the door'],
+		['take the kids to school', 'Put the shoes and bags by the door'],
+		['delete old photos', 'Delete just one.'],
 		['wrap mum’s present', 'Get the paper and the tape out.'],
 		['pack the kids’ lunches', 'Get the bread or a plate out'],
 		['buy a wedding present', 'Write down three things they’d like'],
