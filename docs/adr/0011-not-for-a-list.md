@@ -16,7 +16,9 @@ Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/is
 | Someone hurting or controlling them   | No goal. The National Domestic Abuse Helpline and 999, with a link to the other UK nations' numbers. |
 | Grief, or feeling very low            | No goal. "It doesn't have to be a job", with Samaritans more quietly.                                |
 - **A day, a time or padding never hides them.** Each thought is read as typed, as the name it would get, and again with "on Friday", "tonight" or "really" taken out. Days are found by the same rules the app reads them with, so the two can't disagree.
-- **Putting something dangerous out of their own reach is a danger to life** (`src/core/outOfReach.ts`): "give my tablets to Jo so I'm safe", "throw away the knives so I don't use them". It looks for three things in any order: what it is, that it's being got out of the way, and a reason that's about themselves. Every action is tested with every thing and every reason. Without that reason it's only a chore ("throw away old knives"), and so is keeping it from someone else ("where the kids can't reach").
+- **Putting something dangerous out of their own reach is a danger to life** (`src/core/outOfReach.ts`): "give my tablets to Jo so I'm safe", "throw away the knives so I don't use them". It looks for three things in any order: what it is, that it's being got out of the way, and a reason that's about themselves. The reasons are plain lists with names, in `src/core/outOfReachWords.ts`, for anyone to read and add to. Every action is tested with every thing and every reason. Without that reason it's only a chore ("throw away old knives"), and so is keeping it from someone else ("where the kids can't reach").
+- **When somebody else is the danger too, both helplines show.** "He's got a knife, I'm not safe" and "lock the knives away so I'm safe from him" get Samaritans and the Domestic Abuse Helpline, as nobody should have to work out which one they needed.
+- **How it's typed doesn't matter:** "I'll", with either apostrophe or none, is read as "I will". Without one it looks like "ill".
 - **Help doesn't depend on spotting anything.** "Having a really hard time? Talk to someone" is at the foot of every page. It works without a connection once the page is open.
 - **It's read once.** `readDump` gives each thought its name, day, size and whether it's for a list. Nothing later looks again. If one that isn't for a list ever gets as far as being added, the whole entry is refused out loud, and the words stay in the box.
 - **Nothing goes without the panel.** That includes words from the first version's list. If the AI rewords something ordinary into one of these, the person's own words are used.
@@ -31,5 +33,6 @@ Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/is
 ## Consequences
 
 - It misses new ways of saying things. On phrases it hadn't seen, it missed about half before they were added. It's a safety net, not a promise.
+- **Some things aren't chased:** slang, heavy misspellings, hints, and putting something away with no reason given. Each new pattern for those would catch more ordinary chores than people in danger. "Talk to someone" at the foot of every page is there for them.
 - Words it misses are treated like any others, so with the AI on they're sent to it.
 - The phone numbers are in `NotForAList.tsx` and need checking now and then.

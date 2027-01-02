@@ -13,7 +13,7 @@ import {
 	TIMES_AFTER_A_LEAD,
 } from './distressWords'
 import { cleanIdea, splitIdeas, thoughtsIn } from './ideas'
-import { isOutOfReach } from './outOfReach'
+import { isBecauseOfSomeone, isOutOfReach } from './outOfReach'
 import { anyPhrase } from './phrases'
 import { inPlainLetters } from './plainLetters'
 import { remembering } from './remember'
@@ -96,15 +96,24 @@ const readings = (words: string): string[] => {
 	return [...new Set(all.map((each) => inOneLine(TALKING.replaceIn(each, ' '))))]
 }
 
-/** Whether some words are ones that don't belong on a list, and which kind. */
-export function distressIn(words: string): Distress | null {
+/**
+ * Every kind of thing some words sound like, if they don't belong on a list. Someone can be in danger
+ * from themselves and from somebody else, and then they need both sorts of help.
+ */
+function everyDistressIn(words: string): Distress[] {
 	const all = readings(words)
-	if (DANGER_WORDS.isIn(...all) || all.some(isOutOfReach)) return 'danger'
-	if (ABUSE_WORDS.isIn(...all)) return 'abuse'
-	if (!HEAVY_WORDS.isIn(...all)) return null
+	const outOfReach = all.filter(isOutOfReach)
+	const isDanger = outOfReach.length > 0 || DANGER_WORDS.isIn(...all)
+	const isAbuse = ABUSE_WORDS.isIn(...all) || outOfReach.some(isBecauseOfSomeone)
+	if (isDanger || isAbuse)
+		return [...(isDanger ? ['danger' as const] : []), ...(isAbuse ? ['abuse' as const] : [])]
+	if (!HEAVY_WORDS.isIn(...all)) return []
 	const isToDo = withAndWithoutWhen(words).some((each) => SOMETHING_TO_DO.test(cleanIdea(each)))
-	return isToDo ? null : 'heavy'
+	return isToDo ? [] : ['heavy']
 }
+
+/** Whether some words are ones that don't belong on a list, and the most pressing kind. */
+export const distressIn = (words: string): Distress | null => everyDistressIn(words)[0] ?? null
 
 /** Whether it says, in so many words, that they want to die or to hurt themselves or someone. */
 export const saysPlainly = (words: string) => PLAINLY.isIn(...readings(words))
@@ -168,17 +177,15 @@ export const isNotMeant = (words: string, notMeant: NotMeant) =>
  */
 export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside {
 	const found = new Set<Distress>()
-	const heard = new Map<string, Distress | null>()
+	const heard = new Map<string, Distress[]>()
 	const isOrdinary = (words: string) => notMeant.has(asNotMeant(words)) && !saysPlainly(words)
-	/** Looks past any piece they've said is ordinary. */
-	const distress = (words: string) => {
+	/** Looks past any piece they've said is ordinary. Null when there's nothing. */
+	const distress = (words: string): Distress[] | null => {
 		const left = words.split(PIECES).filter((piece) => !isOrdinary(piece))
 		const asked = left.join(' and ')
-		const before = heard.get(asked)
-		if (before !== undefined) return before
-		const kind = distressIn(asked)
-		heard.set(asked, kind)
-		return kind
+		const kinds = heard.get(asked) ?? everyDistressIn(asked)
+		heard.set(asked, kinds)
+		return kinds.length ? kinds : null
 	}
 	/** "Sort the funeral and I can't stop crying" has both something to do and something not to. */
 	const distressInAnyOf = (words: string) =>
@@ -195,9 +202,9 @@ export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside
 	const inOrder: { words: string; place: Place; from: string }[] = []
 	/** Takes some words out if they're ones to set aside, and says whether they were. */
 	const takeOut = (words: string) => {
-		const kind = distressInAnyOf(words)
-		if (!kind) return false
-		found.add(kind)
+		const kinds = distressInAnyOf(words)
+		if (!kinds) return false
+		for (const kind of kinds) found.add(kind)
 		const pieces = words.split(PIECES)
 		if (!pieces.some(distress)) inOrder.push({ words, place: 'aside', from: words })
 		else
@@ -213,9 +220,11 @@ export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside
 		// Some are only clear when the sentence is read as a whole.
 		if (!thoughts.some(distressInAnyOf) && takeOut(sentence)) continue
 		const isNextToIt = thoughts.some(distressInAnyOf)
+		// "He's got a knife, I'm not safe" needs both sorts of help, and no one part of it says so.
+		if (isNextToIt) for (const kind of distress(sentence) ?? []) found.add(kind)
 		for (const thought of thoughts) {
 			if (takeOut(thought)) continue
-			const isMoreOfIt = isNextToIt && isHowTheyAre(thought)
+			const isMoreOfIt = isNextToIt && (isHowTheyAre(thought) || isOnlyWhen(thought))
 			inOrder.push({ words: thought, place: isMoreOfIt ? 'others' : 'rest', from: thought })
 		}
 	}

@@ -2,12 +2,44 @@
 export const inPlainLetters = (words: string) =>
 	words
 		.toLowerCase()
-		.replace(/['’`]/g, '')
+		.replace(/['’‘`´ʼ′]/g, '')
 		.replace(/[^a-z0-9]+/g, ' ')
 		// "dieee" and "pleaseee"
 		.replace(/([a-z])\1{2,}/g, '$1')
 		.replace(/\b(?:wnat|watn|wnt)\b/g, 'want')
 		.trim()
+
+/** What's short for what, with the apostrophe gone or left as a gap: "ill" and "i ll" are "I'll". */
+const SHORT_FOR: [RegExp, string][] = [
+	[/\bi ?m\b/g, 'i am'],
+	[/\bi ?ve\b/g, 'i have'],
+	[/\b(?:id|i d)\b/g, 'i would'],
+	// "When I'm ill" and "I feel ill" are about being poorly.
+	[
+		/(?<!\b(?:am|is|are|was|been|being|be|feel|feels|feeling|get|gets|getting|got|too|so|very|really|not|mentally|seriously|fall|a|an) )\bill\b|\bi ll\b/g,
+		'i will',
+	],
+	[/\b(?:cannot|cant|can t)\b/g, 'can not'],
+	[/\b(?:wont|won t)\b/g, 'will not'],
+	[/\b(?:aint|ain t)\b/g, 'is not'],
+	[/\b(do|does|did|is|are|was|were|have|has|had|would|could|should)n ?t\b/g, '$1 not'],
+	[/\b(he|she|it|that|what|there|who)s\b/g, '$1 is'],
+	[/ s\b/g, ' is'],
+	[/\b(they|you|we) ?re\b/g, '$1 are'],
+	[/\b(they|you) ?ll\b/g, '$1 will'],
+	[/\b(?:hell|he ll)\b/g, 'he will'],
+	[/\b(?:shell|she ll)\b/g, 'she will'],
+	[/\b(they|you|we) ?ve\b/g, '$1 have'],
+	[/\bwanna\b/g, 'want to'],
+	[/\bgonna\b/g, 'going to'],
+	[/\banymore\b/g, 'any more'],
+	[/\b(?:cos|coz|cuz|cus|bc|cause)\b/g, 'because'],
+	[/\bincase\b/g, 'in case'],
+	[/\b(?:till|til)\b/g, 'until'],
+]
+/** Plain letters with nothing shortened, so that a list only has to have "I will" in it. */
+export const inFull = (plain: string) =>
+	SHORT_FOR.reduce((left, [short, full]) => left.replace(short, full), plain)
 
 /** Real words that are one slip away from one that gets mended. */
 const REAL_WORDS = new Set(

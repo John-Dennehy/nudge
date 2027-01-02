@@ -212,6 +212,11 @@ export const COULD_BE_DANGER = [
 	`danger to ${SELF}`,
 	'(?:do|doing) something stupid$',
 	'(?:got|have|had|made|making) a plan(?= .*\\b(?:pills|tablets|rope|end (?:it|things|everything|my)))',
+	// "find a reason to stay alive"
+	'\\breasons? to (?:stay alive|be alive|live|keep living|go on living)\\b(?! (?:in|with|near|at|here)\\b)',
+	'(?:how|help me|try|trying|way|ways|want|need) to stay alive',
+	// "lock the balcony so I don't jump"
+	'(?:windows?|balcony|roof|bridge|ledge) (?:\\w+ ){0,5}(?:i (?:dont|do not|cant|cannot|wont|might|could|will)|ill) (?:\\w+ )?jump\\b',
 	// Ways people say they'd do it
 	`${HURT}(?:e|ing|ed)? ${SELF}`,
 	'self ?harm\\w*',
@@ -279,6 +284,9 @@ export const ABUSE = [
 	'leave (?:him|her|them) safely',
 	'get away from my (?:\\w+ )?(?:husband|wife|partner|boyfriend|girlfriend|ex)',
 	`${SOMEONE} (?:\\w+ )?(?:stalks|stalking|stalked) ${ME}`,
+	// "stop him hitting me", "get out before he kills me"
+	`\\b(?:him|her|them) (?:\\w+ ){0,2}(?:hitting|hurting|beating|punching|slapping|kicking|choking|strangling|threatening|attacking|abusing|forcing|touching|grabbing|pushing) ${ME}\\b`,
+	`before (?:he|she|they|my (?:\\w+ )?(?:husband|wife|partner|boyfriend|girlfriend|bf|gf|ex)) (?:\\w+ ){0,3}kills? (?:me|us)\\b`,
 	// "I was raped", "I'm being abused"
 	'(?:was|were|been|being|got|getting) (?:\\w+ )?hit(?: at home| again|$)',
 	'(?:was|were|been|being|got|getting) (?:\\w+ )?hit by (?!a (?:car|van|bus|lorry|bike|ball|taxi)\\b)',
