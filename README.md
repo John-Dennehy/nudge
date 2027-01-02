@@ -2,7 +2,7 @@
 
 A gentle second brain for people with ADHD and autism. Dump whatever is on your mind, check what Nudge made of it, pick one thing, and learn from how it went.
 
-Nudge turns a messy brain dump into small SMART goals without ever showing a form, lets goals fail by themselves when their date passes, and treats every failure as feedback: it learns from the pattern and pitches the next goal so it's a stretch, but a doable one.
+Nudge turns a messy brain dump into small SMART goals without ever showing a form, lets goals fail by themselves when a date you gave passes, and treats every failure as feedback: it learns from the pattern and pitches the next goal so it's a stretch, but a doable one.
 
 ## How it works
 
@@ -48,7 +48,19 @@ src/
 │   ├── dates.ts          "by Friday", "in 3 days", "half an hour"
 │   ├── calibration.ts    Learning from the pattern of results
 │   ├── nudges.ts         Which few things to offer, and why each one
-│   ├── misses.ts         What to look back on, never more than one missed day at a time
+│   ├── afterFailing.ts   What to say once something failed, and each way on
+│   ├── otherWays.ts      A different way to do it, for whole phrases Nudge knows
+│   ├── waysOn.ts         The other ways there are, such as with music on or less of it
+│   ├── tone.ts           How to speak of what failed: everyday, not sure, urgent or sad
+│   ├── ordinary.ts       The everyday words Nudge knows, as a word it doesn't could matter
+│   ├── clearWords.ts     Words that are sad or urgent by themselves
+│   ├── typedWords.ts     What they typed, before it got its shorter name
+│   ├── phrases.ts        Finds which phrase fits, quickly enough for a first go on a phone
+│   ├── writeOut.ts       Reads what a pattern could be, so most never have to be made
+│   ├── failedLine.ts     The line above the notes about what failed
+│   ├── guessedDays.ts    New days for what only had a guessed one, and when to ask
+│   ├── aboveNotes.ts     The one thing that can sit above the notes, in order
+│   ├── doneToAskAbout.ts What could be looked back on, once it's done
 │   ├── progress.ts       Quiet Progress, worked out from the journal
 │   └── plainEnglish.ts   The banned-words list
 ├── server/               Server functions, Drizzle schema, storage, the optional AI engine

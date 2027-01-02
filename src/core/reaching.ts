@@ -9,6 +9,10 @@ import { withoutContacts } from './contacts'
 const HARD =
 	/\b(?:funeral|memorial|wake|burial|ashes|grave(?:side)?|cremat\w*|eulogy|condolences?|hospice|died|dead|dying|death|passed away|lost (?:his|her|their|my|our|the)|cancer|tumou?r|lump|biops\w+|scan|results|chemo\w*|terminal|stroke|overdose|miscarr\w*|stillb\w*|abortion|pregnan\w*|diagnos\w*|illness|depress\w*|anxi\w+|suicid\w*|self[- ]harm\w*|rehab|abus\w*|assault\w*|rap(?:e|ed|ist)|violen\w*|police|court|arrest\w*|prison|divorc\w*|separat\w+|custody|break(?:ing)? up|broke up|split(?:ting)? up|leav(?:e|ing) (?:him|her|them|me)|affair|evict\w*|debts?|bailiffs?|bankrupt\w*|redundan\w*|sacked|fired|quit(?:ting)?|resign\w*|notice|grievance|complain\w*|sorry|apolog\w*|the will|put(?:ting)? .*\b(?:down|to sleep))\b/i
 export const isHard = (words: string) => HARD.test(words)
+/** How someone says that there's more to it. Only ever a reason to be plainer. */
+const WORRIED =
+	/\b(?:worr(?:y|ied|ying)|scared|afraid|upset|cry(?:ing)?|angry|hurt(?:s|ing)?|ill|sick|poorly|unwell|fallen|had a fall|bull(?:y|ied|ying)|not answering|alone|help me|hate|dread(?:ing)?|broke|skint|no money|can['’]t (?:afford|cope|pay))\b/i
+export const soundsHard = (words: string) => HARD.test(words) || WORRIED.test(words)
 
 /** People who'd know the voice. Only when it's them: "Mum's doctor" wouldn't. */
 const CLOSE =
@@ -56,6 +60,13 @@ export const isTheirPerson = (name: string) =>
 /** Anyone, if it's clear that's who it is. */
 export const isPerson = (name: string) =>
 	isTheirPerson(name) || SERVICE.test(name) || (A_NAME.test(name) && name !== 'God')
+
+/** Everyday people and places that are glad of a message. */
+const GLAD_OF_A_MESSAGE =
+	/^(?:(?:the|my|our) )?(?:(?:best )?(?:friend|mate)|neighbours?|boss|manager|colleague|cousin|niece|nephew|aunt|flatmate|housemate|teacher|tutor|childminder|babysitter|dog walker|cleaner|gardener|window cleaner|hairdressers?|barbers?|garage|mechanic|school|nursery|library|gym|restaurant|hotel|café|cafe|builder|decorator|(?:(?:family|group|class|team) )?chat)$/i
+/** Whether a message would do just as well as a call, by who it's to. Only a short list of them. */
+export const canBeMessaged = (name: string) => CLOSE.test(name) || GLAD_OF_A_MESSAGE.test(name)
+
 const MOST_WORDS_IN_A_NAME = 4
 
 /** What's in a message, straight after who it's to: "text mum happy birthday". */
@@ -77,6 +88,7 @@ interface Reaching {
 	how: 'call' | 'write'
 	/** What they're to someone Nudge can be sure about. */
 	who: 'close' | 'service' | 'someone'
+	name: string
 	/** What comes after who it is: "about my tooth". */
 	rest: string
 }
@@ -108,7 +120,7 @@ export function reaching(title: string): Reaching | null {
 		// "Phone contract" and "text books" end here too, so a name has to look like one, or be spoken to.
 		const looksRight = rest ? isSpokenTo(name, how) : A_NAME.test(name)
 		if (!isKnown && !looksRight && !isSomeones(name)) continue
-		return { how, who, rest }
+		return { how, who, name, rest }
 	}
 	return null
 }

@@ -1,4 +1,5 @@
 import { allHelpText, helpFor } from './taskHelp'
+import { couldBeIn } from './writeOut'
 
 /**
  * How long small, everyday things take. Sizes can go by how a name begins, as a rough one does no
@@ -272,7 +273,8 @@ export const ANY_TASK = {
 
 /** A small, everyday thing Nudge knows, or null. */
 export function knownTask(title: string): SmallTask | null {
-	const size = ENTRIES.find(({ matches }) => matches.test(title))
+	const couldBe = couldBeIn(title)
+	const size = ENTRIES.find(({ matches }) => couldBe(matches.source) && matches.test(title))
 	const help = helpFor(title)
 	if (!size && !help) return null
 	return {

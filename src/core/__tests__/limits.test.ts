@@ -56,7 +56,7 @@ describe('limits', () => {
 		for (let i = 0; i < 20 && latest; i++) {
 			s.run({ type: 'agree', goalId: latest.id })
 			s.run({ type: 'finish', goalId: latest.id, outcome: 'failed' })
-			s.run({ type: 'reflect', goalId: latest.id, reflection: {}, retry: true })
+			s.run({ type: 'reflect', goalId: latest.id, reflection: {}, goOn: 'again' })
 			latest = listGoals(s.state()).at(-1)
 		}
 		s.run({ type: 'edit', goalId: latest?.id ?? '', title: 'y'.repeat(BOX), patch: {} })

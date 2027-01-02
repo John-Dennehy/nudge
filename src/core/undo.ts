@@ -34,7 +34,13 @@ export function undo(
 	const isAsLeft = (id: string) =>
 		JSON.stringify(state.goals[id]) === JSON.stringify(after.goals[id])
 	const swappedFor = after.goals[main.id]?.replacedBy
-	const wentOrCame = [...wentToo, ...(swappedFor ? [swappedFor] : [])]
+	// A fresh try that's been done, started or changed since is newer, and never undone with the rest.
+	const freshTries = listGoals(after, ({ id, retryOf }) => !before.goals[id] && retryOf === main.id)
+	const wentOrCame = [
+		...wentToo,
+		...(swappedFor ? [swappedFor] : []),
+		...freshTries.map(({ id }) => id),
+	]
 	if (!isBiggerThere(main, state) || !wentOrCame.every(isAsLeft))
 		return { message: whyNotUndone(main, state) }
 
@@ -44,7 +50,9 @@ export function undo(
 	const copyId = (id: string) => copyIds.get(id) ?? id
 	const leftAt = (goalId: string) => ({ goalId, at: after.goals[goalId]?.updatedAt ?? at })
 	// Nothing that's been started since is pushed aside.
-	const isDoing = ({ id }: Goal) => before.agreedId === id && state.agreedId === null
+	// A fresh try that was started straight away goes, so it isn't that.
+	const doingId = freshTries.some(({ id }) => id === state.agreedId) ? null : state.agreedId
+	const isDoing = ({ id }: Goal) => before.agreedId === id && doingId === null
 	/** For older versions, once it's in. */
 	const takeOff = (id: string) => event({ type: 'removed', goalId: id, ifUndone: true })
 	const copies = gone.map((goal) => ({
@@ -101,15 +109,34 @@ export function undo(
 				...(after.goals[main.id]?.status === 'removed' ? [] : [main.id]),
 				...(swappedFor ? [swappedFor] : []),
 				...(passing ? [passing.id] : []),
-				...broughtUp.map(({ id }) => id),
+				...broughtUp.filter(({ status }) => status !== 'removed').map(({ id }) => id),
 			].map(takeOff),
 			// The one being done comes last, so that it still is.
 			...[...gone]
 				.sort((a, b) => Number(isDoing(a)) - Number(isDoing(b)))
-				.flatMap((goal) => startAgain(goal, copyId(goal.id), isDoing(goal), state))
+				.flatMap((goal) => startAgain(goal, copyId(goal.id), isDoing(goal), doingId))
 				.map(event),
 		],
 	}
+}
+
+/**
+ * The changes that failed something, and brought up the next step of what it was for. What someone
+ * says next about it is part of the same slip, however long ago it failed, so undoing that takes
+ * these back too. Empty if it isn't known, and then there's no undo.
+ */
+export function howItFailed(goalId: string, events: readonly NudgeEvent[]): NudgeEvent[] {
+	const at = events.map((e) => e.type === 'finished' && e.goalId === goalId).lastIndexOf(true)
+	const finished = events[at]
+	if (!finished) return []
+	const broughtUp = events.slice(at + 1, at + 3)
+	const [asked, answered] = broughtUp
+	const isNext = (event?: NudgeEvent) =>
+		event !== undefined && 'auto' in event && event.auto && event.at === finished.at
+	if (asked?.type !== 'asked' || !isNext(asked)) return [finished]
+	if (answered?.type !== 'answered' || !isNext(answered) || answered.goalId !== asked.goalId)
+		return [finished, asked]
+	return [finished, asked, answered]
 }
 
 const isBiggerThere = ({ parentId }: Goal, { goals }: NudgeState) =>
@@ -120,6 +147,17 @@ export function whyNotUndone(goal: Goal, state: NudgeState): string {
 	const bigger = goal.parentId && !isBiggerThere(goal, state) && whatHappened(goal.parentId, state)
 	const name = callIt(goal, state)
 	if (bigger) return `${bigger} So Nudge left ${name === 'That' ? 'that' : name} as it is.`
+	const fresh = listGoals(
+		state,
+		({ retryOf, createdAt, updatedAt }) => retryOf === goal.id && updatedAt !== createdAt,
+	).at(-1)
+	const isOnlyChanged = fresh?.status === 'ready' && !fresh.replacedBy
+	const then =
+		fresh &&
+		(isOnlyChanged
+			? `${callIt(fresh, state)} was changed on another device or tab.`
+			: whatHappened(fresh.id, state))
+	if (then) return `${then} So Nudge left ${name === 'That' ? 'that' : name} as it is.`
 	const isOff = state.goals[goal.id]?.status === 'removed'
 	return `${name} has changed on another device or tab since, so ${isOff ? 'it’s still off your list' : 'Nudge left it as it is'}.`
 }
@@ -157,9 +195,14 @@ function asCopy(goal: Goal, ctx: DecideContext | null): Omit<NewGoal, 'id' | 'pa
  * Something that had been started is again, as a miss has to say whether it ever was. Whatever is
  * being done now still is after this.
  */
-function startAgain(goal: Goal, goalId: string, isDoing: boolean, state: NudgeState): EventBody[] {
+function startAgain(
+	goal: Goal,
+	goalId: string,
+	isDoing: boolean,
+	doingId: string | null,
+): EventBody[] {
 	if (!goal.startedAt) return []
-	const ifDoing = isDoing ? null : state.agreedId
+	const ifDoing = isDoing ? null : doingId
 	const started = { type: 'agreed', goalId, again: { since: goal.startedAt, ifDoing } } as const
 	if (isDoing) return [started]
 	return [

@@ -61,7 +61,7 @@ describe('what could not be saved', () => {
 		})
 		// Something they did themselves matters more, and doesn't become news again when time runs out.
 		const goalId = s.goal('Call the bank').id
-		const reflected = s.run({ type: 'reflect', goalId, reflection: {}, retry: false })
+		const reflected = s.run({ type: 'reflect', goalId, reflection: {} })
 		expect(whatIsNotSaved([...changes, ...reflected], s.state())).toEqual({
 			changeIds: reflected.map((change) => change.id),
 			kind: 'change',

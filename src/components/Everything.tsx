@@ -5,6 +5,7 @@ import type { Change } from '@/core/decide'
 import { isNotForAList } from '@/core/distress'
 import { type Form, goneFrom, hasTyped, newForm } from '@/core/goalForm'
 import { goalLine, isDayUnclear, isTimeToLookAgain, whereItStands } from '@/core/guess'
+import { isStillWantedAsked } from '@/core/guessedDays'
 import { isOpen, listGoals } from '@/core/journal'
 import { isGuess, kindOf } from '@/core/kinds'
 import { isResting } from '@/core/steps'
@@ -85,7 +86,8 @@ export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Pr
 	if (!shown.length) return null
 	const open = shown.filter(isOpen)
 	// That was the last thing on it, so there's no list, only a way to take that back.
-	if (slip && shown.every(wasHere)) return <UndoSlip words={slipWords(slip)} onUndo={onUndo} />
+	if (slip && shown.every(wasHere))
+		return <UndoSlip words={slipWords(slip, state)} onUndo={onUndo} />
 	const children = (id: string) => shown.filter((g) => g.parentId === id)
 	const leftAlone = open.filter((g) => isNotForAList(g, state))
 	const top = shown.filter((g) => !shown.some(({ id }) => id === g.parentId))
@@ -96,7 +98,7 @@ export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Pr
 	}
 	const row = (goal: Goal) => (
 		<>
-			{slip && slipAt === goal.id && <UndoSlip words={slipWords(slip)} onUndo={onUndo} />}
+			{slip && slipAt === goal.id && <UndoSlip words={slipWords(slip, state)} onUndo={onUndo} />}
 			{(isOpen(goal) || isHeldOpen(goal)) && rowOf(goal)}
 		</>
 	)
@@ -220,7 +222,8 @@ function Row({
 	const line = isQuiet ? name : goalLine({ ...goal, title: name }, now)
 	const status = isBigger ? whereItStands(goal, now) : STATUS[goal.status]
 	const isUnclear = !isQuiet && !goal.parentId && isDayUnclear(goal, now)
-	const asksAgain = isBigger && !isQuiet && isTimeToLookAgain(goal, now)
+	const asksAgain =
+		!isQuiet && (isBigger ? isTimeToLookAgain(goal, now) : isStillWantedAsked(goal, now))
 
 	return (
 		<div className="rounded-2xl bg-paper px-4 py-3 @max-[14rem]:px-0">

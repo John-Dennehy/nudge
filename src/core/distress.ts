@@ -1,5 +1,5 @@
 import { startsWithVerb } from './actions'
-import { DAYS } from './dates'
+import { replaceDays } from './dates'
 import {
 	ABUSE,
 	AROUND_A_TIME,
@@ -13,6 +13,7 @@ import {
 	TIMES_AFTER_A_LEAD,
 } from './distressWords'
 import { cleanIdea, splitIdeas, thoughtsIn } from './ideas'
+import { anyPhrase } from './phrases'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
@@ -23,14 +24,13 @@ import type { Goal, NudgeState } from './types'
  */
 export type Distress = 'danger' | 'abuse' | 'heavy'
 
-const any = (phrases: string[]) => new RegExp(`\\b(?:${phrases.join('|')})`)
-const everywhere = (phrases: string[]) => new RegExp(any(phrases).source, 'g')
+const any = (phrases: string[]) => anyPhrase(phrases, ['\\b', ''])
 
 const PLAINLY = any(SAID_PLAINLY)
 const DANGER_WORDS = any([...SAID_PLAINLY, ...COULD_BE_DANGER])
 const ABUSE_WORDS = any(ABUSE)
 const HEAVY_WORDS = any(HEAVY)
-const TALKING = everywhere(ONLY_A_WAY_OF_TALKING)
+const TALKING = any(ONLY_A_WAY_OF_TALKING)
 const PADDED = new RegExp(`\\b${PADDING}\\b`, 'g')
 
 /** Each of these takes the place of a day or a time. The first is for a day that "on" goes with. */
@@ -38,9 +38,10 @@ const A_DAY = 'qday'
 const A_TIME = 'qtime'
 const MARK = `(?:${A_DAY}|${A_TIME})`
 const CLOCK = /\b\d{1,2}:\d\d\b/g
-const A_TIME_SAID = new RegExp(
-	`\\b(?:${TIMES.join('|')}|(?<=\\b${LEAD} (?:about |the )?)(?:${TIMES_AFTER_A_LEAD.join('|')}))\\b`,
-	'g',
+const AFTER_A_LEAD = `(?<=\\b${LEAD} (?:about |the )?)`
+const A_TIME_SAID = anyPhrase(
+	[...TIMES, ...TIMES_AFTER_A_LEAD.map((time) => AFTER_A_LEAD + time)],
+	['\\b', '\\b'],
 )
 /** "either tonight or tomorrow", "Friday 15/01 at 9" */
 const SEVERAL = new RegExp(
@@ -67,25 +68,26 @@ const inPlainLetters = (words: string) =>
 		.replace(/\b(?:wnat|watn|wnt)\b/g, 'want')
 		.trim()
 
-const without = (what: RegExp, plain: string) => plain.replace(what, ' ').replace(/ +/g, ' ').trim()
+const inOneLine = (plain: string) => plain.replace(/ +/g, ' ').trim()
+const without = (what: RegExp, plain: string) => inOneLine(plain.replace(what, ' '))
 
 /**
  * Some words in plain letters, and the same again without the padding, the days and the times. Days
  * are found by the rules that the app reads them with, so there's none that only one of them knows.
  */
 function withAndWithoutWhen(words: string): string[] {
-	let marked = words.replace(CLOCK, ` ${A_TIME} `)
-	for (const day of DAYS)
-		marked = marked.replace(day, (said) => {
-			const [, lead = '', rest = ''] = STARTS_WITH_A_LEAD.exec(said) ?? []
-			return ` ${lead} ${/^(?:to|tm|this|next|end|week)/i.test(rest) ? A_TIME : A_DAY} `
-		})
+	const marked = replaceDays(words.replace(CLOCK, ` ${A_TIME} `), (said) => {
+		const [, lead = '', rest = ''] = STARTS_WITH_A_LEAD.exec(said) ?? []
+		return ` ${lead} ${/^(?:to|tm|this|next|end|week)/i.test(rest) ? A_TIME : A_DAY} `
+	})
 	const unpadded = without(PADDED, inPlainLetters(marked))
-	const when = unpadded.replace(A_TIME_SAID, A_TIME)
+	const when = A_TIME_SAID.replaceIn(unpadded, A_TIME)
+	const plain = inPlainLetters(words)
+	if (!when.includes(A_DAY) && !when.includes(A_TIME)) return [plain, unpadded]
 	const together = when.replace(SEVERAL, '$1')
 	return [
-		inPlainLetters(words),
-		without(PADDED, inPlainLetters(words)),
+		plain,
+		without(PADDED, plain),
 		// The "on" of "I can't carry on Friday" isn't about the day, but in "I can't go on Friday" it is.
 		...[when, together].map((each) => without(ANY_MARK, each.replace(GO_ON_A_DAY, 'go'))),
 		...[when, together].map((each) => without(MARK_AND_ITS_LEAD, each)),
@@ -97,22 +99,22 @@ const isOnlyWhen = (words: string) => withAndWithoutWhen(words).includes('')
 
 /** Every way of reading some words: as typed, and as the names they'd get on the list. */
 const readings = (words: string): string[] => {
-	const all = [words, ...splitIdeas(words)].flatMap(withAndWithoutWhen)
-	return [...new Set(all.map((each) => without(TALKING, each)))]
+	const all = [...new Set([words, ...splitIdeas(words)])].flatMap(withAndWithoutWhen)
+	return [...new Set(all.map((each) => inOneLine(TALKING.replaceIn(each, ' '))))]
 }
 
 /** Whether some words are ones that don't belong on a list, and which kind. */
 export function distressIn(words: string): Distress | null {
 	const all = readings(words)
-	if (all.some((each) => DANGER_WORDS.test(each))) return 'danger'
-	if (all.some((each) => ABUSE_WORDS.test(each))) return 'abuse'
-	const isHeavy = all.some((each) => HEAVY_WORDS.test(each))
+	if (DANGER_WORDS.isIn(...all)) return 'danger'
+	if (ABUSE_WORDS.isIn(...all)) return 'abuse'
+	if (!HEAVY_WORDS.isIn(...all)) return null
 	const isToDo = withAndWithoutWhen(words).some((each) => SOMETHING_TO_DO.test(cleanIdea(each)))
-	return isHeavy && !isToDo ? 'heavy' : null
+	return isToDo ? null : 'heavy'
 }
 
 /** Whether it says, in so many words, that they want to die or to hurt themselves or someone. */
-export const saysPlainly = (words: string) => readings(words).some((each) => PLAINLY.test(each))
+export const saysPlainly = (words: string) => PLAINLY.isIn(...readings(words))
 
 /** What people most often stop short of typing. */
 const HOW_IT_COULD_END = [

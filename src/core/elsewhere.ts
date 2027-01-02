@@ -36,13 +36,17 @@ export function whatHappened(goalId: string, state: NudgeState): string | null {
 		case 'succeeded':
 			return `${name} was marked done ${ELSEWHERE}.`
 		case 'failed':
-			return `${name} was marked as failed ${ELSEWHERE}.`
+			return goal.reflection?.next === 'let-go'
+				? `${name} was let go ${ELSEWHERE}.`
+				: `${name} was marked as failed ${ELSEWHERE}.`
 		case 'removed':
 			return `${name} came off your list ${ELSEWHERE}.`
 		case 'ready':
 			return other
 				? `${callIt(other, state)} was started ${ELSEWHERE}, so ${name === 'That' ? 'that' : name} is back with the rest.`
 				: `${name} was put back ${ELSEWHERE}.`
+		case 'agreed':
+			return `${name} was started ${ELSEWHERE}.`
 		default:
 			return `${name} was changed ${ELSEWHERE}.`
 	}

@@ -2,10 +2,15 @@ import { useEffect, useState } from 'react'
 
 interface Props {
 	/** Null when there's nothing to say, or it's said somewhere clearer. */
-	saving: 'opening' | 'saving' | 'saved' | null
+	saving: 'opening' | 'saving' | 'saved' | 'offline' | null
 }
 
-const WORDS = { opening: 'Opening your list…', saving: 'Saving…', saved: 'Saved' }
+const WORDS = {
+	opening: 'Opening your list…',
+	saving: 'Saving…',
+	saved: 'Saved',
+	offline: 'Offline',
+}
 
 /** Long enough to notice, short enough not to be one more thing on the screen. */
 const SHOW_SAVED_MS = 2500
@@ -27,7 +32,7 @@ export function SavingNote({ saving }: Props) {
 	return (
 		<p
 			role="status"
-			className={`text-xs whitespace-nowrap text-muted fades ${isShown ? '' : 'opacity-0'}`}
+			className={`text-xs whitespace-nowrap text-muted fades ${isShown || saving === 'offline' ? '' : 'opacity-0'}`}
 		>
 			{saving && WORDS[saving]}
 		</p>

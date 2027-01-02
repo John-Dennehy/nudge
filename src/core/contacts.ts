@@ -89,6 +89,8 @@ function toPage(written: string): Contact | null {
 }
 
 function placeIn(words: string): string | null {
+	// Every address has a number in it, and these take a while to get ready.
+	if (!/\d/.test(words)) return null
 	const street = STREET.exec(words)
 	const postcode = POSTCODE.exec(words)
 	if (!street) return postcode?.[0] ?? null

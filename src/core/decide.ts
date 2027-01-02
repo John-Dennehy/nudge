@@ -1,11 +1,11 @@
+import { freshTry, type GoOn } from './afterFailing'
 import type { Calibration } from './calibration'
 import { type CardContext, chosenStepCard, isThatAllCard } from './cards'
-import { describeMinutes, endOfDay } from './dates'
 import { isNotForAList } from './distress'
 import { guessDue, guessLookAgain, guessParts } from './guess'
+import { dayIfWanted, isGuessedDayGone, nextGuessedDay } from './guessedDays'
 import { apply, isOpen, isToDo, listGoals, openSteps, withoutGuesses } from './journal'
 import { isGuess, kindOf, minutesOf, partOf, type Typed } from './kinds'
-import { JUST_START } from './olderSteps'
 import { knownTask } from './smallTasks'
 import {
 	type Bigger,
@@ -46,7 +46,8 @@ export type Command =
 	| { type: 'putBack'; goalId: string }
 	| { type: 'finish'; goalId: string; outcome: 'succeeded' | 'failed' }
 	| { type: 'expire' }
-	| { type: 'reflect'; goalId: string; reflection: Reflection; retry: boolean }
+	/** What they said about how it went. After a miss, `goOn` is how they'd like to go on. */
+	| { type: 'reflect'; goalId: string; reflection: Reflection; goOn?: GoOn }
 	| { type: 'remove'; goalId: string }
 	/** Takes back what someone just did. `before` is the list as it was before they did it. */
 	| { type: 'undo'; before: NudgeState; did: NudgeEvent[] }
@@ -134,45 +135,6 @@ function draftsToGoals(drafts: Draft[], state: NudgeState, ctx: CardContext): Ne
 }
 
 const asBigger = (goal: Goal): Bigger => ({ ...goal, kind: kindOf(goal) })
-
-/** A smaller, kinder second try, sized by what the miss taught. */
-export function retryFor(goal: Goal, reflection: Reflection, ctx: CardContext): NewGoal {
-	const minutes = goal.smart.minutes ?? 15
-	const shrink =
-		goal.cause === 'never-started' || reflection.overwhelmed || reflection.reasonable === false
-	const retryMinutes = shrink ? Math.max(2, Math.round(minutes / 2)) : minutes
-	const neverStarted = goal.cause === 'never-started'
-	const firstThing = (goal.smart.specific ?? goal.title).replace(JUST_START, '')
-	const title = neverStarted ? `${JUST_START}${lowerFirst(firstThing)}` : goal.title
-	const days = Math.max(1, (shrink ? 2 : 1) + ctx.calibration.dueShiftDays)
-	return {
-		id: ctx.newId(),
-		title,
-		parentId: goal.parentId,
-		smart: {
-			specific: neverStarted ? title : (goal.smart.specific ?? goal.title),
-			measurable: neverStarted
-				? `I’ve spent ${describeMinutes(retryMinutes)} on it`
-				: (goal.smart.measurable ?? 'There’s nothing left to do on it'),
-			minutes: retryMinutes,
-			relevant: goal.smart.relevant ?? 'Trying again',
-			dueAt: endOfDay(ctx.now, days).toISOString(),
-		},
-		card: null,
-		kind: 'task',
-		guesses: {
-			...goal.guesses,
-			...(neverStarted ? { specific: 'fair', measurable: 'fair' } : {}),
-			minutes: 'fair',
-			dueAt: 'unsure',
-		},
-		...(goal.isOrdinary ? { isOrdinary: true } : {}),
-	}
-}
-
-function lowerFirst(text: string): string {
-	return text.charAt(0).toLowerCase() + text.slice(1)
-}
 
 type Ended = 'succeeded' | 'failed' | 'removed'
 
@@ -391,31 +353,31 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 
 		case 'expire': {
 			// Goals whose due date has passed fail by themselves: no one has to mark them. Not the one
-			// being done, as no one should be told they've failed halfway through.
+			// being done, as no one should be told they've failed halfway through. And not when the day was
+			// only a guess: that one is given another (guessedDays.ts).
 			const events: NudgeEvent[] = []
 			let current = state
-			const overdue = listGoals(
-				state,
-				(g) =>
-					isToDo(g) &&
-					g.id !== state.agreedId &&
-					g.smart.dueAt !== null &&
-					Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
-					!isNotForAList(g, state),
-			)
-			for (const goal of overdue) {
+			const isOverdue = (g: Goal) =>
+				isToDo(g) &&
+				g.id !== state.agreedId &&
+				g.smart.dueAt !== null &&
+				Date.parse(g.smart.dueAt) <= ctx.now.getTime() &&
+				!isNotForAList(g, state)
+			for (const goal of listGoals(state, isOverdue)) {
 				const fresh = current.goals[goal.id]
 				if (!fresh || !isToDo(fresh)) continue
-				const batch = [
-					event({
-						type: 'finished',
-						goalId: goal.id,
-						outcome: 'failed',
-						auto: true,
-						cause: fresh.startedAt ? 'ran-out-of-time' : 'never-started',
-					}),
-					...followUp(current, fresh, 'failed', ctx),
-				]
+				const batch = isGuessedDayGone(fresh, ctx.now)
+					? anotherDay(fresh, nextGuessedDay(fresh, ctx.now, ctx.calibration), ctx)
+					: [
+							event({
+								type: 'finished',
+								goalId: goal.id,
+								outcome: 'failed',
+								auto: true,
+								cause: fresh.startedAt ? 'ran-out-of-time' : 'never-started',
+							}),
+							...followUp(current, fresh, 'failed', ctx),
+						]
 				const result = check(current, batch)
 				if (!result.ok) continue
 				for (const e of result.events) {
@@ -447,17 +409,25 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'reflect': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
-			// A bigger thing has another way in by now, and two at once would be a lot. Or it's resting.
-			const hasAnotherWayIn =
-				goal.parentId !== null &&
-				(openSteps(state.goals, goal.parentId).length > 0 ||
-					isResting(goal.parentId, state, ctx.now))
-			const retry =
-				command.retry && goal.status === 'failed' && !hasAnotherWayIn
-					? retryFor(goal, command.reflection, ctx)
-					: null
+			const { reflection, goOn } = command
+			// Answered on another device first: what came next was settled there.
+			if (goal.status !== 'failed' || goal.reflection || !goOn)
+				return check(state, [
+					event({ type: 'reflected', goalId: goal.id, reflection, retry: null }),
+				])
+			const { next, retry, insteadOf } = freshTry(goal, goOn, state, ctx)
 			return check(state, [
-				event({ type: 'reflected', goalId: goal.id, reflection: command.reflection, retry }),
+				event({
+					type: 'reflected',
+					goalId: goal.id,
+					reflection: { ...reflection, next },
+					retry,
+					ifUnanswered: true,
+				}),
+				...(insteadOf ? [event({ type: 'removed', goalId: insteadOf, ifOpen: true })] : []),
+				...(goOn === 'now' && retry
+					? [event({ type: 'agreed', goalId: retry.id }), ...freshDay(state.agreedId, state, ctx)]
+					: []),
 			])
 		}
 
@@ -500,6 +470,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 		case 'keepWanting': {
 			const goal = state.goals[command.goalId]
 			if (!goal) return no('That goal is not there any more.')
+			if (isToDo(goal))
+				return check(state, anotherDay(goal, dayIfWanted(ctx.now), ctx, { stillWanted: true }))
 			const needsAStep =
 				goal.status === 'split' && !goal.card && !openSteps(state.goals, goal.id).length
 			const isTheirDayAhead =
@@ -618,9 +590,21 @@ function asTheirs(goal: Goal, seen: Seen): EventBody | null {
 function freshDay(goalId: string | null, state: NudgeState, ctx: DecideContext): NudgeEvent[] {
 	const goal = goalId ? state.goals[goalId] : undefined
 	if (!goal?.smart.dueAt || Date.parse(goal.smart.dueAt) > ctx.now.getTime()) return []
-	const dueAt = guessDue(minutesOf(goal), ctx.now, ctx.calibration)
+	return anotherDay(goal, guessDue(minutesOf(goal), ctx.now, ctx.calibration), ctx)
+}
+
+/** A new guess in place of a day that has gone by. None without a day. */
+function anotherDay(
+	goal: Goal,
+	dueAt: string | null,
+	ctx: DecideContext,
+	why: { stillWanted?: true } = {},
+): NudgeEvent[] {
+	if (!dueAt) return []
 	const base = { id: ctx.newId(), at: ctx.now.toISOString(), goalId: goal.id }
-	return [{ ...base, type: 'edited', patch: { dueAt }, guessedAgain: { dueAt: 'unsure' } }]
+	const ifGuess = isGuess(goal, 'dueAt') ? { ifGuess: true as const } : {}
+	const guessedAgain = { dueAt: 'unsure' } as const
+	return [{ ...base, type: 'edited', patch: { dueAt }, guessedAgain, ...ifGuess, ...why }]
 }
 
 /** Fills in what an older goal was still being asked about. What it has already stays. */

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Button } from '@/components/atoms/Button'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
+import { type ContactLink, ContactLinks } from '@/components/molecules/ContactLinks'
 
 /** What a picked note's heading grows into. */
 export const DOING_ID = 'doing'
@@ -15,8 +16,7 @@ interface Props {
 	towards: string | null
 	/** Null when one of the links is the way to begin. */
 	firstStep: string | null
-	/** What they typed themselves, one tap away: a number, an address or a page. */
-	contacts: { label: string; href: string; isAnotherPage: boolean }[]
+	contacts: ContactLink[]
 	opener: { label: string; words: string } | null
 	doneWhen: string | null
 	onDone: () => void
@@ -63,18 +63,7 @@ export function Doing({
 				className="space-y-4 very-small:space-y-2 motion-safe:animate-rise"
 			>
 				{firstStep && <p className="text-first-step font-bold wrap-anywhere">{firstStep}</p>}
-				{contacts.map(({ label, href, isAnotherPage }) => (
-					<Button key={href} asChild look="primary" className="btn-main w-full">
-						<a
-							href={href}
-							className="wrap-anywhere"
-							{...(isAnotherPage ? { target: '_blank', rel: 'noreferrer' } : {})}
-						>
-							{label}
-							{isAnotherPage && <span className="sr-only"> (opens beside Nudge)</span>}
-						</a>
-					</Button>
-				))}
+				<ContactLinks contacts={contacts} />
 				{opener && (
 					<p className="wrap-anywhere">
 						{opener.label}

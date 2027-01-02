@@ -39,7 +39,6 @@ export interface Checking {
 /** Half-finished answers on how something went. */
 export interface LookingBack {
 	reflection: Reflection
-	wantsRetry: boolean
 }
 
 /** The last thing they did that could have been a slip (ADR 13). Ids only: the list has the names. */
@@ -52,6 +51,14 @@ export interface JustDid {
 	steps: string[]
 	/** What was half typed about it then. */
 	forms: Kept['forms']
+	/** More that went the same way with one tap, for when several things had failed. */
+	others?: { goalId: string; did: string[] }[]
+}
+
+/** What it was, and what an undo brought it back as. */
+export interface Undid {
+	was: string
+	now: string
 }
 
 /** What's on the screen in place of the notes. */
@@ -69,11 +76,13 @@ export interface Kept {
 	colour: NoteColour
 	justDid: JustDid | null
 	/** An undo that isn't saved yet: what it was, and what it came back as. */
-	undid: { was: string; now: string } | null
+	undid: Undid[] | null
 	checking: Checking | null
 	/** Open forms, by the first id of what they're for. */
 	forms: Record<string, Form | undefined>
 	lookingBack: Record<string, LookingBack | undefined>
+	/** The day they said "Not now" to what had failed, so that it isn't brought up again that day. */
+	notToday: string | null
 	/** What they say Nudge took the wrong way, in plain letters. It goes through the next time. */
 	notMeant: string[]
 }
@@ -89,6 +98,7 @@ export const NOTHING_KEPT: Kept = {
 	checking: null,
 	forms: {},
 	lookingBack: {},
+	notToday: null,
 	notMeant: [],
 }
 
@@ -104,7 +114,7 @@ const CLAIM_WAIT_MS = 1000
 /** Another tab that went less than this long ago may only be reloading. */
 const RELOAD_MS = 1500
 
-const MOMENTS = new Set<Screen>(['done', 'enough', 'isThatAll'])
+const MOMENTS = new Set<Screen>(['done', 'enough', 'isThatAll', 'failed', 'why'])
 const A_MOMENT_MS = 60 * 60_000
 
 let kept = NOTHING_KEPT
@@ -121,8 +131,9 @@ function attempt<T>(work: () => T, otherwise: T): T {
 	}
 }
 
-const isEmpty = ({ thought, screen, justDid, undid, forms, lookingBack }: Kept) =>
+const isEmpty = ({ thought, screen, justDid, undid, forms, lookingBack, notToday }: Kept) =>
 	!thought.trim() &&
+	!notToday &&
 	!screen &&
 	!justDid &&
 	!undid &&
@@ -219,8 +230,9 @@ function readStored(id: string): { all: Kept; leftAt: number } | null {
 	return attempt(() => {
 		const stored = JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null')
 		if (!stored) return null
-		const { leftAt = 0, ...all } = stored
-		return { all: { ...NOTHING_KEPT, ...all }, leftAt }
+		const { leftAt = 0, undid = null, ...all } = stored
+		// Before an undo could be of several, this was just the one.
+		return { all: { ...NOTHING_KEPT, ...all, undid: undid && [undid].flat() }, leftAt }
 	}, null)
 }
 
@@ -264,6 +276,7 @@ export function takeIn(mine: Kept, theirs: Kept): { mine: Kept; left: Kept } {
 			checking: mine.checking ?? (wasPuttingRight ? theirs.checking : null),
 			justDid: mine.justDid ?? theirs.justDid,
 			undid: mine.undid ?? theirs.undid,
+			notToday: mine.notToday ?? theirs.notToday,
 			...(isLeft
 				? {}
 				: {

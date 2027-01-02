@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
+import { add } from './tipOut'
 
 /** Text at 200%, as set in the browser. */
 async function doubleText(page: Page) {
@@ -106,3 +107,43 @@ for (const width of [320, 340, 355, 390]) {
 		expect(await pokingOut()).toEqual([])
 	})
 }
+
+test('with text at 200% on a small phone, what failed never pushes the first note off the screen', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 640 })
+	await doubleText(page)
+	await page.clock.setSystemTime(Date.now() - 2 * 24 * 60 * 60_000)
+	await page.goto('/')
+	await add(page, 'ring the garage today\ntidy the desk')
+	const note = page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first()
+	await expect(note).toBeVisible()
+	await page.clock.setSystemTime(Date.now())
+	await page.reload()
+	await expect(page.getByTestId('failed-line')).toContainText('“Ring the garage” failed.')
+	await expect(note).toBeInViewport({ ratio: 0.5 })
+})
+
+for (const name of [
+	// One that's torn, and one that isn't.
+	'ring the garage about the car and the van and the bike and the other car and the MOT',
+	'take the extraordinarily uncharacteristically long sertraline every single morning',
+])
+	test(`with text at 200% on a small phone, a long name never makes the page wider: ${name.slice(0, 20)}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 320, height: 568 })
+		await doubleText(page)
+		await page.goto('/')
+		await add(page, name)
+		await page.getByRole('list', { name: 'Suggestions' }).getByRole('button').first().click()
+		await page.waitForTimeout(600)
+		await page.getByRole('button', { name: 'It failed', exact: true }).click()
+		await expect(page.getByTestId('failed-note')).toBeVisible()
+		await page.waitForTimeout(1200)
+		const size = await page.evaluate(() => [
+			document.documentElement.scrollWidth,
+			window.innerWidth,
+		])
+		expect(size).toEqual([320, 320])
+	})

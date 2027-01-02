@@ -14,7 +14,7 @@ describe('what may be stored', () => {
 			thought: 'buy milk\nI want to die',
 			forms: { g1: form({ relevant: 'he hit me again last night', measurable: 'It’s done' }) },
 			lookingBack: {
-				g2: { reflection: { note: 'I want to kill myself', stretched: true }, wantsRetry: false },
+				g2: { reflection: { note: 'I want to kill myself', stretched: true } },
 			},
 		})
 		const stored = JSON.stringify(storable(all))
@@ -22,7 +22,7 @@ describe('what may be stored', () => {
 		expect(storable(all)).toMatchObject({
 			thought: 'buy milk',
 			forms: { g1: { typed: { measurable: 'It’s done' } } },
-			lookingBack: { g2: { reflection: { stretched: true }, wantsRetry: false } },
+			lookingBack: { g2: { reflection: { stretched: true } } },
 		})
 		// They're still on the screen.
 		expect(all.thought).toContain('I want to die')
@@ -62,7 +62,7 @@ describe('taking over what a closed tab left', () => {
 			kept({ forms: { g1: form({ relevant: 'here' }) } }),
 			kept({
 				forms: { g2: form({ minutes: '5' }), g3: form({}) },
-				lookingBack: { g4: { reflection: { note: 'ok' }, wantsRetry: true } },
+				lookingBack: { g4: { reflection: { note: 'ok' } } },
 			}),
 		)
 		expect(mine.forms.g1?.typed.relevant).toBe('here')
@@ -117,7 +117,7 @@ describe('what’s half typed when they leave', () => {
 	it('goes for a form and a note as well', () => {
 		const all = kept({
 			forms: { g1: form({ relevant: 'he hit', minutes: '5' }) },
-			lookingBack: { g2: { reflection: { note: 'I want to kill' }, wantsRetry: false } },
+			lookingBack: { g2: { reflection: { note: 'I want to kill' } } },
 		})
 		expect(storable(all).forms.g1?.typed).toEqual({ minutes: '5' })
 		expect(storable(all).lookingBack.g2?.reflection).toEqual({})

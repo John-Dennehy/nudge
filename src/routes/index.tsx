@@ -14,14 +14,18 @@ import { SaveProblem } from '@/components/organisms/SaveProblem'
 import { TipOut } from '@/components/organisms/TipOut'
 import { SecondTapGuard } from '@/components/SecondTapGuard'
 import { useSwapScreen } from '@/components/useSwapScreen'
+import { mostImportant } from '@/core/aboveNotes'
 import type { Command } from '@/core/decide'
 import { type News, newsNow } from '@/core/elsewhere'
+import { toAskIfWanted } from '@/core/guessedDays'
 import { quietProgress } from '@/core/progress'
 import { useAnnouncements } from '@/lib/useAnnouncements'
 import { useAside } from '@/lib/useAside'
+import { useAskedToday } from '@/lib/useAskedToday'
 import { useChangingGoals } from '@/lib/useChangingGoals'
 import { useChecking } from '@/lib/useChecking'
 import { useDoing } from '@/lib/useDoing'
+import { useFailed } from '@/lib/useFailed'
 import { type SyncStatus, useJournal } from '@/lib/useJournal'
 import { useKept } from '@/lib/useKept'
 import { useLookingBack } from '@/lib/useLookingBack'
@@ -32,11 +36,15 @@ import { useUndo } from '@/lib/useUndo'
 
 export const Route = createFileRoute('/')({ component: Goals })
 
-/** What the header says about saving. Trouble has a place of its own (SaveProblem). */
-function savingNow(status: SyncStatus, isAnythingNotSaved: boolean) {
+/**
+ * What the header says about saving. Trouble has a place of its own (SaveProblem), and being offline
+ * is only said up here when something more important has that place.
+ */
+function savingNow(status: SyncStatus, isAnythingNotSaved: boolean, isOutranked: boolean) {
 	if (status === 'loading') return 'opening'
+	if (status === 'offline') return isOutranked ? 'offline' : null
 	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
-	return status === 'offline' ? null : status
+	return status
 }
 
 /** Where new thoughts go to be read. Null until the server has said. */
@@ -111,6 +119,7 @@ function Goals() {
 		...{ journal, undoing, isOpening, swapScreen, goToTop, announce, focusOnName },
 		tell: setNews,
 	})
+	const failed = useFailed({ journal, undoing, doing, lookingBack, startOfToday, announce })
 	const { start: startChecking, leaveBox, fixing } = checking
 	const tippingOut = useTippingOut({ journal, aside, startChecking, leaveBox, announce })
 
@@ -118,20 +127,40 @@ function Goals() {
 	const isChecking = !isTippingOut && kept.screen === 'checking'
 	const isDoing = !isTippingOut && !isChecking && doing.screen !== null
 	const isHome = !isTippingOut && !isChecking && !isDoing
+	const words = newsNow(news, state)
+	const { hasAsked, answered } = useAskedToday(startOfToday)
+	const stillWanted = hasAsked ? undefined : toAskIfWanted(state, now)
+	const above = mostImportant(
+		{
+			notSaved: status !== 'offline' && notSaved !== null,
+			leftOut: changing.stillOut.length > 0,
+			news: words !== '',
+			// Until they've said what next, that's the thing to ask about.
+			undo:
+				undoing.slip?.what === 'failed' && Boolean(state.goals[undoing.slip.goalId]?.reflection),
+			middleOf: doing.doing !== undefined,
+			offline: status === 'offline',
+			failed: failed.line !== '',
+			stillWanted: stillWanted !== undefined,
+		},
+		notSaved?.isNews === false,
+	)
 	// Words that change under the finger count too, as from another device.
 	const toPress = [
 		isTippingOut,
 		isDoing && [doing.screen, kept.about, status === 'offline', notSaved?.isNews],
-		isHome && [doing.doing?.id, lookingBack.goal?.id],
+		isHome && [above, doing.doing?.id, lookingBack.goal?.id, failed.line, stillWanted?.id],
 		isChecking && [checking.cards, fixing.goal?.id],
 		undoing.slip?.goalId,
 		changing.stillOut[0],
 	]
 
+	const isOfflineOutranked = isHome && status === 'offline' && above !== 'offline'
 	const saveProblem = (
 		<SaveProblem
 			isOffline={status === 'offline'}
 			notSaved={notSaved}
+			isOutranked={isOfflineOutranked}
 			isBrief={isDoing}
 			isTrying={status === 'saving'}
 			onTryAgain={journal.tryAgain}
@@ -140,7 +169,8 @@ function Goals() {
 	)
 	const leftOutBox = (
 		<LeftOutBox
-			leftOut={changing.stillOut}
+			// It has words in it that are nowhere else, so it waits its turn rather than going.
+			leftOut={isHome && above !== 'leftOut' ? [] : changing.stillOut}
 			state={state}
 			now={now}
 			onAddAgain={(left) => {
@@ -156,7 +186,7 @@ function Goals() {
 	return (
 		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
 			<InHeader>
-				<SavingNote saving={savingNow(status, notSaved !== null)} />
+				<SavingNote saving={savingNow(status, notSaved !== null, isOfflineOutranked)} />
 			</InHeader>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
@@ -203,18 +233,31 @@ function Goals() {
 			{isDoing && (
 				<DoingScreens
 					doing={doing}
+					failed={failed}
 					state={state}
 					doneToday={today.done}
-					news={newsNow(news, state)}
+					news={words}
 					canUndo={undoing.slip !== null}
 					saveProblem={saveProblem}
 				/>
 			)}
 			{isHome && (
 				<Home
-					{...{ journal, doing, undoing, checking, changing, lookingBack, picking }}
+					{...{
+						journal,
+						doing,
+						undoing,
+						failed,
+						above,
+						stillWanted,
+						onStillWantedAnswered: answered,
+						checking,
+						changing,
+						lookingBack,
+						picking,
+					}}
 					{...{ now, today, announce, goToTop }}
-					news={newsNow(news, state)}
+					news={words}
 					isKindly={typeof news === 'object' && 'kindly' in news}
 					notices={
 						<>

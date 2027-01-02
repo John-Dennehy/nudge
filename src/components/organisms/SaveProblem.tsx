@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 
 export interface NotSaved {
@@ -18,6 +18,8 @@ export const NEWS = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-nea
 interface Props {
 	isOffline: boolean
 	notSaved: NotSaved | null
+	/** Something more important is above the notes, so the header says they're offline instead. */
+	isOutranked?: boolean
 	/** Keeps the news short, to leave room for the task being done just below it. */
 	isBrief: boolean
 	isTrying: boolean
@@ -32,12 +34,14 @@ interface Props {
 export function SaveProblem({
 	isOffline,
 	notSaved,
+	isOutranked = false,
 	isBrief,
 	isTrying,
 	onTryAgain,
 	onUnderstood,
 }: Props) {
 	const [triedAbout, setTriedAbout] = useState<string | null>(null)
+	const tryAgainButton = useRef<HTMLButtonElement>(null)
 	const isNews = !isOffline && notSaved?.isNews
 	const tryAgain = () => {
 		setTriedAbout(notSaved?.about ?? null)
@@ -45,10 +49,11 @@ export function SaveProblem({
 	}
 
 	let words = ''
-	if (isOffline)
+	if (isOffline && !isOutranked)
 		words = isBrief
 			? 'Offline. It’s all kept on this device.'
 			: 'Offline. Changes are kept on this device and saved when you’re back.'
+	else if (isOffline) words = ''
 	else if (isNews) words = `${notSaved?.what} couldn’t be saved.`
 	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on this device.`
 
@@ -71,11 +76,23 @@ export function SaveProblem({
 			)}
 			{!isOffline && notSaved && (
 				<div className="flex flex-wrap items-center gap-x-4">
-					<Button look={isNews ? 'quiet' : 'link'} aria-disabled={isTrying} onClick={tryAgain}>
+					<Button
+						ref={tryAgainButton}
+						look={isNews ? 'quiet' : 'link'}
+						aria-disabled={isTrying}
+						onClick={tryAgain}
+					>
 						{isTrying ? 'Trying…' : 'Try again'}
 					</Button>
 					{isNews && (
-						<Button look="link" onClick={onUnderstood}>
+						<Button
+							look="link"
+							onClick={() => {
+								// This button is about to go, and the one beside it stays.
+								tryAgainButton.current?.focus()
+								onUnderstood()
+							}}
+						>
 							OK, got it
 						</Button>
 					)}

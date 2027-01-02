@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 3100
+/** Another one, for when something else on this computer has that one. */
+const PORT = Number(process.env.E2E_PORT ?? 3100)
 
 export default defineConfig({
 	testDir: './e2e',
@@ -24,7 +25,7 @@ export default defineConfig({
 					{
 						name: 'webkit',
 						use: { ...devices['iPhone 14'] },
-						testMatch: ['pickANote.spec.ts', 'tipOut.spec.ts', 'doing.spec.ts'],
+						testMatch: ['pickANote.spec.ts', 'tipOut.spec.ts', 'doing.spec.ts', 'failing.spec.ts'],
 					},
 				]
 			: []),

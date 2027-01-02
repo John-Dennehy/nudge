@@ -1,7 +1,7 @@
 import { calibrate } from '../calibration'
 import { type Command, type DecideContext, decide } from '../decide'
-import { emptyState, openSteps, replay } from '../journal'
-import type { NudgeEvent, NudgeState } from '../types'
+import { emptyState, isToDo, openSteps, replay } from '../journal'
+import type { Goal, NudgeEvent, NudgeState } from '../types'
 import { untangle } from '../untangle'
 import { replay as replayBefore75 } from './before75/journal'
 
@@ -65,6 +65,16 @@ export function session(start = NOW, saved: NudgeEvent[] = []) {
 			return this.run({ type: 'answer', goalId: goal.id, optionId: option.id })
 		},
 	}
+}
+
+/** Types something in, starts the first thing there is to do, and says it failed. */
+export function failed(text: string) {
+	const s = session()
+	s.dump(text)
+	const { id } = Object.values(s.state().goals).find(isToDo) as Goal
+	s.run({ type: 'agree', goalId: id })
+	s.run({ type: 'finish', goalId: id, outcome: 'failed' })
+	return { s, goal: s.state().goals[id] as Goal }
 }
 
 /** A goal from before ADR 9, still waiting on a question about why it matters. */

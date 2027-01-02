@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { slipWords } from '@/components/slipWords'
+import { kindWords } from '../afterFailing'
 import { callIt, isNotForAList, saysPlainly } from '../distress'
 import { doneLine } from '../doneLine'
 import { newsNow, whatHappened } from '../elsewhere'
@@ -60,7 +61,10 @@ describe.each(Object.entries(LISTS))('a worrying name on %s', (_, { bigger, step
 				...[0, 1, 5].map((today) => doneLine(goal, nothingDoing, today)),
 				doneLine(small, withGoals(null, { ...goal, stepsDone: [step] }), 1),
 				...(['done', 'failed', 'removed', 'becameATask'] as const).map((what) =>
-					slipWords({ goalId: goal.id, name: callIt(goal, nothingDoing), what }),
+					slipWords({ goalId: goal.id, name: callIt(goal, nothingDoing), what, isSeveral: false }),
+				),
+				...([undefined, 'not-wanted', 'too-big'] as const).map((why) =>
+					kindWords(small, { next: 'let-go', ...(why ? { why } : {}) }, nothingDoing),
 				),
 			]
 			expect(said.join('\n')).not.toMatch(/kill/i)

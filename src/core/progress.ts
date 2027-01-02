@@ -1,4 +1,4 @@
-import type { NudgeEvent, NudgeState } from './types'
+import type { Goal, NudgeEvent, NudgeState } from './types'
 
 /**
  * Quiet Progress: gentle counts of the work that doesn't show up as ticked boxes. Worked out
@@ -82,4 +82,12 @@ export function quietProgress(
 		}
 	}
 	return { today, allTime }
+}
+
+/** Time only ran out if its day went by. Before that, they're the one who said it failed. */
+export function howItWent({ status, cause, finishedAt, smart }: Goal): string {
+	if (status === 'succeeded') return 'Done'
+	if (cause === 'never-started') return 'Failed: never started'
+	const isLate = finishedAt && smart.dueAt && Date.parse(finishedAt) >= Date.parse(smart.dueAt)
+	return isLate ? 'Failed: ran out of time' : 'Failed: you gave it a go'
 }

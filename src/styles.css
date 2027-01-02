@@ -105,6 +105,9 @@
 
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
 	--spacing-note-wide: 11.5rem;
+	/* Any wider, and its tilt would put a corner over the words below. */
+	--container-torn-note: 28rem;
+	--spacing-torn: clamp(4.5rem, 17dvh, 11.875rem);
 
 	/* The same as ever with ordinary text. With very large text, words get the room instead. */
 	--spacing-note-side: min(1.25rem, 5.2vw);
@@ -123,12 +126,21 @@
 	--animate-note-nudge: note-nudge 0.7s 1.9s ease-in-out;
 	/* After what was there has gone: see leaveScreen.ts. */
 	--animate-slam: slam 0.55s var(--ease-spring) 0.18s backwards;
+	--animate-tear-left: tear 0.7s var(--ease-spring) 0.25s backwards;
+	--animate-tear-right: tear 0.7s var(--ease-spring) 0.25s backwards;
 	--animate-rise: rise 0.5s var(--ease-spring) calc(var(--place, 0) * 70ms) backwards;
 
 	@keyframes rise {
 		from {
 			opacity: 0;
 			transform: translateY(26px);
+		}
+	}
+
+	/* From one whole note, to wherever each half has come to rest. */
+	@keyframes tear {
+		from {
+			transform: none;
 		}
 	}
 
@@ -294,12 +306,23 @@
 	letter-spacing: -0.04em;
 	rotate: -6deg;
 }
+/* The two halves of a torn note. The same tear in both, so that they fit together. */
+@utility torn-left {
+	clip-path: polygon(0 0, 54% 0, 46% 22%, 55% 45%, 45% 68%, 52% 100%, 0 100%);
+	transform: translate(-5px, 4px) rotate(-5deg);
+}
+@utility torn-right {
+	clip-path: polygon(54% 0, 100% 0, 100% 100%, 52% 100%, 45% 68%, 55% 45%, 46% 22%);
+	transform: translate(7px, 10px) rotate(6deg);
+}
+
 /*
- * It starts out wider than a phone. It can spill over the margins, but never scroll the page
- * sideways. Both are needed: on its own, body's would only go to the window, which can still scroll.
+ * These can be wider than a phone: the stamp as it lands, and a tall note at an angle. They can
+ * spill over the margins, but never scroll the page sideways. Both are needed: on its own, body's
+ * would only go to the window, which can still scroll.
  */
-:root:has(.stamp),
-:root:has(.stamp) body {
+:root:has(.stamp, [data-tilts]),
+:root:has(.stamp, [data-tilts]) body {
 	overflow-x: clip;
 }
 
@@ -333,7 +356,7 @@
 
 /* The one thing to press on a screen of its own, and what's beside it. */
 @utility btn-main {
-	@apply min-h-15 text-xl very-small:min-h-12;
+	@apply min-h-15 text-xl very-small:min-h-12 very-small:px-3;
 }
 
 @utility btn-quiet {

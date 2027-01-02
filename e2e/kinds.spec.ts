@@ -104,79 +104,30 @@ test('the keyboard carries on from the goal’s name after a change', async ({ p
 	await expect(name).toBeFocused()
 })
 
-test('a few days away is never a pile of failures', async ({ page }) => {
+test('a few days away is never a failure, when the days were only guesses', async ({ page }) => {
 	const now = Date.now()
 	await page.clock.setSystemTime(now - 5 * 24 * 60 * 60 * 1000)
 	await add(page, 'call mum\ntext Jo\nemail Sam\nget fit')
 	await page.clock.setSystemTime(now)
 	await page.reload()
-	const feedback = page.getByTestId('feedback')
-	await expect(feedback).toHaveCount(1)
-	await expect(feedback).not.toContainText('more after this')
-	const wentBy = page.getByTestId('went-by')
-	await expect(wentBy).toContainText('didn’t happen in time. That’s fine.')
-	// The offer outlasts the one that's looked at, and the visit.
-	await feedback.getByRole('button', { name: 'Skip the questions' }).click()
-	await expect(feedback).toHaveCount(0)
-	await page.reload()
-	await wentBy.getByRole('button', { name: /^Put (them|it) back on my list$/ }).click()
-	await expect(wentBy).toHaveCount(0)
-	// The ones that went by, the one just looked at, and a new step for getting fit.
 	await expect(notes(page).getByRole('listitem').first()).toBeVisible()
+	await expect(page.getByTestId('failed-line')).toHaveCount(0)
+	await expect(page.getByRole('main')).not.toContainText(/fail|lesson/i)
 	for (const who of ['all mum', 'ext Jo', 'mail Sam']) await expect(list(page)).toContainText(who)
-})
-
-test('what went by is offered on every visit until it’s let go', async ({ page }) => {
-	const now = Date.now()
-	const day = 24 * 60 * 60 * 1000
-	await page.clock.setSystemTime(now - 8 * day)
-	await add(
-		page,
-		'call the plumber\nbuy milk\npay the gas bill in 3 days\nget fit\nsort the garage',
-	)
-	const wentBy = page.getByTestId('went-by')
-	for (const ago of [6, 4, 2]) {
-		await page.clock.setSystemTime(now - ago * day)
-		await page.reload()
-		await expect(wentBy).toBeVisible()
-	}
-	await expect(wentBy).toContainText('“Call the plumber”')
-	await expect(wentBy).toContainText('“Buy milk”')
-	await expect(wentBy).toContainText('“Pay the gas bill”')
-	await wentBy.getByRole('button', { name: 'Let them go' }).click()
-	await expect(wentBy).toHaveCount(0)
-	await page.reload()
-	await expect(list(page)).toBeVisible()
-	await expect(wentBy).toHaveCount(0)
-})
-
-test('something resting is mentioned, and comes back before a day they gave', async ({ page }) => {
-	const now = Date.now()
-	const day = 24 * 60 * 60 * 1000
-	await page.clock.setSystemTime(now)
-	await add(page, 'sort out my passport in 20 days')
-	for (const later of [5, 10, 15]) {
-		await page.clock.setSystemTime(now + later * day)
-		await page.reload()
-		await expect(list(page)).toBeVisible()
-	}
-	const nothing = page.getByRole('region', { name: 'Nothing to pick just now.' })
-	await expect(nothing).toContainText('“Sort out my passport” is having a rest.')
-
-	await page.clock.setSystemTime(now + 19.5 * day)
-	await page.reload()
-	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
-	await expect(nothing).toHaveCount(0)
 })
 
 test('a miss fails the step, never the goal, and another way in is ready', async ({ page }) => {
 	await add(page, 'get fit')
 	await notes(page).getByRole('button').first().click()
 	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
-	const feedback = page.getByTestId('feedback')
-	await expect(feedback).toContainText('There’s another way in')
-	await expect(feedback.getByRole('checkbox')).toHaveCount(0)
-	await feedback.getByRole('button', { name: 'Skip the questions' }).click()
+	// It doesn't know every word of that step, so it says so and doesn't offer an idea.
+	await expect(page.getByTestId('failed')).toContainText('What would help?')
+	await expect(page.getByTestId('failed')).not.toContainText('Next time:')
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'Let it go' }).click()
+	await expect(
+		page.getByText('That’s fine. It’s off your list. “Get fit” is still on your list.'),
+	).toHaveCount(2)
 	await expect(list(page).getByRole('button', { name: 'Get fit', exact: true })).toBeVisible()
 	await expect(notes(page).getByRole('listitem')).toHaveCount(1)
 	await expect(notes(page)).not.toContainText('Go once round the block')
@@ -311,7 +262,13 @@ for (const [answer, isOver] of [
 test('a half-written note on how something went is there after a reload', async ({ page }) => {
 	await add(page, 'call mum')
 	await notes(page).getByRole('button').first().click()
-	await page.getByTestId('agreed').getByRole('button', { name: 'Failed' }).click()
+	await page.getByTestId('agreed').getByRole('button', { name: 'Done', exact: true }).click()
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'That’ll do for now' }).click()
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'Back to my notes' }).click()
+	await page.waitForTimeout(600)
+	await page.getByRole('button', { name: 'How did “Call mum” go?' }).click()
 	const feedback = page.getByTestId('feedback')
 	await feedback.getByRole('group').first().getByText('Yes').click()
 	await feedback.getByRole('textbox').fill('the line was busy')
