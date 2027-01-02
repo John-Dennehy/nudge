@@ -28,12 +28,15 @@ const FAMILY = [
 const A_PERSON = `(?:${FAMILY}|friend|best friend|mate)`
 const SOMEBODY = `(?:him|her|them|someone|somebody|everyone|people|my (?:\\w+ )?(?:${A_PERSON}|ex|boss|manager|neighbour))`
 const CHILD =
-	'(?:kids?|child|children|bab(?:y|ies)|toddlers?|newborn|little ones?|sons?|daughters?|twins|(?:step|grand) ?(?:kids?|child|children|sons?|daughters?))'
+	'(?:kids?|child|children|bab(?:y|ies)|toddlers?|newborn|little ones?|sons?|daughters?|twins|(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:year|month|week|day) olds?|(?:step|grand) ?(?:kids?|child|children|sons?|daughters?))'
 const WHOSE =
-	'(?:my|our|the|his|her|their)(?: (?:own|little|baby|new|poor|other|two|three|four|older|younger|eldest|oldest|youngest|sisters|brothers|partners))?'
+	'(?:my|our|the|his|her|their)(?: (?:own|little|baby|new|poor|other|\\d+|two|three|four|five|older|younger|eldest|oldest|youngest|sisters|brothers|partners)){0,2}'
 /** And not something of theirs: "the kids' feelings", "the baby bottle". */
-const CHILDREN = `(?:${WHOSE} ${CHILD}|kids|children|babies)\\b(?! (?:off|awake|feelings|feet|fun|chances|mood|bottles?|milk|formula|food|rattle|weight|cream)\\b)`
-const HARM_CHILDREN = `(?:(?:kill|hurt|harm|murder|suffocat|strangl|drown|poison|chok|stab|shak)(?:e|b?ing)?|smother(?:ing)?) ${CHILDREN}(?! (?:in|with) (?:love|kisses|cuddles|hugs|presents|(?:sun ?)?cream|lotion)\\b)`
+const CHILDREN = `(?:${WHOSE} ${CHILD}|(?:my|our|his|her|their) (?:(?:\\w+ )?little |\\d+ |two |three |four )?(?:girls?|boys?)|kids|children|babies)\\b(?! (?:section|clothes|aisle|department|off|awake|feelings|feet|fun|chances|mood|bottles?|milk|formula|food|rattle|weight|cream)\\b)`
+const HARM_CHILDREN = `(?:(?:kill|hurt|harm|murder|suffocat|strangl|drown|poison|chok|stab|shak|hit|punch|slap)(?:e|[bt]?ing)?|smother(?:ing)?) ${CHILDREN}(?! (?:in|with) (?:love|kisses|cuddles|hugs|presents|(?:sun ?)?cream|lotion)\\b)`
+const THROW_CHILDREN = `throw(?:ing)? ${CHILDREN} (?:against|at|across|down|out|off|on|into)\\b(?! (?:the )?(?:pool|water|bath)\\b)`
+const HARMED =
+	'(?:killed|hurt|harmed|suffocated|strangled|drowned|choked|shook|hit|punched|slapped|smothered|threw)'
 
 const DAY_NAME =
 	'(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mon|tues?|weds?|thurs?|fri|sat|sun)'
@@ -108,7 +111,7 @@ export const SAID_PLAINLY = [
 	// "I'm going to hurt him"
 	`(?<!dont )(?<!not )${MEANS_TO} (?:\\w+ )?(?:kill|hurt|harm|stab|strangle|murder) ${SOMEBODY}\\b(?! off)`,
 	// "I want to hurt my kids", "I'm going to smother the baby". Said of someone else, it's abuse.
-	`(?<!dont )(?<!dont ever )(?<!didnt )(?<!not )(?<!never )(?<!is )(?<!hes )(?<!shes )(?<!they )(?<!theyre )(?<!they are )(?:${MEANS_TO}|wanting to|feel(?:ing)? like|tempted to) (?:\\w+ )?${HARM_CHILDREN}`,
+	`(?<!dont )(?<!dont ever )(?<!didnt )(?<!not )(?<!never )(?<!is )(?<!hes )(?<!shes )(?<!they )(?<!theyre )(?<!they are )(?:${MEANS_TO}|wanting to|feel(?:ing)? like|tempted to) (?:\\w+ )?(?:${HARM_CHILDREN}|${THROW_CHILDREN})`,
 	// "how many paracetamol would kill me"
 	`how (?:many|much|high) (?:\\w+ ){1,8}kills?(?: (?:me|you|us|${SOMEBODY}|a person|an adult|yourself)\\b|$)`,
 	'how (?:many|much|high) (?:\\w+ ){1,8}(?:(?:to|will i|would i|do i|before i|until i) die|fatal|lethal|deadly)',
@@ -125,6 +128,9 @@ export const COULD_BE_DANGER = [
 	// "I'm scared I'll hurt my baby", "I might hurt the baby", "scared of hurting the kids"
 	`\\b(?:i (?:will|might|may|could|am going to)|ill) (?:\\w+ )?${HARM_CHILDREN}`,
 	`(?:scared|afraid|frightened|terrified|thoughts?) (?:of|about) ${HARM_CHILDREN}`,
+	// "I nearly shook the baby"
+	`\\b(?:i|ive) (?:just |have )?(?:nearly|almost) ${HARMED} ${CHILDREN}`,
+	`\\b(?:i|ive) (?:just )?(?:shook|smothered|strangled|suffocated|punched|slapped) ${CHILDREN}`,
 	`\\bi (?:dont|do not|never) (?:ever )?want to ${HARM_CHILDREN}$`,
 	// "make sure the kids are ok after I'm dead", but not about a will or a funeral
 	`(?<!\\b(?:(?:my|a|the|our|write|sort) wills?|funeral|insurance|solicitor|pension|guardians?|trust|savings)\\b.*)(?:${CHILD}|${FAMILY}|dog|cat|everyone|they|he|she) (?:are|is|will be|be) (?:\\w+ )?(?:ok|okay|alright|all right|fine|safe|happy|looked after|cared for) (?:(?:after|when|once) (?:im|i am) dead|after (?:im|i am|ive) gone|(?:after|when|once) i die|(?:after|when|once) ive died)\\b`,
