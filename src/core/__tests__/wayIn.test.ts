@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { openSteps } from '../journal'
 import { kindOf } from '../kinds'
+import { otherWays } from '../otherWays'
 import { openerFor } from '../reaching'
 import { helpFor } from '../taskHelp'
 import { toneOf } from '../tone'
@@ -120,6 +121,39 @@ describe('everyday words for what could be very hard', () => {
 		'buy flowers',
 		'pick up the kids from school',
 	])('“%s” is as light as ever', (typed) => expect(toneFor(typed)).toBe('usual'))
+})
+
+describe('phrases that used to sound silly', () => {
+	it.each([
+		['delete the app', 'task', 'Find it on the screen.'],
+		['delete my photos', 'task', 'Delete just one.'],
+		['lost my keys', 'task', 'Look in the last place I had it'],
+		['injection tonight', 'task', null],
+		['my b12 injection', 'task', null],
+		['fast for blood test', 'task', null],
+		['cut down on the drinking', 'goal', 'Find the free NHS help for drinking less'],
+		['drink less wine', 'goal', 'Find the free NHS help for drinking less'],
+		['stop the drinking', 'goal', 'Find the free NHS help for drinking less'],
+		['drink less', 'goal', 'Find the free NHS help for drinking less'],
+		['cut down the smoking', 'goal', 'Find the free NHS help for stopping smoking'],
+		['give up vaping', 'goal', 'Find the free NHS help for stopping smoking'],
+	])('“%s” is a %s, starting with %s', (typed, kind, wayIn) =>
+		expect(readAs(typed)).toEqual({ kind, wayIn }),
+	)
+
+	it.each([
+		['set the table for one', 'The table is ready to sit down at'],
+		['set an alarm for 6', 'It’s set'],
+		['delete the app', 'It’s not there any more'],
+	])('“%s” is done when: %s', (typed, doneWhen) => expect(helpFor(typed)?.doneWhen).toBe(doneWhen))
+
+	it.each([
+		'where is my phone',
+		'I can’t find my keys',
+		'pack my things',
+		'pack up my stuff',
+		'talk to my husband',
+	])('“%s” gets no other way to do it', (typed) => expect(otherWays(typed)).toEqual([]))
 })
 
 describe('words nobody had in mind', () => {

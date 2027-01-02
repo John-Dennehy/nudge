@@ -33,7 +33,7 @@ import {
 import { A_WORD, andSoOn, LOOKS, THE, the, things, whole, withSomeone } from './phraseParts'
 import { names, type Whole, wholePhrases } from './phrases'
 import { isHard, isPerson, isTheirPerson, reaching } from './reaching'
-import { isPartingWithTheirs } from './theirThings'
+import { needsCare } from './theirThings'
 import { FEW_MINUTES, WAYS, type WayOn, withoutWayOn } from './waysOn'
 
 /**
@@ -76,6 +76,14 @@ const A_SMALL_CLEAN =
 /** Nobody takes one of these along on the way to the shops. */
 const A_BIG_THING =
 	/\b(?:sofa|mattress|bed|chairs?|table|wardrobe|furniture|tv|fridge|freezer|washing machine|carpet|cot|pram|bike|tyres?)\b/i
+
+const LOST = `(?:i(?:'ve)? )?(?:lost|misplaced) ${the(LOSABLE)}`
+/** "Lost my" is how hard news starts as well, but not about keys. */
+const isLost = wholePhrases([{ fits: andSoOn(LOST) }])
+const FINDING = {
+	doneWhen: 'It’s in my hand',
+	startWith: 'Look in the last place I had it',
+}
 
 /** In order: the first that fits is used. */
 const KNOWN: Known[] = [
@@ -713,7 +721,7 @@ const KNOWN: Known[] = [
 	},
 	{
 		fits: andSoOn(`(?:set|lay) ${the('table')}`),
-		doneWhen: 'There’s a place for everyone',
+		doneWhen: 'The table is ready to sit down at',
 		ways: [WAYS.help],
 		movement: 'Put one plate out.',
 	},
@@ -731,12 +739,18 @@ const KNOWN: Known[] = [
 	},
 	// Looking after yourself
 	{
+		// At home or at a clinic, so there's nothing more to say about it.
+		fits: whole(
+			'(?:(?:my|the|his|her) )?(?:[a-z0-9-]+ )?(?:injections?|jabs?|infusion|insulin|physio|blood pressure check)(?: at .{1,20})?|fast (?:for|before|from|until) .{2,60}',
+		),
+	},
+	{
 		fits: andSoOn('get up|get out of bed'),
 		doneWhen: 'I’m up',
 		movement: 'Sit up first.',
 	},
 	{
-		fits: whole('set (?:an|my|the) alarm(?: for .{2,40})?'),
+		fits: whole('set (?:an|my|the) alarm(?: for .{1,40})?'),
 		doneWhen: 'It’s set',
 	},
 	{
@@ -809,7 +823,13 @@ const KNOWN: Known[] = [
 	},
 	// Paper and screens
 	{
-		fits: andSoOn(`(?:delete|clear)(?: out)? ${things('photos?|emails?|messages?|apps?|files')}`),
+		fits: andSoOn(`delete ${things('photo|picture|email|message|app|file|account|game')}`),
+		doneWhen: 'It’s not there any more',
+		ways: [WAYS.tea],
+		movement: 'Find it on the screen.',
+	},
+	{
+		fits: andSoOn(`(?:delete|clear)(?: out)? ${things('photos|emails|messages|apps|files')}`),
 		doneWhen: 'There are fewer than there were',
 		ways: [FEW_MINUTES, WAYS.telly],
 		movement: 'Delete just one.',
@@ -923,12 +943,16 @@ const KNOWN: Known[] = [
 		startWith: 'Ask one person who or what they’d pick',
 	},
 	{
-		fits: andSoOn(
-			`(?:find|look for) ${the(LOSABLE)}|(?:(?:i|we) )?(?:can'?t|cannot) find ${the(LOSABLE)}|(?:i(?:'ve)? )?(?:lost|misplaced) ${the(LOSABLE)}|where(?: is|'s| are) ${the(LOSABLE)}`,
-		),
-		doneWhen: 'It’s in my hand',
+		fits: andSoOn(`(?:find|look for) ${the(LOSABLE)}`),
+		...FINDING,
 		ways: [WAYS.help],
-		startWith: 'Look in the last place I had it',
+	},
+	{
+		// How it was put is no name for another way: "where is my phone with someone's help".
+		fits: andSoOn(
+			`(?:(?:i|we) )?(?:can'?t|cannot) find ${the(LOSABLE)}|${LOST}|where(?: is|'s| are) ${the(LOSABLE)}`,
+		),
+		...FINDING,
 	},
 	{
 		fits: andSoOn(
@@ -1080,7 +1104,7 @@ const isPayingBack = (title: string) => {
 const A_CALL = 'Bring up their number.'
 const A_MESSAGE = 'Open a message to them and write “Hi”.'
 
-const help = (doneWhen: string, movement: string | null = null): TaskHelp => ({
+const help = (doneWhen: string | null, movement: string | null = null): TaskHelp => ({
 	doneWhen,
 	startWith: null,
 	movement,
@@ -1120,10 +1144,11 @@ export function helpFor(title: string): TaskHelp | null {
 	if (how === 'write') return help(SENT, isHard(title) ? null : A_MESSAGE)
 	if (hasContact && /^(?:call|phone|ring|facetime)\b/i.test(title)) return help(CALLED)
 	if (hasContact && /^(?:text|message|email|whatsapp)\b/i.test(title)) return help(SENT)
-	if (isHard(title)) return null
 	const plain = plainly(title)
-	if (isPartingWithTheirs(plain)) return null
+	if (isHard(title) && !isLost(plain)) return null
 	const writingTo = WRITE_TO.exec(plain)?.[1]
+	// It's still one small thing to do. There's only nothing that's safe to say about it.
+	if (needsCare(plain)) return isToSend(plain) || knownAs(plain) ? help(null) : null
 	if (writingTo ? isPerson(writingTo) : isToSend(plain)) return help(SENT)
 	const said = TO_SAY.exec(plain)?.[1]
 	if (said) return isToSomeone(said) ? help(SAID) : null

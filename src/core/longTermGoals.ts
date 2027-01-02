@@ -24,6 +24,7 @@ const FAR_AWAY =
 /** Worth trying at home for two minutes. "Try swimming for two minutes" wouldn't be. */
 const HABITS =
 	'meditating|painting|drawing|sketching|knitting|crocheting|sewing|journaling|writing|singing|dancing|stretching|gardening|colouring|practising|composing'
+const DRINK = '(?:drinking|drink|alcohol|booze|wine|beer|lager|cider|spirits|vodka|gin|whisky|rum)'
 const BAD_HABITS =
 	'biting my nails|biting my lip|chewing my nails|picking my (?:nails|skin|spots|lip|lips)|scrolling|doom ?scrolling|snacking|swearing|gambling|interrupting people|online shopping|checking my phone'
 
@@ -222,15 +223,15 @@ export const GOALS: Playbook[] = [
 	{
 		kind: 'goal',
 		fits: toGetTo(
-			'(?:quit|stop|give up|cut down(?: on)?|pack in)(?: my)? (?:smoking|vaping|cigarettes|fags|the vape|drinking|alcohol)(?: so much)?|drink less(?: alcohol)?',
+			`(?:quit|stop|give up|cut down(?: on)?|cut back(?: on)?|pack in)(?: (?:my|the|all the))? (?:smoking|vaping|vape|cigarettes|fags|${DRINK})(?: so much)?|smoke less|vape less|drink less(?: (?:the )?${DRINK})?`,
 		),
 		sign: (title) =>
-			/^(?:cut|drink)/i.test(title)
+			/^(?:cut|drink)|\bless\b|\bin the week\b/i.test(title)
 				? 'I’ve gone a whole month the way I wanted'
 				: 'I’ve gone a whole month without',
 		steps: (title) => [
 			alone(
-				`Find the free NHS help for ${/drink|alcohol/i.test(title) ? 'drinking less' : 'stopping smoking'}`,
+				`Find the free NHS help for ${/smok|vap|cig|fag/i.test(title) ? 'stopping smoking' : 'drinking less'}`,
 				5,
 				'The page or number is saved',
 			),

@@ -1,5 +1,5 @@
 import { plainly } from './taskHelp'
-import { isPartingWithTheirs, isTidyingTheirs, PARENT, PARTING } from './theirThings'
+import { needsCare, PARENT } from './theirThings'
 import { inSmallLetters } from './writeOut'
 
 /**
@@ -33,19 +33,9 @@ const COULD_BE_HEAVY = [
 	/^get (?:up|out of bed)\b/,
 	// Being pregnant, or ill
 	/(?<!\b(?:driving|theory|maths|spelling|english|science|french|spanish|music|smoke alarm) )\btests?\b/,
-	// A baby or a wedding that isn't to be
-	new RegExp(
-		`^(?:cancel|put away|${PARTING}) .*\\b(?:baby|babies|cot|cots|crib|pram|buggy|moses basket|maternity|nursery|wedding|engagement|honeymoon|ring)\\b`,
-	),
-	// A pet that isn't there any more. Litter wants emptying while it is.
-	/^(?:empty|donate|give away|sell|return|get rid of|bin|take back|send back)\b(?!.*\b(?:litter|tray)\b).*\b(?:dog|cat|puppy|kitten|rabbit|hamster|guinea pig|cage|hutch|coop|tank|collar|lead)(?:'?s)?\b/,
 ]
 
 export const couldBeHeavy = (words: string) => {
 	const plain = inSmallLetters(plainly(words))
-	return (
-		isPartingWithTheirs(plain) ||
-		isTidyingTheirs(plain) ||
-		COULD_BE_HEAVY.some((each) => each.test(plain))
-	)
+	return needsCare(plain) || COULD_BE_HEAVY.some((each) => each.test(plain))
 }

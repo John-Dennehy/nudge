@@ -3,6 +3,7 @@ import { clearTone } from './clearWords'
 import { GOALS } from './longTermGoals'
 import { wholePhrases } from './phrases'
 import { alone, type Playbook, type Step, step } from './playbook'
+import { needsCare } from './theirThings'
 import type { GoalKind } from './types'
 
 /**
@@ -70,7 +71,9 @@ export interface Ideas {
 
 /** What Nudge would suggest for something bigger. */
 export function ideasFor(title: string, kind: Exclude<GoalKind, 'task'>): Ideas {
-	const book = bookFor(title)
+	const known = bookFor(title)
+	// What kind of thing it is stays the same. Its steps could hurt: "Delete ten I don't want".
+	const book = known && (GOALS.includes(known) || !needsCare(title)) ? known : undefined
 	const { sign, steps, again } = book ?? (kind === 'goal' ? ANY_GOAL : ANY_JOB)
 	return {
 		sign: typeof sign === 'string' ? sign : sign(title),

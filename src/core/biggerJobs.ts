@@ -44,7 +44,9 @@ export const BIGGER_THAN_THEY_LOOK: Playbook[] = [
 	},
 	{
 		kind: 'job',
-		fits: toDo("(?:my )?[\\p{L}-]+(?:'s|s') (?:[\\p{L}\\d]+ )?(?:birthday|anniversary|leaving do)"),
+		fits: toDo(
+			"(?:my )?(?:[\\p{L}-]+ and )?[\\p{L}-]+(?:'s|s') (?:[\\p{L}\\d]+ )?(?:birthday|anniversary|leaving do)",
+		),
 		sign: 'There’s a card or a present ready to give',
 		steps: () => [
 			step('Write down three things they’d like', 5, 'Three things are written down'),
@@ -166,7 +168,7 @@ export const BIGGER_THAN_THEY_LOOK: Playbook[] = [
 	},
 ]
 
-/** Bigger jobs, known by any of their words, once it's clear it isn't a goal or one quick thing. */
+/** Any other bigger jobs, known by a whole phrase, once it's clear it isn't a goal or one quick thing. */
 export const JOBS: Playbook[] = [
 	{
 		kind: 'job',

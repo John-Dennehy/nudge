@@ -58,7 +58,7 @@ src/
 │   ├── waysOn.ts         The other ways there are, such as with music on or less of it
 │   ├── tone.ts           How to speak of what failed: everyday, not sure, urgent or sad
 │   ├── couldBeHeavy.ts   Everyday words for what could be very hard: "sign the papers"
-│   ├── theirThings.ts    Letting go of what belongs to someone close
+│   ├── theirThings.ts    What belongs to someone else, a baby, a wedding or a pet: never light unless it's clear
 │   ├── ordinary.ts       The everyday words Nudge knows, as a word it doesn't could matter
 │   ├── clearWords.ts     Words that are sad or urgent by themselves
 │   ├── typedWords.ts     What they typed, before it got its shorter name
