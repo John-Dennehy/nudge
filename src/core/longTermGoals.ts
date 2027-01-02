@@ -24,6 +24,9 @@ const FAR_AWAY =
 /** Worth trying at home for two minutes. "Try swimming for two minutes" wouldn't be. */
 const HABITS =
 	'meditating|painting|drawing|sketching|knitting|crocheting|sewing|journaling|writing|singing|dancing|stretching|gardening|colouring|practising|composing'
+/** "Stop drinking so much tea", and "stop buying ginger beer". */
+const NOT_ALCOHOL =
+	/\b(?:drinking|drink) (?:less |so much |too much |as much |too many |so many |all )?(?:the )?(?:\S+ )?(?:water|tea|coffee|coke|cola|pop|squash|juice|milk|lemonade|fizzy|energy drinks?|diet \S+|red bull|caffeine)\b|\b(?:soft|fizzy|energy|sugary) drinks?\b|\bginger beer\b/
 const DRINK = '(?:drinking|drink|alcohol|booze|wine|beer|lager|cider|spirits|vodka|gin|whisky|rum)'
 const BAD_HABITS =
 	'biting my nails|biting my lip|chewing my nails|picking my (?:nails|skin|spots|lip|lips)|scrolling|doom ?scrolling|snacking|swearing|gambling|interrupting people|online shopping|checking my phone'
@@ -222,9 +225,12 @@ export const GOALS: Playbook[] = [
 	},
 	{
 		kind: 'goal',
-		fits: toGetTo(
-			`(?:quit|stop|give up|cut down(?: on)?|cut back(?: on)?|pack in)(?: (?:my|the|all the))? (?:smoking|vaping|vape|cigarettes|fags|${DRINK})(?: so much)?|smoke less|vape less|drink less(?: (?:the )?${DRINK})?`,
-		),
+		// The help is free and it works, so it's worth showing however they go on: "every night".
+		fits: {
+			phrases: `(?:quit|stop|give up|cut down(?: on)?|cut back(?: on)?|pack in)(?: [\\p{L}\\d'-]+){0,4} (?:smoking|vaping|vape|cigarettes|fags|${DRINK})|(?:smoke|vape|drink) less`,
+			after: '(?:,? .{1,90})?',
+			unless: NOT_ALCOHOL,
+		},
 		sign: (title) =>
 			/^(?:cut|drink)|\bless\b|\bin the week\b/i.test(title)
 				? 'I’ve gone a whole month the way I wanted'

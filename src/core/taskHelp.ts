@@ -1189,6 +1189,9 @@ const isPayingBack = (title: string) => {
 	return who !== undefined && isPerson(who)
 }
 
+/** Putting a baby down is only hard news about a pet. */
+const A_NAP = /\b(?:put|get) (?:(?:the|my|our) )?\S+ down for (?:a|the|their|his|her) nap\b/i
+
 const A_CALL = 'Bring up their number.'
 const A_MESSAGE = 'Open a message to them and write “Hi”.'
 
@@ -1234,7 +1237,7 @@ export function helpFor(title: string): TaskHelp | null {
 	if (hasContact && /^(?:call|phone|ring|facetime)\b/i.test(title)) return help(CALLED)
 	if (hasContact && /^(?:text|message|email|whatsapp)\b/i.test(title)) return help(SENT)
 	const plain = plainly(title)
-	if (isHard(title) && !isLost(plain)) return null
+	if (isHard(title.replace(A_NAP, '')) && !isLost(plain)) return null
 	const writingTo = WRITE_TO.exec(plain)?.[1]
 	// It's still one small thing to do. There's only nothing that's safe to say about it.
 	const isCareful = needsCare(plain)

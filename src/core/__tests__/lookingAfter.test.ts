@@ -24,6 +24,8 @@ describe('looking after someone who’s here', () => {
 		['get the kids dressed', 'Get their clothes out'],
 		['bath the kids', 'Get a towel out'],
 		['put the baby to bed', 'Close the curtains in their room'],
+		['put the baby down for a nap', 'Close the curtains in their room'],
+		['Put the baby down for her nap', 'Close the curtains in their room'],
 		['put the kids to bed', 'Close the curtains in their room'],
 		['brush the kids teeth', 'Get the toothbrush out'],
 		['clean the hamster cage', 'Get a bin bag'],
