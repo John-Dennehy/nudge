@@ -12,7 +12,7 @@ const SERVER_CALLS = '**/_serverFn/**'
 
 const status = (page: Page, text: RegExp) => page.getByRole('status').filter({ hasText: text })
 const saved = (page: Page) => status(page, /^Saved$/)
-const leftOut = (page: Page) => status(page, /couldn’t be saved/)
+const leftOut = (page: Page) => status(page, /(?:couldn|can)’t be saved/)
 const removeButtons = (page: Page) => page.getByRole('button', { name: /^Remove “/ })
 const row = (page: Page, title: string) =>
 	page

@@ -1,4 +1,4 @@
-import type { Arrangement } from './types'
+import type { Arrangement, NudgeEvent } from './types'
 
 /**
  * The order someone puts their notes in (ADR 15). It's kept as the order of the notes that were on
@@ -37,6 +37,37 @@ export function joinOrders(before: Arrangement | undefined, next: Arrangement): 
 export function dateMove(now: Date, before: Arrangement | undefined): string {
 	const last = before ? Date.parse(before.at) + 1 : 0
 	return new Date(Math.max(now.getTime(), last)).toISOString()
+}
+
+/**
+ * Dates moves from a clock that was ahead again, as the server takes nothing later than `latest`.
+ * Nobody can tell when they were really made, only that it was after the order they changed (`after`).
+ * So if no other order has been saved since that one, they count as made now. If one has, that one
+ * stays the newer: its date is real. Either way, none of them has a date that's still to come, so
+ * nothing made later ever has to wait for it, here or on another device.
+ *
+ * Each gets a new id made from its old one. Two tabs can both do this, and it's one move.
+ */
+export function withRealDates(
+	waiting: readonly NudgeEvent[],
+	saved: Arrangement | undefined,
+	now: number,
+	latest: number,
+): NudgeEvent[] {
+	const savedAt = saved ? Date.parse(saved.at) : Number.NEGATIVE_INFINITY
+	/** New dates by the old ones, as one can follow on from another. */
+	const real = new Map<string, number>()
+	let last = savedAt
+	return waiting.map((event) => {
+		if (event.type !== 'arranged' || Date.parse(event.at) <= latest) return event
+		const { after } = event
+		const base = after ? (real.get(after) ?? Date.parse(after)) : Number.NEGATIVE_INFINITY
+		const isNewest = savedAt <= base || !saved
+		const at = isNewest ? Math.max(now, last + 1) : savedAt - 1
+		if (isNewest) last = at
+		real.set(event.at, at)
+		return { ...event, id: `dated-${event.id}`, at: new Date(at).toISOString() }
+	})
 }
 
 /** The first early morning after that. */

@@ -177,7 +177,7 @@ export const goneFrom = ({ status }: Goal): Gone =>
 	isOpen({ status }) ? null : status === 'removed' ? 'removed' : 'finished'
 
 /** "A bigger job", without how it's done. */
-const shortKind = (kind: GoalKind) => KIND_NAMES[kind].replace(/,.*/, '')
+export const shortKind = (kind: GoalKind) => KIND_NAMES[kind].replace(/,.*/, '')
 
 function saidSince(goal: Goal, form: Form, name: Field, now: Date): string | null {
 	const was = inBoxes(goal)

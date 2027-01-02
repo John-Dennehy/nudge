@@ -1,14 +1,13 @@
 import { z } from 'zod'
 import { eventSchema } from '@/core/events'
-import { replay } from '@/core/journal'
-import { couldFit, MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
-import type { NudgeEvent } from '@/core/types'
+import { apply, replay } from '@/core/journal'
+import { CLOCK_SLACK_MS, couldFit, MAX_SAVE_BYTES, sizeOf } from '@/core/limits'
+import type { WhyRefused } from '@/core/refusals'
+import type { NudgeEvent, NudgeState } from '@/core/types'
 
 /** The longest a journal can grow, and the most events in one save. */
 export const MAX_EVENTS = 20_000
 export const MAX_BATCH = 50
-/** How far ahead of the server's clock a device's clock may run. */
-const CLOCK_SLACK_MS = 5 * 60 * 1000
 
 const TOO_MUCH = 'Too much in one save'
 
@@ -49,32 +48,53 @@ export function storable(batch: NudgeEvent[]): NudgeEvent[] {
 	)
 }
 
+export type Verdict =
+	| { ok: true }
+	| {
+			ok: false
+			/** For whoever is looking into it. */
+			reason: string
+			why: WhyRefused
+			/** Which change it is, counting from 0. Those before it are fine. */
+			at: number
+			/** The latest time that would be taken, if it's dated after that. */
+			latest?: number
+	  }
+
 /**
  * Checks a batch against the journal it would join. The same rules the browser follows
  * (core/journal.ts) decide, plus a check on timestamps so a goal can't be failed early by a
- * device with its clock set ahead. If one is, `latest` is the latest time that would be taken.
+ * device with its clock set ahead. It says which change is wrong and why, so that the browser can set
+ * that one aside, and tell the person something they can use.
  */
 export function acceptBatch(
 	existing: readonly NudgeEvent[],
 	batch: readonly NudgeEvent[],
 	now: Date,
-): { ok: true } | { ok: false; reason: string; latest?: number } {
-	if (batch.length > MAX_BATCH) return { ok: false, reason: 'Too many changes at once' }
+): Verdict {
+	const no = (why: WhyRefused, at: number, reason: string) =>
+		({ ok: false, reason, why, at }) as const
+	if (batch.length > MAX_BATCH) return no('tooBig', MAX_BATCH, 'Too many changes at once')
 	if (existing.length + batch.length > MAX_EVENTS)
-		return { ok: false, reason: 'This space is full' }
+		return no('full', Math.max(0, MAX_EVENTS - existing.length), 'This space is full')
 	const latest = now.getTime() + CLOCK_SLACK_MS
 	const ids = new Set(existing.map((e) => e.id))
-	for (const event of batch) {
-		if (Date.parse(event.at) > latest) {
-			return { ok: false, reason: 'A change is dated in the future', latest }
-		}
-		if (ids.has(event.id)) return { ok: false, reason: 'A change was sent twice' }
+	for (const [at, event] of batch.entries()) {
+		if (Date.parse(event.at) > latest)
+			return { ...no('clockAhead', at, 'A change is dated in the future'), latest }
+		if (ids.has(event.id)) return no('doesNotFit', at, 'A change was sent twice')
 		ids.add(event.id)
 	}
+	let state: NudgeState
 	try {
-		replay(batch, replay(existing))
+		state = replay(existing)
 	} catch (error) {
-		return { ok: false, reason: (error as Error).message }
+		return no('doesNotFit', 0, (error as Error).message)
+	}
+	for (const [at, event] of batch.entries()) {
+		const result = apply(state, event)
+		if (!result.ok) return no('doesNotFit', at, `Event ${at} (${event.type}): ${result.reason}`)
+		state = result.state
 	}
 	return { ok: true }
 }

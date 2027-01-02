@@ -79,6 +79,8 @@ export interface Goal {
 	/** The goal this one is a fresh try of. */
 	retryOf: string | null
 	reflection: Reflection | null
+	/** What this was before it went, and they added it again. Its steps that were done stay with that. */
+	againOf: string | null
 	/** What took its place, when the person said it's a different kind of thing. */
 	replacedBy: string | null
 	/**

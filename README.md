@@ -26,6 +26,9 @@ src/
 │   ├── journal.ts        apply() and replay(): the rules every change must follow
 │   ├── decide.ts         Commands → events: ids, next steps, changes of kind, deadlines
 │   ├── crossed.ts        Puts back, or shows, what two devices changed at the same time
+│   ├── addedAgain.ts     Something that had gone, added back: once, and not from a step that's done
+│   ├── refusals.ts       Why the server wouldn't take a change
+│   ├── neverSaved.ts     Lets go of goals that never saved and are off the list again
 │   ├── distress.ts       Finds words that aren't for a list, before anything else sees them
 │   ├── distressWords.ts  The phrases it looks for, one on each line
 │   ├── actions.ts        The one list of words that start something to do

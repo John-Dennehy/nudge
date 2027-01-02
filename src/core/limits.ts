@@ -19,6 +19,9 @@ export const MAX_MINUTES = 900
  */
 export const MAX_SAVE_BYTES = 2_000_000
 
+/** How far ahead of the server's clock a device's clock may run. */
+export const CLOCK_SLACK_MS = 5 * 60 * 1000
+
 export const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** Everything in a list is a change, a goal or a card's option. As JSON, none can be smaller. */

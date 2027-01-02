@@ -6,7 +6,7 @@ import { SaveProblem } from './SaveProblem'
 
 afterEach(cleanup)
 
-const fence = { about: 'one', what: '“Paint the fence”', otherwise: 'Add it again.', isNews: true }
+const fence = { about: 'one', what: '“Paint the fence”', whatNext: 'Add it again.', isNews: true }
 
 function problem(props: Partial<ComponentProps<typeof SaveProblem>> = {}) {
 	return (
@@ -54,6 +54,19 @@ it('keeps it short beside a task being done, and still offers another try', () =
 	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 })
 
+it('doesn’t say it failed when it will save by itself later, nor offer another try', async () => {
+	const early = { ...fence, isOnlyEarly: true }
+	const { rerender } = render(problem({ notSaved: early }))
+	expect(screen.getByRole('status')).toHaveTextContent('“Paint the fence” can’t be saved yet.')
+	expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+	await userEvent.click(screen.getByRole('button', { name: 'OK, got it' }))
+	expect(screen.getByRole('status')).toHaveFocus()
+	rerender(problem({ notSaved: { ...early, isNews: false } }))
+	expect(screen.getByRole('status')).toHaveTextContent(
+		'“Paint the fence” will save by itself once its date comes.',
+	)
+})
+
 it('never says sorry about a try that was for an earlier problem', async () => {
 	const { rerender } = render(problem({ notSaved: fence }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -70,6 +83,25 @@ it('is one quiet line once they have been told', () => {
 	expect(screen.getByRole('status')).toHaveTextContent('“Paint the fence” still couldn’t be saved.')
 	expect(screen.queryByText(/Nothing’s lost/)).toBeNull()
 	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+})
+
+it('asks for the page to be kept open when this device had no room, rather than say it’s kept there', () => {
+	const { rerender } = render(problem({ isOnlyOnPage: true, isOffline: true }))
+	const line = screen.getByRole('status')
+	expect(line).toHaveTextContent(/^Offline\. Please keep this page open/)
+	expect(line).toHaveTextContent('They’ll save by themselves once you’re back.')
+	const others = [
+		{ isOffline: true, isBrief: true },
+		{ notSaved: fence },
+		{ notSaved: fence, isBrief: true },
+		{ notSaved: { ...fence, isNews: false } },
+		{ notSaved: { ...fence, isNews: false, isOnlyEarly: true } },
+	]
+	for (const props of others) {
+		rerender(problem({ isOnlyOnPage: true, ...props }))
+		expect(document.body).toHaveTextContent(/keep (this page|it) open/)
+		expect(document.body).not.toHaveTextContent(/on this device/)
+	}
 })
 
 it('says so when offline, as that is the reason nothing is saving', () => {

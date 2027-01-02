@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { session } from '@/core/__tests__/helpers'
 import type { LeftOut } from '@/core/crossed'
 import { emptyState } from '@/core/journal'
 import { LeftOutBox } from './LeftOutBox'
@@ -16,13 +17,23 @@ const WHY: LeftOut = {
 }
 const now = new Date(2026, 0, 7, 10)
 
+/** The plumber on the list, with something else said about it. */
+function withPlumber(relevant = 'Mum asked me to') {
+	const s = session(now)
+	s.dump('call the plumber')
+	const goalId = s.goal('Call the plumber').id
+	s.run({ type: 'edit', goalId, patch: { relevant } })
+	return { state: s.state(), left: { ...WHY, goalId } }
+}
+
 it('shows what was typed, what’s there instead, and both choices', async () => {
 	const onAddAgain = vi.fn()
 	const onLeave = vi.fn()
+	const { state, left } = withPlumber()
 	render(
 		<LeftOutBox
-			state={emptyState()}
-			leftOut={[WHY]}
+			state={state}
+			leftOut={[left]}
 			now={now}
 			onAddAgain={onAddAgain}
 			onLeave={onLeave}
@@ -38,10 +49,31 @@ it('shows what was typed, what’s there instead, and both choices', async () =>
 	// Keys, as taps wait for a moment after it shows.
 	screen.getByRole('button', { name: 'Use this instead' }).focus()
 	await userEvent.keyboard('{Enter}')
-	expect(onAddAgain).toHaveBeenCalledWith(WHY)
+	expect(onAddAgain).toHaveBeenCalledWith(left)
 	screen.getByRole('button', { name: 'Leave it out' }).focus()
 	await userEvent.keyboard('{Enter}')
-	expect(onLeave).toHaveBeenCalledWith(WHY)
+	expect(onLeave).toHaveBeenCalledWith(left)
+})
+
+it('says so first when adding it again makes a second one with that name, and not otherwise', () => {
+	const gone: LeftOut = { ...WHY, goalId: null, instead: { patch: {} }, nowhere: 'removed' }
+	const second = /already one called that on your list. Adding it again makes a second one/
+	const box = (left: LeftOut, state = withPlumber().state) => (
+		<LeftOutBox {...{ state, leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }} />
+	)
+	const { rerender } = render(box(gone))
+	expect(screen.getByText(second)).toBeVisible()
+	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
+	expect(screen.queryByText(/Now it’s/)).toBeNull()
+	rerender(box({ ...gone, title: 'call the plumber' }))
+	expect(screen.getByText(second)).toBeVisible()
+	rerender(box(gone, emptyState()))
+	expect(screen.queryByText(second)).toBeNull()
+	rerender(box(withPlumber().left))
+	expect(screen.queryByText(second)).toBeNull()
+	// This only ever goes back in the box for typing in.
+	rerender(box({ ...gone, nowhere: 'noRoom' }))
+	expect(screen.queryByText(second)).toBeNull()
 })
 
 it('offers to add it again when the thing itself has gone', () => {
@@ -127,4 +159,36 @@ it('offers what an undo couldn’t bring back, with what they’d said about its
 		'“Move the boxes”. Why it matters: “They’re in the way”',
 	)
 	expect(screen.getByRole('button', { name: 'Add it again' })).toBeVisible()
+})
+
+it('lists only what was typed, and says the rest comes back too', () => {
+	const gone: LeftOut = {
+		...WHY,
+		goalId: null,
+		change: { patch: { relevant: 'The ceiling is dripping', measurable: 'It’s dry' } },
+		typed: ['measurable'],
+		instead: { patch: {} },
+		nowhere: 'removed',
+	}
+	const box = (left: LeftOut) => (
+		<LeftOutBox
+			{...{ state: emptyState(), leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }}
+		/>
+	)
+	const { rerender } = render(box(gone))
+	expect(screen.getByText(/It’s dry/)).toBeVisible()
+	expect(screen.queryByText(/The ceiling is dripping/)).toBeNull()
+	expect(screen.getByText(/everything else you’d said about it comes back too/)).toBeVisible()
+	// Nothing else to bring back, so nothing to say about it.
+	rerender(box({ ...gone, change: { patch: { measurable: 'It’s dry' } } }))
+	expect(screen.queryByText(/everything else/)).toBeNull()
+})
+
+it('asks for the page to be kept open only when there was no room to store the words', () => {
+	const { state, left } = withPlumber()
+	const props = { state, leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }
+	const { rerender } = render(<LeftOutBox {...props} />)
+	expect(screen.queryByText(/keep this page open/)).toBeNull()
+	rerender(<LeftOutBox {...props} isOnlyOnPage />)
+	expect(screen.getByText(/keep this page open until you’ve chosen/)).toBeVisible()
 })

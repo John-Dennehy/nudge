@@ -57,6 +57,7 @@ function createGoal(
 		guessedDaysGone: 0,
 		stepsDone: [],
 		retryOf,
+		againOf: null,
 		reflection: null,
 		replacedBy: null,
 		isClosed: false,
@@ -90,6 +91,31 @@ export function goalsIn(event: NudgeEvent): string[] {
 	const undone = event.type === 'dumped' ? (event.undoes?.back ?? []) : []
 	const before = event.type === 'dumped' ? [event.replaces, ...undone.map(({ was }) => was)] : []
 	return [...event.goals.map(({ id }) => id), ...before.filter((id) => id !== undefined)]
+}
+
+/** Every goal that's only there because of this change. */
+export function goalsMadeBy(event: NudgeEvent): string[] {
+	if ('goals' in event) return event.goals.map(({ id }) => id)
+	if (event.type === 'answered') return event.effect.kind === 'step' ? [event.effect.step.id] : []
+	return event.type === 'reflected' && event.retry ? [event.retry.id] : []
+}
+
+/** Those, and every other goal it makes, goes by or takes away. */
+export function everyGoalIn(event: NudgeEvent): string[] {
+	const more = {
+		dumped: (e) => [
+			...(e.undoes?.ifSince ?? []).map(({ goalId }) => goalId),
+			...(e.undoes?.never ?? []).map(({ goalId }) => goalId),
+			...(e.undoes?.swappedFor ? [e.undoes.swappedFor] : []),
+		],
+		answered: (e) => (e.effect.kind === 'step' ? [e.effect.step.id] : []),
+		reflected: (e) => (e.retry ? [e.retry.id] : []),
+		agreed: (e) => [e.again?.ifDoing, e.ifStarted].filter((id) => typeof id === 'string'),
+	} satisfies {
+		[T in NudgeEvent['type']]?: (event: Extract<NudgeEvent, { type: T }>) => string[]
+	}
+	const find = (more as Record<string, ((event: NudgeEvent) => string[]) | undefined>)[event.type]
+	return [...goalsIn(event), ...(find?.(event) ?? [])]
 }
 
 /**
@@ -143,6 +169,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			if (same?.dumpedAs) update(goal.id, { dumpedAs: same.dumpedAs })
 			else if (event.type === 'dumped' && event.text && !goal.parentId)
 				update(goal.id, { dumpedAs: { title: goal.title, text: event.text } })
+			if (event.type === 'dumped' && event.againOf && !goal.parentId)
+				update(goal.id, { againOf: event.againOf })
 		}
 		return null
 	}
@@ -173,7 +201,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			const old = goals[was] as Goal
 			const { source, createdAt, timesPutBack, guessedDaysGone, stepsDone, retryOf, dumpedAs } = old
 			const before = { source, createdAt, timesPutBack, guessedDaysGone, stepsDone, retryOf }
-			update(now, { ...before, dumpedAs })
+			update(now, { ...before, dumpedAs, againOf: old.againOf })
 			order.splice(order.indexOf(now), 1)
 			order.splice(order.indexOf(was), 0, now)
 			if (arranged)
@@ -221,8 +249,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				order.splice(order.indexOf(replaced.id), 0, ...arrived)
 				for (const { id, parentId } of event.goals) {
 					const goal = goals[id]
-					const { createdAt, dumpedAs } = replaced
-					if (goal && !parentId) goals[id] = { ...goal, createdAt, dumpedAs }
+					const { createdAt, dumpedAs, againOf } = replaced
+					if (goal && !parentId) goals[id] = { ...goal, createdAt, dumpedAs, againOf }
 				}
 			}
 			if (event.type === 'dumped' && event.undoes) {

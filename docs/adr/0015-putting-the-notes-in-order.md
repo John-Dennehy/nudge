@@ -36,7 +36,7 @@ Nudge picks a few notes and the order they're in. Someone who can see that anoth
 - **A note keeps its colour when it's moved.** It's the same bit of paper.
 - **There's no undo for a move.** Moving it back is the same thing, and just as quick, and a move that's been put back teaches nothing. A move also leaves the undo for something else alone, as it would be a shame to lose that by tidying.
 - **A move the server won't take is dropped without a word.** Nothing they typed or did is missing, and it never holds up what comes after it.
-- **A clock that was days ahead is a known gap.** A move made then is dated ahead. Once the clock is right, later moves on that device are dated just after it, so the server won't take those until that day comes. They still show on that device. Nothing else is held up.
+- **A clock that was days ahead holds nothing up.** A move made then gets a real date before it's saved, as [ADR 16](0016-when-saving-goes-wrong.md) says.
 
 ### Learning from it
 
