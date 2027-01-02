@@ -1010,7 +1010,6 @@ for (const [name, width, height, isBigText] of [
 			await isFine()
 			await page.getByRole('button', { name: 'Back' }).click()
 			await yes(page).click()
-			await yes(page).click()
 			await expect(question(page)).toHaveText('And these. All right?')
 			await isFine()
 		})
