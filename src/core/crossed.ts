@@ -540,7 +540,10 @@ export function mendCrossing(
 		const isSaid = (part: Typed) =>
 			part === 'specific' && isChanged('title') && !isGuess(now, part) && isGuess(goal, part)
 		const changed = TYPED.filter((part) => isChanged(part) || isSaid(part))
-		const shown = withParts(goal, now, changed)
+		const asItIs = withParts(goal, now, changed)
+		// A pace said here has no place in the bigger job it has become there, so the kind comes along.
+		const isAllThere = changed.every((part) => hasRoomFor(asItIs, part))
+		const shown = isAllThere ? asItIs : withParts(goal, now, [...changed, 'kind'])
 		// If both have changed the same part, the other's is shown by itself. So is what the kind of thing
 		// it has become here has no place for.
 		const hasPlace = TYPED.every((part) => !hasRoomFor(goal, part) || hasRoomFor(shown, part))

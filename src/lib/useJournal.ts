@@ -27,6 +27,7 @@ import {
 	readLeft,
 	readLeftOut,
 	readLetGo,
+	tidySaved,
 	without,
 } from './browserCopy'
 import { legacyDrafts } from './legacy'
@@ -179,6 +180,7 @@ export function useJournal() {
 				setIsOnlyOnPage(noRoom.length > 0)
 				show({ ...next, onlyHere: new Set(noRoom), wrote: readCopy().seq })
 			} else {
+				tidySaved(stored)
 				const kept = keepWaiting(next)
 				const isToWrite = done.hasPutRight || isBehind
 				if (isToWrite) keepSaved(mark, next, next.rightTo)

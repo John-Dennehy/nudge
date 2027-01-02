@@ -895,6 +895,32 @@ it('a pace from another device is told when an undo here can’t go in, and it�
 	expect(JSON.stringify([open(state), leftOut])).toContain('Decorate the hall')
 })
 
+it('a pace typed here after an undo is told when it can’t go in, and it was a bigger job elsewhere, then taken off', () => {
+	const s = session()
+	s.dump('get fit')
+	const { id: goalId } = s.goal('Get fit')
+	const both = s.events
+	const there = away(both, 'phone', NOW, [
+		{ type: 'edit', goalId, title: 'Sort out the garden', patch: {} },
+		{ type: 'remove', goalId },
+	])
+	const named = away(both, 'laptop', NOW, [
+		{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+	])
+	const undone = away([...both, ...named], 'undo', NOW, [
+		{ type: 'undo', before: replay(both), did: named },
+	])
+	const waiting = [...named, ...undone]
+	const back = open(replay([...both, ...waiting]))[0]?.id ?? ''
+	waiting.push(
+		...away([...both, ...waiting], 'again', NOW, [
+			{ type: 'edit', goalId: back, pace: 'every Tuesday', patch: {} },
+		]),
+	)
+	const { state, leftOut } = catchUp(both, there, waiting)
+	expect(JSON.stringify([open(state), leftOut])).toContain('every Tuesday')
+})
+
 it('what was said about a step before an undo is told with its name from after it', () => {
 	const both = session().events
 	const made = away(both, 'laptop', NOW, [
