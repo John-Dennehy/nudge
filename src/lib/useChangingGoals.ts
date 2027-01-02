@@ -1,16 +1,20 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { mainIdOf } from '@/core/addedAgain'
 import { asMeant, wordsIn as wordsInChange } from '@/core/asTyped'
 import {
 	addAgain,
+	goesWithKind,
 	type LeftOut,
+	makesASecond,
 	notOnList,
 	restOfIt,
+	saidInstead,
 	withWhatTheyGave,
 	wordsIn,
 } from '@/core/crossed'
 import { type Change, PASSED_DAY } from '@/core/decide'
-import type { NudgeEvent } from '@/core/types'
+import type { NudgeEvent, NudgeState } from '@/core/types'
 import { GONE_MS, giveBack, keep } from './keptHere'
 import type { useAside } from './useAside'
 import type { useJournal } from './useJournal'
@@ -29,6 +33,10 @@ export type Changed = { ok: true; goalId: string } | { ok: false; problem: strin
 const newGoalIn = (events: NudgeEvent[]) =>
 	events.flatMap((event) => (event.type === 'dumped' ? event.goals : []))[0]
 
+/** What the person is told adding it again would replace, take away or make a second one of. */
+const whatItDoes = (left: LeftOut, state: NudgeState) =>
+	JSON.stringify([saidInstead, goesWithKind, makesASecond].map((ask) => ask(left, state)))
+
 /** Changes to what's on the list, wherever they're typed, and words that lost their place there. */
 export function useChangingGoals({ journal, aside, announce }: Options) {
 	const { state, status, dispatch, leftOut, putAway } = journal
@@ -36,13 +44,17 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 
 	/** Puts words that lost their place back on the list. Null if there's nowhere for them. */
 	const putBack = (left: LeftOut): string | null => {
-		const command = addAgain(left, journal.stateNow(), new Date())
+		const command = addAgain(left, journal.stateNow(), new Date(), {
+			has: journal.hasLetGo,
+		})
 		const result = command && flushSync(() => dispatch(command))
 		if (!command || !result?.ok) return null
 		const added = newGoalIn(result.events)
 		for (const more of restOfIt(left, result.events, new Date())) dispatch(more)
 		announce('That’s back on your list.')
-		return added?.id ?? (command.type === 'edit' ? command.goalId : null)
+		// Another tab may have put the very same thing back just before.
+		const isThere = command.type === 'dump' && command.again && mainIdOf(command.again)
+		return added?.id ?? (command.type === 'edit' ? command.goalId : isThere || null)
 	}
 
 	/** Saves a change. An empty problem means it wasn't saved, and that's explained elsewhere. */
@@ -64,9 +76,16 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 		return { ok: true, goalId: newGoalIn(result.events)?.id ?? goalId }
 	}
 
-	// Once it's on the list after all, from here or another tab, there's nothing left to tell.
+	// Once it's on the list after all, from here or another tab, there's nothing left to tell. Only if
+	// it has been missing here, though. Otherwise this tab just hasn't heard yet that it went.
+	const missed = useRef(new Set<string>())
 	useEffect(() => {
-		for (const left of leftOut) if (!notOnList(left, state).length) putAway(left)
+		for (const left of leftOut) {
+			const about = left.was ?? left.goalId
+			if (about && !state.goals[about]) continue
+			if (notOnList(left, state).length) missed.current.add(JSON.stringify(left))
+			else if (missed.current.delete(JSON.stringify(left))) putAway(left)
+		}
 	}, [leftOut, state, putAway])
 
 	// Open forms for things on a list this browser has since left.
@@ -81,8 +100,12 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 	return {
 		change,
 		stillOut: leftOut.filter((left) => notOnList(left, state).length),
-		/** Returns the goal it's on now, or null if its words went back in the box. */
+		/**
+		 * Returns the goal it's on now, or null if its words went back in the box. Undefined if nothing
+		 * was done, as another tab has changed what this would replace since it was last shown.
+		 */
 		addLeftOut: (left: LeftOut) => {
+			if (whatItDoes(left, journal.latest()) !== whatItDoes(left, state)) return undefined
 			const goalId = putBack(left)
 			if (!goalId) giveBack(wordsIn(left))
 			putAway(left)

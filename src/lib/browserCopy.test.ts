@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { NudgeEvent } from '@/core/types'
-import { keepCopy, readCopy } from './browserCopy'
+import { keepCopy, keepUnsaved, letGoOf, readCopy } from './browserCopy'
 
 const removed = (id: string): NudgeEvent => ({
 	id,
@@ -34,4 +34,14 @@ it('always sees what was written last, by any tab, and that it has been cleared'
 	expect(ids()).toEqual(['one', 'two', 'three'])
 	localStorage.clear()
 	expect(ids()).toEqual([])
+})
+
+it('never takes back a change that was let go of, even from a tab that hadn’t heard', () => {
+	const [gone, kept] = [removed('gone'), removed('kept')]
+	const waiting = () => readCopy().pending.map(({ id }) => id)
+	keepUnsaved([gone, kept])
+	letGoOf(['gone'])
+	expect(waiting()).toEqual(['kept'])
+	keepUnsaved([gone, kept])
+	expect(waiting()).toEqual(['kept'])
 })

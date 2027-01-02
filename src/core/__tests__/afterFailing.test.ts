@@ -456,3 +456,17 @@ describe('one undo takes back all of it', () => {
 		}
 	})
 })
+
+it('leaves a step they gave a name, when the one before it is tried again', () => {
+	const s = session()
+	s.dump('sort the garage')
+	const step = s.stepOf('Sort the garage')
+	fail(s, step)
+	// Nudge brought this one up, but it has their words on it now.
+	const next = s.stepOf('Sort the garage')
+	s.run({ type: 'edit', goalId: next.id, patch: {}, title: 'Move the boxes' })
+	goOn(s, step, 'now')
+	expect(open(s).map(({ title }) => title)).toEqual(
+		expect.arrayContaining(['Move the boxes', step.title]),
+	)
+})

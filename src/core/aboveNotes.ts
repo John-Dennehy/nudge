@@ -13,7 +13,7 @@ export const ABOVE_NOTES = [
 	'undo',
 	/** Something they've started. */
 	'middleOf',
-	/** No connection. Everything is kept on this device, and the header says so too. */
+	/** No connection. What they type is kept until there is, and the header says so too. */
 	'offline',
 	/** What failed while they were away. */
 	'failed',

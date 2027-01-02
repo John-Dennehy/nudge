@@ -7,6 +7,7 @@ import {
 	inTheirOrder,
 	joinOrders,
 	nextMorning,
+	withRealDates,
 } from '../arranging'
 import { calibrate } from '../calibration'
 import { eventSchema, type NudgeEvent } from '../events'
@@ -298,4 +299,59 @@ describe('two devices putting notes in order at random', () => {
 		}
 		expect(bothMoved).toBeGreaterThan(40)
 	}, 60_000)
+})
+
+describe('moves from a clock that was days ahead', () => {
+	const SLACK = 5 * MINUTE
+	const DAYS = 72
+	const real = (saved: NudgeEvent[], waiting: NudgeEvent[], now = NOW) =>
+		withRealDates(waiting, replay(saved).arranged, now.getTime(), now.getTime() + SLACK)
+	const orderAfter = (events: NudgeEvent[]) => replay(events).arranged?.ids
+
+	it('count as made now, in the order they were made, and the server takes them', () => {
+		const s = list()
+		const saved = [...s.events]
+		s.setNow(later(DAYS))
+		const [a, , c] = dealt(s) as [string, string, string]
+		const waiting = [...move(s, c, 0), ...move(s, a, 2)]
+		const then = orderAfter(s.events)
+		expect(acceptBatch(saved, waiting, NOW).ok).toBe(false)
+		const dated = real(saved, waiting)
+		expect(acceptBatch(saved, dated, NOW)).toEqual({ ok: true })
+		expect(orderAfter([...saved, ...dated])).toEqual(then)
+	})
+
+	it('never hold up a later move, here or on another device', () => {
+		const s = list()
+		const saved = [...s.events]
+		s.setNow(later(DAYS))
+		const [, , c] = dealt(s) as [string, string, string]
+		const dated = real(saved, move(s, c, 0))
+		const other = session(later(1), [...saved, ...dated])
+		const [d] = dealt(other) as [string]
+		const next = move(other, d, 2)
+		expect(acceptBatch([...saved, ...dated], next, later(1))).toEqual({ ok: true })
+		expect(orderAfter(other.events)?.indexOf(d)).toBe(2)
+	})
+
+	it('give way to an order another device has saved since', () => {
+		const s = list()
+		const saved = [...s.events]
+		const other = session(later(1), saved)
+		const [, , c] = dealt(other) as [string, string, string]
+		move(other, c, 0)
+		s.setNow(later(DAYS))
+		const [a] = dealt(s) as [string]
+		const dated = real(other.events, move(s, a, 2), later(2))
+		expect(orderAfter([...other.events, ...dated])).toEqual(orderAfter(other.events))
+	})
+
+	it('are the same moves when two tabs both date them again', () => {
+		const s = list()
+		const saved = [...s.events]
+		s.setNow(later(DAYS))
+		const waiting = move(s, dealt(s)[2] as string, 0)
+		const ids = (all: NudgeEvent[]) => all.map(({ id }) => id)
+		expect(ids(real(saved, waiting, later(1)))).toEqual(ids(real(saved, waiting)))
+	})
 })

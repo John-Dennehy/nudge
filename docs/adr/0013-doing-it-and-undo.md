@@ -19,7 +19,7 @@ A picked note grew into a panel at the top of a busy page, with six facts about 
 ### Undo
 
 - **One undo, for the last slip:** done, failed, all done, taken off, or made into a quick task. It gives back what was there, with its steps, day, guesses and place, and anything half typed about it.
-- **It lasts until they do something else, and for an hour at most.** A slip is noticed at once, so there's no timer to race. An offer from this morning would only be a puzzle, and the longer it stays, the more could have changed since. It survives a reload or a close.
+- **It lasts until they do something else, and for an hour at most.** A slip is noticed at once, so there's no timer to race. An offer from this morning would only be a puzzle, and the longer it stays, the more could have changed since. It survives a reload or a close, and still goes back to where they were if that was checking.
 - **Nothing newer is ever undone with it.** If the thing itself has changed since on another device or tab, or the bigger thing it was for is finished, it stays as it is, and they're told. That holds for an undo made offline too, once there's a connection. If only the next step that Nudge brought up has changed, that step stays as well.
 - **What comes back is a copy.** The version before ADR 10 can't reopen anything, and a tab may still be open on it. It arrives in an ordinary `dumped` event, which also says what it gives back and what has to be unchanged for that.
 - **It goes in whole or not at all.** That one event decides all of it, the same way on every device and in whatever order changes arrive. The events after it only bring older versions along. `undoDevices.test.ts` tries it with two devices doing things at random.

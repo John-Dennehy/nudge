@@ -1,3 +1,4 @@
+import { type Again, firstStepLeft, mainIdOf, withIdsFor, withStepsBefore } from './addedAgain'
 import { freshTry, type GoOn } from './afterFailing'
 import { afterMoving, dateMove } from './arranging'
 import type { Calibration } from './calibration'
@@ -51,7 +52,8 @@ import { type Draft, guessKind, meaningful, stepFrom } from './untangle'
  */
 
 export type Command =
-	| { type: 'dump'; text: string; drafts: Draft[] }
+	/** `again` is for something that had gone, added back. */
+	| { type: 'dump'; text: string; drafts: Draft[]; again?: Again }
 	| { type: 'import'; drafts: Draft[] }
 	| { type: 'answer'; goalId: string; optionId: string }
 	/** `among` is the notes it was picked from. */
@@ -179,7 +181,7 @@ function bringUpNext(
 ): NudgeEvent[] {
 	if (isNotForAList(parent, state)) return []
 	const about = { goalId: parent.id, at: ctx.now.toISOString() }
-	const next = nextStep(parent, state, didItWork)
+	const next = nextStep(parent, withStepsBefore(parent, state), didItWork)
 	if (!next) {
 		const card = isThatAllCard(parent.title, ctx)
 		return [{ id: ctx.newId(), type: 'asked', card, auto: true, ...about }]
@@ -266,7 +268,7 @@ function stepForNewName(
 		order: result.state.order.filter((id) => id !== step.id),
 	}
 	const isGoingWell = missesInARow(goalId, without) === 0
-	if (nextStep(goal, without, isGoingWell)?.title === step.title) return []
+	if (nextStep(goal, withStepsBefore(goal, without), isGoingWell)?.title === step.title) return []
 	const theirMinutes = isGuess(step, 'minutes') ? undefined : (step.smart.minutes ?? undefined)
 	const next = bringUpNext(without, goal, isGoingWell, ctx, theirMinutes)
 	// Without another step to offer, this one is better than none.
@@ -340,6 +342,29 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			// Whoever read them takes these out and says so. Leaving one off here would go unnoticed.
 			if (drafts.some(({ distress }) => distress))
 				return no('Nudge couldn’t add that. Nothing has been saved.')
+			if (command.type === 'dump' && command.again) {
+				const { again, text } = command
+				// Another tab got there first, with the very same change.
+				if (state.goals[mainIdOf(again)]) return { ok: true, events: [] }
+				const left = drafts.map((draft) => {
+					const first = firstStepLeft(draft, again, state)
+					return first ? { ...draft, steps: [first] } : draft
+				})
+				const goals = draftsToGoals(left, state, withIdsFor(again, ctx))
+				return {
+					ok: true,
+					events: [
+						{
+							id: again.ids,
+							at,
+							type: 'dumped',
+							text,
+							goals,
+							...(again.of ? { againOf: again.of } : {}),
+						},
+					],
+				}
+			}
 			const goals = draftsToGoals(drafts, state, ctx)
 			return {
 				ok: true,
@@ -389,7 +414,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 			if (from < 0) return no('That note is not there any more.')
 			const order = afterMoving(shown, goalId, to)
 			if (order.indexOf(goalId) === from) return { ok: true, events: [] }
-			const move = event({ type: 'arranged', goalId, order, from })
+			const after = state.arranged ? { after: state.arranged.at } : {}
+			const move = event({ type: 'arranged', goalId, order, from, ...after })
 			return check(state, [{ ...move, at: dateMove(ctx.now, state.arranged) }])
 		}
 
@@ -585,7 +611,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				// A quick task has no steps, so what they said about the open one goes to the task.
 				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
 				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
-				const goals = draftsToGoals([draft], state, ctx)
+				const made = draftsToGoals([draft], state, ctx)
+				const goals = pace && kind === 'goal' ? withTheirPace(made, pace) : made
 				return check(state, [
 					event({
 						type: 'dumped',
@@ -871,6 +898,13 @@ function asAnotherKind(
 		distress: null,
 		...(change.isOrdinary || goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
+}
+
+/** A new long-term goal comes with a guessed pace, as drafts have no place for one. */
+function withTheirPace([goal, ...steps]: NewGoal[], pace: string): NewGoal[] {
+	if (!goal) return []
+	const { pace: _, ...guesses } = goal.guesses ?? {}
+	return [{ ...goal, pace, guesses }, ...steps]
 }
 
 /** Makes sure the events would be accepted, so the UI never records something the server refuses. */

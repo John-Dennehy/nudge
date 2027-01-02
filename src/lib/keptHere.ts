@@ -55,6 +55,14 @@ export interface JustDid {
 	others?: { goalId: string; did: string[] }[]
 }
 
+/** Where they were when they took something off here, or made it a quick task, to go back to. */
+export interface Slipped {
+	goalId: string
+	checking: Checking
+	/** How many steps back home was from there. */
+	depth: number
+}
+
 /** What it was, and what an undo brought it back as. */
 export interface Undid {
 	was: string
@@ -78,6 +86,8 @@ export interface Kept {
 	/** An undo that isn't saved yet: what it was, and what it came back as. */
 	undid: Undid[] | null
 	checking: Checking | null
+	/** Where an undo goes back to, if the last thing they did was while checking. */
+	slipped: Slipped | null
 	/** Open forms, by the first id of what they're for. */
 	forms: Record<string, Form | undefined>
 	lookingBack: Record<string, LookingBack | undefined>
@@ -96,6 +106,7 @@ export const NOTHING_KEPT: Kept = {
 	justDid: null,
 	undid: null,
 	checking: null,
+	slipped: null,
 	forms: {},
 	lookingBack: {},
 	notToday: null,
@@ -113,6 +124,11 @@ const TAKE_OVER_LOCK = 'nudge_take_over'
 const CLAIM_WAIT_MS = 1000
 /** Another tab that went less than this long ago may only be reloading. */
 const RELOAD_MS = 1500
+/**
+ * Without locks, a tab that never said it was closing may still be open. Phones close tabs without
+ * a word, though, so after this long it's most likely gone.
+ */
+const SURELY_GONE_MS = 7 * 24 * 60 * 60_000
 
 const MOMENTS = new Set<Screen>(['done', 'enough', 'isThatAll', 'failed', 'why'])
 const A_MOMENT_MS = 60 * 60_000
@@ -120,6 +136,8 @@ const A_MOMENT_MS = 60 * 60_000
 let kept = NOTHING_KEPT
 let tabId = ''
 let isOpen = false
+/** True once this page is closing for good, rather than being put by for the Back button. */
+let isClosing = false
 const listeners = new Set<() => void>()
 
 /** Storage can be full or blocked. Everything still works then, until the page is closed. */
@@ -191,16 +209,16 @@ export function storable(all: Kept): Kept {
 }
 
 const forget = (id: string) => attempt(() => localStorage.removeItem(PREFIX + id), undefined)
-const write = (id: string, all: Kept, leftAt?: number) =>
+const write = (id: string, all: Kept, leftAt?: number, isClosed?: boolean) =>
 	isEmpty(all)
 		? forget(id)
 		: attempt(
-				() => localStorage.setItem(PREFIX + id, JSON.stringify({ ...all, leftAt })),
+				() => localStorage.setItem(PREFIX + id, JSON.stringify({ ...all, leftAt, isClosed })),
 				undefined,
 			)
 
 /** With the time, as it may be closing. The browser can say so before it says the page is hidden. */
-const store = () => tabId && write(tabId, storable(kept), Date.now())
+const store = () => tabId && write(tabId, storable(kept), Date.now(), isClosing || undefined)
 
 /** Takes back whatever was stored the last time this page was hidden. What's on the screen stays. */
 export const forgetStored = () => tabId && forget(tabId)
@@ -226,13 +244,20 @@ export function onKept(tell: () => void) {
 	return () => void listeners.delete(tell)
 }
 
-function readStored(id: string): { all: Kept; leftAt: number } | null {
+interface Stored {
+	all: Kept
+	leftAt: number
+	/** It said it was closing for good, or reloading. */
+	isClosed: boolean
+}
+
+function readStored(id: string): Stored | null {
 	return attempt(() => {
 		const stored = JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null')
 		if (!stored) return null
-		const { leftAt = 0, undid = null, ...all } = stored
+		const { leftAt = 0, isClosed = false, undid = null, ...all } = stored
 		// Before an undo could be of several, this was just the one.
-		return { all: { ...NOTHING_KEPT, ...all, undid: undid && [undid].flat() }, leftAt }
+		return { all: { ...NOTHING_KEPT, ...all, undid: undid && [undid].flat() }, leftAt, isClosed }
 	}, null)
 }
 
@@ -275,6 +300,7 @@ export function takeIn(mine: Kept, theirs: Kept): { mine: Kept; left: Kept } {
 			screen: mine.screen ?? (wasPuttingRight ? 'checking' : screen),
 			checking: mine.checking ?? (wasPuttingRight ? theirs.checking : null),
 			justDid: mine.justDid ?? theirs.justDid,
+			slipped: mine.justDid ? mine.slipped : theirs.slipped,
 			undid: mine.undid ?? theirs.undid,
 			notToday: mine.notToday ?? theirs.notToday,
 			...(isLeft
@@ -315,32 +341,39 @@ const storedIds = () =>
 		.filter((key) => key.startsWith(PREFIX))
 		.map((key) => key.slice(PREFIX.length))
 
-/** Takes over what closed tabs left behind, one tab at a time so that it's only taken once. */
+/** Whether the tab with this id has gone. Without locks, all there is to go by is what it stored. */
+async function hasGone(id: string): Promise<boolean> {
+	if (!navigator.locks) {
+		const stored = readStored(id)
+		return !stored || stored.isClosed || Date.now() - stored.leftAt > SURELY_GONE_MS
+	}
+	const { held = [], pending = [] } = await navigator.locks.query()
+	return ![...held, ...pending].some(({ name }) => name === LOCK_PREFIX + id)
+}
+
+/** Takes over what closed tabs left behind. */
 async function takeOver() {
-	if (!storedIds().some((id) => id !== tabId)) return
-	await navigator.locks.request(TAKE_OVER_LOCK, async () => {
-		for (const id of storedIds()) {
-			if (id === tabId) continue
-			const leftAt = readStored(id)?.leftAt ?? 0
-			// One that went after this page opened is most likely reloading, however long that takes.
-			// If it was closed, the next page to open picks it up.
-			if (leftAt > performance.timeOrigin) continue
-			const wait = leftAt + RELOAD_MS - Date.now()
-			if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(wait, RELOAD_MS)))
-			const { held = [], pending = [] } = await navigator.locks.query()
-			if ([...held, ...pending].some(({ name }) => name === LOCK_PREFIX + id)) continue
-			const theirs = readStored(id)?.all
-			if (!theirs) {
-				forget(id)
-				continue
-			}
-			const { mine, left } = takeIn(kept, theirs)
-			// Only with what was stored already. Anything typed here since waits like the rest.
-			write(tabId, takeIn(readStored(tabId)?.all ?? NOTHING_KEPT, theirs).mine)
-			write(id, left)
-			show(mine)
+	for (const id of storedIds()) {
+		if (id === tabId) continue
+		const leftAt = readStored(id)?.leftAt ?? 0
+		// One that went after this page opened is most likely reloading, however long that takes.
+		// If it was closed, the next page to open picks it up.
+		if (leftAt > performance.timeOrigin) continue
+		const wait = leftAt + RELOAD_MS - Date.now()
+		if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(wait, RELOAD_MS)))
+		if (!(await hasGone(id))) continue
+		// From here on there's no waiting, so that without locks another tab can hardly get in between.
+		const theirs = readStored(id)?.all
+		if (!theirs) {
+			forget(id)
+			continue
 		}
-	})
+		const { mine, left } = takeIn(kept, theirs)
+		// Only with what was stored already. Anything typed here since waits like the rest.
+		write(tabId, takeIn(readStored(tabId)?.all ?? NOTHING_KEPT, theirs).mine, Date.now())
+		write(id, left, leftAt, true)
+		show(mine)
+	}
 }
 
 /** Brings back what this tab had before a reload, then what closed tabs left. Once per load. */
@@ -351,6 +384,8 @@ export function openKept() {
 	const stored = tabId ? readStored(tabId) : null
 	if (stored) {
 		const { all, leftAt } = stored
+		// It was only reloading, so no other tab should take this.
+		write(tabId, all, leftAt)
 		// "Done." is for a moment, not for tomorrow morning.
 		const isOver = MOMENTS.has(all.screen) && Date.now() - leftAt > A_MOMENT_MS
 		show({
@@ -362,11 +397,27 @@ export function openKept() {
 	}
 	if (!tabId) startAsNew()
 
-	window.addEventListener('pagehide', store)
+	window.addEventListener('pagehide', ({ persisted }) => {
+		isClosing = !persisted
+		store()
+	})
+	window.addEventListener('pageshow', () => {
+		isClosing = false
+	})
 	document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'hidden') store()
 	})
-	if (!navigator.locks) return
+	// Nothing to take is the usual case, and needs no waiting.
+	const takeTurn = async () => {
+		if (!storedIds().some((id) => id !== tabId)) return
+		// One tab at a time, so that it's only taken once.
+		if (navigator.locks) await navigator.locks.request(TAKE_OVER_LOCK, takeOver)
+		else await takeOver()
+	}
+	if (!navigator.locks) {
+		void takeTurn().catch(() => {})
+		return
+	}
 	void claim(tabId)
 		.then((isOurs) => {
 			if (isOurs) return
@@ -374,7 +425,7 @@ export function openKept() {
 			startAsNew()
 			return claim(tabId)
 		})
-		.then(takeOver)
+		.then(takeTurn)
 		.catch(() => {})
 }
 
@@ -385,6 +436,7 @@ export function forgetAnswers() {
 		forms: {},
 		lookingBack: {},
 		checking: null,
+		slipped: null,
 		justDid: null,
 		undid: null,
 		about: null,

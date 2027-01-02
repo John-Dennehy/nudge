@@ -47,4 +47,4 @@ The box for new thoughts sat between the notes and the list, and nobody was told
 
 - A guessed day that was never picked can go by without anyone having agreed to it, just as before checking.
 - If a browser closes without saying so, as when a phone's battery dies, what was typed since the page was last hidden is lost.
-- On a browser without Web Locks, what a closed tab left isn't taken over.
+- On a browser without Web Locks, a tab is only known to have closed if it said so. One that a phone closed without a word is taken over after a week, as it could still be open until then.

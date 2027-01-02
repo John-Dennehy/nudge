@@ -1,5 +1,26 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Kept, NOTHING_KEPT, storable, takeIn, withoutWords } from './keptHere'
+
+/** What each page listens for goes with it, as it would if it were a page of its own. */
+const listening: (() => void)[] = []
+const closePages = () => {
+	for (const stop of listening.splice(0)) stop()
+}
+beforeEach(() => {
+	for (const target of [window, document]) {
+		const listen = target.addEventListener.bind(target)
+		vi.spyOn(target, 'addEventListener').mockImplementation(
+			(type: string, work: EventListenerOrEventListenerObject) => {
+				listen(type, work)
+				listening.push(() => target.removeEventListener(type, work))
+			},
+		)
+	}
+})
+afterEach(() => {
+	closePages()
+	vi.restoreAllMocks()
+})
 
 const kept = (some: Partial<Kept>): Kept => ({ ...NOTHING_KEPT, ...some })
 const form = (typed: Record<string, string>) => ({
@@ -74,7 +95,12 @@ describe('taking over what a closed tab left', () => {
 
 	it('takes their undo, unless there’s one here, and never their “Done.” screen', () => {
 		const justDid = (goalId: string) => ({ goalId, did: ['e1'], at: 1, steps: [], forms: {} })
-		const theirs = kept({ screen: 'done', about: 'g1', justDid: justDid('g1') })
+		const checking = { screens: [['g1']], fixing: null, again: [], answered: [] }
+		const slipped = { goalId: 'g1', checking, depth: 1 }
+		const theirs = kept({ screen: 'done', about: 'g1', justDid: justDid('g1'), slipped })
+		// Where an undo goes back to belongs with what it undoes.
+		expect(takeIn(NOTHING_KEPT, theirs).mine.slipped).toEqual(slipped)
+		expect(takeIn(kept({ justDid: justDid('g2') }), theirs).mine.slipped).toBeNull()
 		expect(takeIn(NOTHING_KEPT, theirs).mine).toMatchObject({
 			screen: null,
 			justDid: justDid('g1'),
@@ -185,5 +211,60 @@ describe('in the browser', () => {
 		expect(keptNow().thought).toBe('')
 		expect(stored()).not.toMatch(/ring Jo|buy milk/)
 		isHidden(false)
+	})
+})
+
+describe('what another tab left half typed, on a browser without Web Locks', () => {
+	const WEEK = 7 * 24 * 60 * 60_000
+	beforeEach(() => {
+		vi.useFakeTimers()
+		expect(navigator.locks).toBeUndefined()
+	})
+
+	/** Another page, a minute later: its own tab, or the same one reloaded. */
+	const nextPage = async ({ isReload = false, later = 60_000 } = {}) => {
+		vi.setSystemTime(Date.now() + later)
+		Object.defineProperty(performance, 'timeOrigin', { value: Date.now(), configurable: true })
+		if (!isReload) sessionStorage.clear()
+		closePages()
+		vi.resetModules()
+		const page = await import('./keptHere')
+		page.openKept()
+		await vi.advanceTimersByTimeAsync(2000)
+		return page
+	}
+	const typing = async (words: string) => {
+		const page = await nextPage()
+		page.keep(() => ({ thought: words, screen: 'typing' }), { isTyping: true })
+		return page
+	}
+	/** Only for the page that's open now: those before it are gone. */
+	const leave = (persisted: boolean) =>
+		window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }))
+
+	it('is picked up by the next one to open, once', async () => {
+		await typing('ring Jo about')
+		leave(false)
+		const next = await nextPage()
+		expect(next.keptNow()).toMatchObject({ thought: 'ring Jo about', screen: 'typing' })
+		expect((await nextPage()).keptNow().thought).toBe('')
+	})
+
+	it('stays with a tab that may still be open, until a week has gone by', async () => {
+		await typing('ring Jo about')
+		// Put by for the Back button, or hidden and then closed by the phone without a word.
+		leave(true)
+		expect((await nextPage()).keptNow().thought).toBe('')
+		expect((await nextPage({ later: WEEK })).keptNow().thought).toBe('ring Jo about')
+	})
+
+	it('stays with the same tab after a reload, though others open then', async () => {
+		await typing('ring Jo about')
+		leave(false)
+		const tab = sessionStorage.getItem('nudge_tab_v1') ?? ''
+		expect((await nextPage({ isReload: true })).keptNow().thought).toBe('ring Jo about')
+		expect((await nextPage()).keptNow().thought).toBe('')
+		sessionStorage.setItem('nudge_tab_v1', tab)
+		expect((await nextPage({ isReload: true })).keptNow().thought).toBe('ring Jo about')
 	})
 })

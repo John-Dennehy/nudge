@@ -28,3 +28,12 @@ it('stays out of the way when nothing was changed', () => {
 	rerender(<SavingNote saving="saved" />)
 	expect(note()).toHaveClass('opacity-0')
 })
+
+it('shows that it’s saved once trouble that was said elsewhere is over', () => {
+	const { rerender } = render(<SavingNote saving={null} />)
+	rerender(<SavingNote saving="saved" />)
+	expect(note()).toHaveTextContent('Saved')
+	expect(note()).not.toHaveClass('opacity-0')
+	act(() => void vi.advanceTimersByTime(3000))
+	expect(note()).toHaveClass('opacity-0')
+})

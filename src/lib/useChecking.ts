@@ -22,14 +22,6 @@ interface Options {
 	now: Date
 }
 
-/** Where someone was when they did something that could be undone. */
-interface Slipped {
-	goalId: string
-	checking: Checking
-	/** How many steps back home was from there. */
-	depth: number
-}
-
 /** The first screen with anything to show on it, leaving out what has gone or been checked. */
 function screenIn(checking: Checking | null, state: NudgeState) {
 	for (const [place, ids] of (checking?.screens ?? []).entries()) {
@@ -47,10 +39,8 @@ function screenIn(checking: Checking | null, state: NudgeState) {
 export function useChecking(options: Options) {
 	const { journal, undoing, changing, isSetAside, swapScreen, announce, now } = options
 	const { state, stateNow, dispatch } = journal
-	const { checking, screen: shownScreen } = useKept()
+	const { checking, slipped, screen: shownScreen } = useKept()
 	const [news, setNews] = useState('')
-	/** Where they were when they took something off here, or made it a quick task, to go back to. */
-	const [slipped, setSlipped] = useState<Slipped | null>(null)
 	const slip = undoing.slip?.goalId === slipped?.goalId ? undoing.slip : null
 	/** Why "Yes" to what they typed led back to the form. */
 	const [problem, setProblem] = useState<string | null>(null)
@@ -160,7 +150,7 @@ export function useChecking(options: Options) {
 	}
 
 	const slippedAt = (goalId: string, checking: Checking | null, depth: number) =>
-		setSlipped(checking && { goalId, checking, depth })
+		keep(() => ({ slipped: checking && { goalId, checking, depth } }))
 
 	const start = (screens: string[][]) => {
 		setNews('')
@@ -289,7 +279,7 @@ export function useChecking(options: Options) {
 			if (!result.ok) return setNews(result.message)
 			announce(result.words)
 			const next = show({ ...slipped.checking, fixing: null, again: [result.goalId] })
-			setSlipped(null)
+			keep(() => ({ slipped: null }))
 			if (next) steps.returnTo({ place: next.place, fixing: null }, slipped.depth)
 		},
 

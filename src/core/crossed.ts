@@ -1,3 +1,4 @@
+import { againFrom, type LetGoIds } from './addedAgain'
 import { type Change, type Command, type DecideContext, decide } from './decide'
 import { isNotForAList, saysPlainly } from './distress'
 import { apply, isOpen, listGoals } from './journal'
@@ -18,6 +19,13 @@ export interface LeftOut {
 	goalId: string | null
 	title: string
 	change: Change
+	/**
+	 * The parts that didn't go in, when `change` has everything they ever said about it as well. That's
+	 * all there, so that adding it again brings back the whole of it.
+	 */
+	typed?: Typed[]
+	/** What it was, if it's gone. */
+	was?: string
 	note?: string
 	/** What the same parts say instead. */
 	instead: Change
@@ -71,6 +79,12 @@ const asChange = (goal: Goal, parts: readonly Typed[]): Change => {
 
 const NOTHING: Change = { patch: {} }
 
+/** The parts a change says anything about. */
+const partsIn = ({ title, kind, pace, patch }: Change): Typed[] => {
+	const all = { title, kind, pace, ...patch }
+	return TYPED.filter((part) => all[part] !== undefined)
+}
+
 /**
  * Something that's gone, to add again: everything the person ever gave it that the kind they want
  * has a place for, with what they've typed since on top.
@@ -86,9 +100,12 @@ export function withWhatTheyGave(goal: Goal, change: Change): LeftOut {
 		// The first thing to do is often only its name again, and the name can change.
 		partOf(goal, part) !== goal.title
 	const before = asChange(goal, TYPED.filter(isGiven))
+	const now = partsIn(change)
 	return {
 		goalId: null,
 		title: goal.title,
+		was: goal.id,
+		...(now.length ? { typed: now } : {}),
 		change: {
 			...before,
 			...(typed.title && { title: typed.title }),
@@ -176,7 +193,7 @@ function afterRefusedUndo(
 	})
 	const alone = (change: Change): LeftOut => ({
 		...{ goalId: null, title: change.title ?? '', change: { ...change, kind: 'task' } },
-		...{ instead: NOTHING, nowhere: 'undo' },
+		...{ instead: NOTHING, nowhere: 'undo', was: goalId },
 	})
 	if (was.parentId) {
 		const change = was.status === 'removed' && typedStep(latest(was), state.goals[was.parentId])
@@ -290,7 +307,8 @@ export function mendCrossing(
 		return decision.ok
 	}
 
-	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined) => {
+	/** `typed` is what didn't go in, when `parts` has more to add back along with it. */
+	const tell = (goal: Goal, parts: Typed[], now: Goal | undefined, typed = parts) => {
 		// The first thing to do is often only its name again.
 		const told = parts.filter((part) => part !== 'specific' || goal.smart.specific !== goal.title)
 		if (!told.length || saysPlainly(goal.title)) return
@@ -299,8 +317,11 @@ export function mendCrossing(
 		const as = told.includes('kind') ? goal : now
 		const fits = told.filter((part) => !isStillThere || hasRoomFor(as ?? goal, part))
 		const noRoom = told.filter((part) => !fits.includes(part))
+		const news = fits.filter((part) => typed.includes(part))
 		if (fits.length)
 			leftOut.push({
+				...(news.length && news.length < fits.length ? { typed: news } : {}),
+				...(isStillThere ? {} : { was: goal.id }),
 				goalId: isStillThere ? now.id : null,
 				title: isStillThere ? now.title : goal.title,
 				change: asChange(goal, fits),
@@ -324,7 +345,13 @@ export function mendCrossing(
 		const was = whatItWas(goal.id, side, before)
 		const found = sameThing(goal.id, side, state)
 		const now = found?.status === 'removed' ? undefined : found
-		const all = TYPED.filter((part) => isTheirs(goal, part) && partOf(goal, part) !== null)
+		// Nudge never renames anything, so another name than before is theirs, even if the rest isn't.
+		const then = before.goals[goal.id]
+		const isRenamed = then !== undefined && then.title !== goal.title
+		const all = TYPED.filter(
+			(part) =>
+				(isTheirs(goal, part) || (part === 'title' && isRenamed)) && partOf(goal, part) !== null,
+		)
 		const typed = all.filter((part) => {
 			const words = partOf(goal, part)
 			// Older steps don't say what was guessed, so a new one counts as all Nudge's own.
@@ -351,7 +378,7 @@ export function mendCrossing(
 		const there = state.goals[goal.id]
 		const goesWithResult = isNewResult(goal) && (!there || there.status === 'removed')
 		// If it's added again it starts afresh, so everything they said about it goes too.
-		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now)
+		if (!goesWithResult && typed.some((part) => part !== 'kind')) tell(goal, all, now, typed)
 	}
 
 	/** A result that's put back says what was changed on the other side since, too. */
@@ -476,46 +503,114 @@ export function mendCrossing(
 	return { events, leftOut }
 }
 
-/** What of it isn't on the list. The rest may have been added since, here or in another tab. */
+/** The thing itself, if it's still on the list, even as another kind of thing. Never by its name. */
+function stillThere({ goalId }: LeftOut, state: NudgeState): Goal | undefined {
+	const there = goalId ? sameThing(goalId, state, state) : undefined
+	return there && isOpen(there) ? there : undefined
+}
+
+const nameOf = ({ title, change }: LeftOut) => change.title ?? title
+
+const isSameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase()
+
+/** Whatever is on the list under its name: most likely they've added it again by hand. */
+const calledThat = (left: LeftOut, state: NudgeState) =>
+	listGoals(state, isOpen).filter((goal) => isSameName(goal.title, nameOf(left)))
+
+/**
+ * What of it isn't on the list. The rest may have been added since, here or in another tab. While the
+ * thing itself is gone, that's only what they'd just typed, as the rest goes back with it. If they've
+ * added it by hand, it's whatever else they'd said, too.
+ */
 export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | 'step')[] {
 	const { title, kind, pace, patch } = left.change
-	const typed = { title, kind, pace, ...patch }
-	const name = title ?? left.title
-	const there = left.goalId
-		? sameThing(left.goalId, state, state)
-		: listGoals(state, isOpen).find((goal) => goal.title === name)
-	const isMissing = (part: Typed) =>
-		typed[part] !== undefined && (!there || partOf(there, part) !== typed[part])
-	const isNoteKept = Object.values(state.goals).some(
+	const said = { title, kind, pace, ...patch }
+	const isNews = (part: Typed) => left.typed?.includes(part) ?? true
+	const goals = Object.values(state.goals)
+	const isNoteKept = goals.some(
 		(goal) => goal.title === left.title && goal.reflection?.note?.includes(left.note ?? ''),
 	)
 	const step = left.step?.title
-	const isStepThere =
-		there && Object.values(state.goals).some((g) => g.parentId === there.id && g.title === step)
-	return [
-		...TYPED.filter(isMissing),
-		...(step && !isStepThere ? ['step' as const] : []),
-		...(left.note && !isNoteKept ? ['note' as const] : []),
-	]
+	const missingFrom = (there?: Goal) => {
+		const isMissing = (part: Typed) =>
+			said[part] !== undefined &&
+			(there
+				? partOf(there, part) !== said[part] &&
+					(isNews(part) || part !== 'kind') &&
+					(part !== 'title' || left.goalId !== null)
+				: isNews(part))
+		const isStepThere = there && goals.some((g) => g.parentId === there.id && g.title === step)
+		return [
+			...TYPED.filter(isMissing),
+			...(step && !isStepThere ? ['step' as const] : []),
+			...(left.note && !isNoteKept ? ['note' as const] : []),
+		]
+	}
+	if (left.goalId) return missingFrom(sameThing(left.goalId, state, state))
+	// With more than one of that name, the one that has most of it. A step belongs to something else.
+	const [least] = calledThat(left, state)
+		.filter(({ parentId }) => !parentId)
+		.map(missingFrom)
+		.sort((a, b) => a.length - b.length)
+	return least ?? missingFrom()
 }
+
+/** Whether there's more to go back with it than `missing`, which is what the person is shown. */
+export const hasMore = ({ goalId, nowhere, change }: LeftOut, missing: readonly string[]) =>
+	!goalId &&
+	nowhere !== 'noRoom' &&
+	partsIn(change).some((part) => !['title', 'kind', ...missing].includes(part))
+
+/**
+ * What the thing itself says now in the same places, if it's still there. That's what using these
+ * words instead would take away. It can have changed since they lost their place.
+ */
+export function saidInstead(left: LeftOut, state: NudgeState): Change | null {
+	const there = stillThere(left, state)
+	return there ? asChange(there, partsIn(left.change)) : null
+}
+
+/** What they've said about it that goes if it becomes this kind of thing, which has no place for it. */
+export function goesWithKind(left: LeftOut, state: NudgeState): Change {
+	const there = stillThere(left, state)
+	const { kind } = left.change
+	if (!there || !kind || kind === kindOf(there)) return NOTHING
+	const given = partsIn(left.change)
+	const goes = (part: Typed) =>
+		// The first thing to do always goes along, as the first step of something bigger.
+		part !== 'specific' &&
+		!given.includes(part) &&
+		isTheirs(there, part) &&
+		partOf(there, part) !== null &&
+		!hasRoomFor({ ...there, kind }, part)
+	return asChange(there, TYPED.filter(goes))
+}
+
+/** Whether adding it again makes a second thing with the same name. */
+export const makesASecond = (left: LeftOut, state: NudgeState) =>
+	left.nowhere !== 'noRoom' && !stillThere(left, state) && calledThat(left, state).length > 0
 
 /**
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
  * has words, with nowhere on the list for them.
  */
 export function addAgain(
-	{ goalId, title, change, nowhere, step }: LeftOut,
+	left: LeftOut,
 	state: NudgeState,
 	now: Date,
+	letGo: LetGoIds = new Set(),
 ): Command | null {
+	const { goalId, change, nowhere, step } = left
 	if (nowhere === 'noRoom') return null
-	// It may have become another kind of thing since, or gone.
-	const there = goalId ? sameThing(goalId, state, state) : undefined
-	if (there && isOpen(there)) return { type: 'edit', goalId: there.id, ...change }
+	// Something else with the same name is never touched. Two of them are easy to see and put right, and
+	// words written over are gone.
+	const there = stillThere(left, state)
+	if (there) return { type: 'edit', goalId: there.id, ...change }
 	const { dueAt, ...patch } = change.patch
 	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
-	const name = change.title ?? title
-	const kind = change.kind ?? guessKind(name).kind
+	const name = nameOf(left)
+	// Only a long-term goal has a pace, whatever the name sounds like.
+	const kind = change.kind ?? (change.pace ? 'goal' : guessKind(name).kind)
 	const { specific, minutes, ...shared } = patch
 	const draft: Draft = {
 		title: name,
@@ -531,7 +626,9 @@ export function addAgain(
 		isOrdinary: true,
 		distress: null,
 	}
-	return { type: 'dump', text: '', drafts: [draft] }
+	// One from before a release may not say what it was.
+	const again = againFrom(left.was ?? goalId, left, state, letGo)
+	return { type: 'dump', text: '', drafts: [draft], again }
 }
 
 /** What a new one has no place for until it's there: its pace, and the rest of what they said about a step. */

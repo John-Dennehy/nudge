@@ -106,8 +106,9 @@ const nextStepFor = ({ parentId }: Goal, state: NudgeState): Goal | undefined =>
 		? openSteps(state.goals, parentId).find((step) => !isNotForAList(step, state))
 		: undefined
 
-/** One they've started, or chose themselves, so it isn't Nudge's to swap for another. */
-const isTheirStep = ({ startedAt, source }: Goal) => startedAt !== null || source !== 'step'
+/** One they've started, named or chose themselves, so it isn't Nudge's to swap for another. */
+const isTheirStep = ({ startedAt, source, guesses }: Goal) =>
+	startedAt !== null || source !== 'step' || (guesses !== null && !guesses.specific)
 
 /**
  * One different way to do it, leaving out any that failed before. For a step, it's another way to do

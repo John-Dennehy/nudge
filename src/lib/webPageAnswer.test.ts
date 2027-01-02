@@ -76,8 +76,9 @@ it.each([
 	expect(calls).toBe(2)
 	expect(list).toEqual([])
 
+	// It leaves longer each time.
 	instead = null
-	await act(() => vi.advanceTimersByTimeAsync(10_000))
+	await act(() => vi.advanceTimersByTimeAsync(20_000))
 	await waitFor(() => expect(tab.current.status).toBe('saved'))
 	expect(listGoals(tab.current.state).map((g) => g.title)).toEqual(['Call the bank'])
 	expect(new Set(list.map((e) => e.id)).size).toBe(list.length)
