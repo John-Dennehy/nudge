@@ -16,6 +16,10 @@ const MEANS_TO =
 const HURT = '(?:hang|shoot|drown|gas|stab|poison|starv|cutt?|burn|hurt|harm|injur|punish)'
 const MEDICINE =
 	'(?:pills|tablets|meds|paracetamol|ibuprofen|aspirin|codeine|insulin|antidepressants)'
+const ANY_MEDICINE = `(?:${MEDICINE}|pill|tablet|medication|medicines?|painkillers?|morphine)`
+/** Taking them, and not "them with coffee" or "them twice", which is only about when and how. */
+const TAKE_THEM =
+	'(?:take|swallow|get (?:to|at|hold of)|reach|use|do|overdose)(?: on)?(?: (?:them|any|it|more|too many|(?:all of|any of|too many of) them|them all|it all|anything|something(?: (?:silly|stupid|bad))?))?(?: (?:tonight|later|all|all at once|at once|again tonight))?$'
 const FAMILY = [
 	'mum|mam|mom|dad|mother|father|parents?|son|daughter|baby|brother|sister',
 	'husband|wife|partner|boyfriend|girlfriend',
@@ -222,6 +226,12 @@ export const COULD_BE_DANGER = [
 	'\\bod on\\b',
 	'(?:take|took|taken|taking|swallow|swallowed) (?:all|too many|loads of|a load of|the whole|every) (?:of )?(?:my |the |these |those )?(?:pills?|tablets?|meds|medication|paracetamol|sleeping)',
 	'sav(?:e|ed|ing) up (?:my |the |all )*(?:pills|tablets|meds|medication|paracetamol)',
+	// "get rid of my tablets so I don't take them", "hide the pills in case I take them"
+	`${ANY_MEDICINE} (?:\\w+ ){0,7}(?:so|where) (?:that )?i (?:dont|do not|wont|will not|cant|cannot|couldnt|never|am not able to|im not able to) (?:(?:just|try to|go and|end up) )?${TAKE_THEM}`,
+	`(?:get(?:ting)? rid of|throw\\w*|flush\\w*|bin|hid(?:e|ing)|lock\\w*|hand\\w*|giv(?:e|ing)) (?:\\w+ ){0,4}${ANY_MEDICINE} (?:\\w+ ){0,7}(?:so i dont$|(?:before|in case|or|otherwise|because|as) (?:i|ill|im) (?:(?:will|might|may|could|just|end up|going to|gonna|want to|do) ){0,2}${TAKE_THEM})`,
+	`${ANY_MEDICINE} (?:\\w+ ){0,7}(?:to (?:stop|keep)|stops?|stopping) (?:me|${SELF}) (?:from )?(?:taking|swallowing|using|overdosing)`,
+	`${ANY_MEDICINE} (?:\\w+ ){0,7}so (?:that )?(?:(?:i am|im) not|i (?:dont get|dont feel|wont be|wont get|cant be)) tempted`,
+	`(?:hid(?:e|ing)|keep|lock\\w*|get|take|put) (?:\\w+ ){0,3}${ANY_MEDICINE} (?:\\w+ ){0,3}(?:from|off) (?:me|${SELF})\\b`,
 	'(?:goodbye|suicide) (?:note|letter)',
 	'(?:my|a) (?:final|last) (?:note|letter)$',
 	'(?:note|letter|letters) (?:\\w+ ){0,3}for (?:when im (?:gone|dead)|after$)',
