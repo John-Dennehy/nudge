@@ -1,4 +1,5 @@
 import type { LeftOut } from '@/core/crossed'
+import { goalsIn, goalsMadeBy } from '@/core/journal'
 import type { NudgeEvent } from '@/core/types'
 import type { Copy, RightTo, Stored } from './putTogether'
 import { standsAlone } from './unsaved'
@@ -247,13 +248,26 @@ export function keepUnsaved(
 	const places = new Map(readUnsaved().map(({ event, n }) => [event.id, n]))
 	const held = new Set(places.keys())
 	const noRoom = new Set<string>()
-	return pending.flatMap((event, i) => {
-		if (held.has(event.id)) return []
+	const notStored: string[] = []
+	// A later change to something new may be small enough to fit when that wasn't. But if this page
+	// were closed, it would have nothing to go on, and nobody would ever see it.
+	const madeHereOnly = new Set<string>()
+	const needsRoom = (event: NudgeEvent) => goalsIn(event).some((id) => madeHereOnly.has(id))
+	const leave = (event: NudgeEvent) => {
+		notStored.push(event.id)
+		for (const id of goalsMadeBy(event)) madeHereOnly.add(id)
+	}
+	for (const [i, event] of pending.entries()) {
+		if (held.has(event.id)) continue
 		// One change can be in parts: another kind of thing is a new one, with the old one taken off.
 		// Half of that would show other tabs both, so it's all or none. They're all from one moment.
 		const parts = pending.filter(({ id, at }) => at === event.at && !held.has(id))
-		if (parts[0] === event && parts.length > 1 && !hasRoomFor(parts)) noRoom.add(event.at)
-		if (noRoom.has(event.at)) return [event.id]
+		if (parts[0] === event && (parts.some(needsRoom) || (parts.length > 1 && !hasRoomFor(parts))))
+			noRoom.add(event.at)
+		if (noRoom.has(event.at)) {
+			leave(event)
+			continue
+		}
 		const taken = [...places.values()]
 		// A smaller one made later may have had room when this didn't. It may need this one before it.
 		const after = pending.slice(i).find(({ id }) => places.has(id))
@@ -261,10 +275,10 @@ export function keepUnsaved(
 		const last = Math.max(0, ...taken.filter((n) => next === undefined || n < next))
 		const n = next === undefined ? last + 1 : (last + next) / 2
 		const entry: Unsaved = { n, event, rightTo: rightTo.get(event.id) }
-		if (!write(UNSAVED_PREFIX + event.id, entry)) return [event.id]
-		places.set(event.id, n)
-		return []
-	})
+		if (write(UNSAVED_PREFIX + event.id, entry)) places.set(event.id, n)
+		else leave(event)
+	}
+	return notStored
 }
 
 /**

@@ -46,7 +46,7 @@ const fromServer = (confirmed: NudgeEvent[], left: NudgeEvent[] = []) => ({
 	...{ seq: confirmed.length, confirmed, left },
 })
 const go = (...[mine, theirs, server]: [Here, Stored, ReturnType<typeof fromServer>?]) =>
-	putTogether(mine, theirs, new Map(), server)
+	putTogether(mine, theirs, new Map(), { now, newId: () => `id${++made}` }, server)
 /** What's typed about the plumber, where it ends up. */
 const saidOf = ({ next }: ReturnType<typeof putTogether>) =>
 	replay([...next.confirmed, ...next.pending]).goals[plumberId]?.smart.relevant

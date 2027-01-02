@@ -6,7 +6,7 @@ import { dropOldPicks, type Refused, safeReplay, standsAlone, unsavedOn } from '
 
 /**
  * Puts together what this tab has with what's in storage, and with the server's list when that has
- * just come. Nothing here reads or writes anything: useJournal.ts does that with what it returns.
+ * just come. Nothing here reads or writes anything, not even the time: useJournal.ts does all that.
  *
  * First every unsaved change goes in one group (`sortChanges`), and everything after goes by those.
  *
@@ -164,8 +164,14 @@ interface Sides {
 	theirs: NudgeEvent[]
 }
 
+/** What a new change needs, when something has to be put back. */
+export interface Making {
+	now: Date
+	newId: () => string
+}
+
 /** Puts back what the two sides would have lost in `after`, and lists what it can't. */
-function mend(after: NudgeEvent[], { before, mine, theirs }: Sides) {
+function mend(after: NudgeEvent[], { before, mine, theirs }: Sides, making: Making) {
 	const state = safeReplay(after)
 	return mendCrossing(
 		{
@@ -174,7 +180,7 @@ function mend(after: NudgeEvent[], { before, mine, theirs }: Sides) {
 			theirs: safeReplay(theirs),
 			after: state,
 		},
-		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(state) },
+		{ ...making, calibration: calibrate(state) },
 	)
 }
 
@@ -243,17 +249,29 @@ interface Mended {
 	isCompared: boolean
 }
 type Fits = (events: NudgeEvent[], onto: NudgeEvent[]) => NudgeEvent[]
+type PutRight = (events: NudgeEvent[], onto: NudgeEvent[], sides: Sides) => Mended
 
 /** `events` on top of `onto`, with what the two sides would have lost put back or listed. */
-function putRight(events: NudgeEvent[], onto: NudgeEvent[], fits: Fits, sides: Sides): Mended {
-	const kept = fits(events, onto)
-	const mended = mend([...onto, ...kept], sides)
-	return { events: [...kept, ...mended.events], leftOut: mended.leftOut, isCompared: true }
-}
+const puttingRight =
+	(fits: Fits, making: Making): PutRight =>
+	(events, onto, sides) => {
+		const kept = fits(events, onto)
+		const mended = mend([...onto, ...kept], sides, making)
+		return { events: [...kept, ...mended.events], leftOut: mended.leftOut, isCompared: true }
+	}
 
 /**
  * This tab's own changes, put right with what has been saved since. `place` is how much of the list
  * each had before. Those furthest behind go first, each time up to where the next ones are.
+ *
+ * For example, this tab has the list [dumped] and types why it matters, with no connection. A phone
+ * then saves another reason. They're compared like this. There's only room for one, so this tab's
+ * stays and the phone's is shown in the box:
+ *
+ *     before  [dumped]                    both had this
+ *     mine    [dumped, this tab's why]    with only what was done here
+ *     theirs  [dumped, the phone's why]   with only what was done there
+ *     after   [dumped, the phone's why, this tab's why]
  */
 function withNews(
 	here: Here,
@@ -261,6 +279,7 @@ function withNews(
 	groups: ReadonlyMap<string, Group>,
 	place: ReadonlyMap<string, number>,
 	fits: Fits,
+	putRight: PutRight,
 ): Mended {
 	const saved = idsOf(confirmed)
 	const isOwn = idsOf([...here.confirmed, ...here.pending])
@@ -290,7 +309,7 @@ function withNews(
 		const firstNews = onto.findIndex(({ id }) => !isOwn.has(id))
 		const isSavedByOld = ({ id }: NudgeEvent, at: number) =>
 			isByOld && at > firstNews && place.has(id)
-		const mended = putRight(events, onto, fits, {
+		const mended = putRight(events, onto, {
 			// Not what was saved after one that nobody else could see: that one now goes on top of it.
 			before: on(start, [...events.slice(0, firstToDo), ...events.filter(isAhead)]),
 			mine: on(start, events),
@@ -325,7 +344,7 @@ interface Others {
  * This tab's changes and then the other tabs'. Those had all that's stored when they were made, and
  * the list as far as each was put right with.
  */
-function withOtherTabs(mine: NudgeEvent[], others: Others, fits: Fits): Mended {
+function withOtherTabs(mine: NudgeEvent[], others: Others, putRight: PutRight): Mended {
 	const { confirmed, stored, theirs, lengthOf, isUnknown } = others
 	const lots = new Map<number, NudgeEvent[]>()
 	for (const event of theirs) {
@@ -345,7 +364,7 @@ function withOtherTabs(mine: NudgeEvent[], others: Others, fits: Fits): Mended {
 		const isTheirs = idsOf([...shared, ...lot])
 		const had = stored.filter(({ id }) => isTheirs.has(id))
 		const start = confirmed.slice(0, length)
-		const mended = putRight(inOrder(events, had), confirmed, fits, {
+		const mended = putRight(inOrder(events, had), confirmed, {
 			before: on(start, shared),
 			mine: on(confirmed, events),
 			theirs: on(start, had),
@@ -361,6 +380,7 @@ export function putTogether(
 	here: Here,
 	stored: Stored,
 	refused: Refused,
+	making: Making,
 	server?: Server,
 ): PutTogether {
 	const mark = stored.mark === undefined ? here.mark : stored.mark
@@ -394,6 +414,8 @@ export function putTogether(
 			),
 		)
 
+	const putRight = puttingRight(fits, making)
+
 	const placeOn = finder(confirmed)
 	const storedLength = placeOn(stored.confirmed.at(-1)?.id)
 	/** How much of the list a stored change has been put right with, by anyone. -1 if nobody knows. */
@@ -404,7 +426,7 @@ export function putTogether(
 		const place = rightTo === undefined ? confirmed.length : placeOn(rightTo)
 		return [id, Math.max(place, placeStored(id))]
 	}
-	const own = withNews(here, list, groups, new Map(here.pending.map(placeHere)), fits)
+	const own = withNews(here, list, groups, new Map(here.pending.map(placeHere)), fits, putRight)
 	const mine = own.events.filter(({ id }) => groups.get(id) !== 'let go')
 	const isUnknown = mine.some(
 		({ id }) => here.onlyHere.has(id) && !stored.pending.some((e) => e.id === id),
@@ -414,7 +436,7 @@ export function putTogether(
 		return place < 0 ? confirmed.length : lengthWith(event, confirmed, place)
 	}
 	const others = { confirmed, stored: stored.pending, theirs, lengthOf, isUnknown }
-	const both = withOtherTabs(mine, others, fits)
+	const both = withOtherTabs(mine, others, putRight)
 	const pending = fits([...goingBack, ...both.events, ...left], confirmed)
 
 	const stays = idsOf(pending)

@@ -93,6 +93,13 @@ export function goalsIn(event: NudgeEvent): string[] {
 	return [...event.goals.map(({ id }) => id), ...before.filter((id) => id !== undefined)]
 }
 
+/** Every goal that's only there because of this change. */
+export function goalsMadeBy(event: NudgeEvent): string[] {
+	if ('goals' in event) return event.goals.map(({ id }) => id)
+	if (event.type === 'answered') return event.effect.kind === 'step' ? [event.effect.step.id] : []
+	return event.type === 'reflected' && event.retry ? [event.retry.id] : []
+}
+
 /** Those, and every other goal it makes, goes by or takes away. */
 export function everyGoalIn(event: NudgeEvent): string[] {
 	const more = {

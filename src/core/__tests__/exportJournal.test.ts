@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportFileName, exportJournal } from '../exportJournal'
 import { replay } from '../journal'
+import { KIND_NAMES } from '../kinds'
 import type { NudgeEvent } from '../types'
 import { session } from './helpers'
 
@@ -25,6 +26,27 @@ describe('exportJournal', () => {
 	it('holds the first version’s tasks as they were', () => {
 		const old = [{ title: 'Post the parcel', state: 'Done' }]
 		expect(exportJournal([], NOW, old).firstVersionTasks).toEqual(old)
+	})
+
+	it('holds words that are on no list, under the names Nudge shows', () => {
+		const left = {
+			...{ goalId: null, title: 'Call the bank', nowhere: 'removed' as const },
+			change: { kind: 'task' as const, patch: { relevant: 'Charged twice', minutes: 5 } },
+			...{ instead: { patch: {} }, note: 'Ask for Jo' },
+			step: { title: 'Find the card', patch: {} },
+		}
+		expect(exportJournal([], NOW, [], [left]).notOnTheList).toEqual([
+			{
+				about: 'Call the bank',
+				typed: {
+					'Why it matters': 'Charged twice',
+					Minutes: 5,
+					'What kind of thing': KIND_NAMES.task,
+				},
+				firstStep: { 'What it is': 'Find the card' },
+				note: 'Ask for Jo',
+			},
+		])
 	})
 
 	it('names the file by day', () => {

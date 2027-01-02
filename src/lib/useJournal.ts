@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { withRealDates } from '@/core/arranging'
 import { calibrate } from '@/core/calibration'
-import type { LeftOut } from '@/core/crossed'
+import { type LeftOut, notOnList } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
 import { CLOCK_SLACK_MS } from '@/core/limits'
 import { withoutNeverSaved } from '@/core/neverSaved'
@@ -148,7 +148,13 @@ export function useJournal() {
 			noticeOldTabs()
 			const here = ref.current
 			const stored = readCopy()
-			const { next, groups, ...done } = putTogether(here, stored, refused.current, server)
+			const { next, groups, ...done } = putTogether(
+				here,
+				stored,
+				refused.current,
+				{ now: new Date(), newId: () => crypto.randomUUID() },
+				server,
+			)
 			letGoOf(done.letGo)
 			if (done.isOtherList) {
 				show(next)
@@ -384,6 +390,11 @@ export function useJournal() {
 		sync()
 		return stateNow()
 	}, [stateNow, sync])
+	/** What's still in the box, in any tab. That's on no list, so a copy needs it as well. */
+	const inBox = useCallback(() => {
+		const now = stateNow()
+		return readLeftOut().filter((left) => notOnList(left, now).length)
+	}, [stateNow])
 	/** The names of what has changes that linking to another list would lose, in any tab by now. */
 	const goesIfLinked = useCallback(() => {
 		const unsaved = sync() ?? ref.current.pending
@@ -391,9 +402,9 @@ export function useJournal() {
 		// Opened with no connection, this tab may not have the list that another tab's change is about.
 		const nameOf = (id: string) => goals[id]?.title ?? 'Something you changed in another tab'
 		// What's still in the box goes too.
-		const inBox = readLeftOut().map(({ title }) => title)
-		return [...new Set([...goesWithList(unsaved).map(nameOf), ...inBox])]
-	}, [stateNow, sync])
+		const names = inBox().map(({ title }) => title)
+		return [...new Set([...goesWithList(unsaved).map(nameOf), ...names])]
+	}, [inBox, stateNow, sync])
 	const eventsNow = useCallback(() => [...ref.current.confirmed, ...ref.current.pending], [])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
 	const calibration = useMemo(() => calibrate(state), [state])
@@ -528,6 +539,7 @@ export function useJournal() {
 		stateNow,
 		latest,
 		goesIfLinked,
+		inBox,
 		events,
 		eventsNow,
 		calibration,

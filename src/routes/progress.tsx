@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { progressLines } from '@/components/QuietProgress'
 import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
@@ -42,7 +42,7 @@ function fullName(goal: Goal, state: NudgeState) {
 }
 
 function ProgressPage() {
-	const { state, events, calibration, gatherAll, goesIfLinked } = useJournal()
+	const { state, events, calibration, gatherAll, goesIfLinked, inBox, leftOut } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -150,19 +150,25 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices gatherAll={gatherAll} goesIfLinked={goesIfLinked} />
+			<Devices {...{ gatherAll, goesIfLinked, inBox, events, leftOut }} />
 		</div>
 	)
 }
 
-type DevicesProps = Pick<ReturnType<typeof useJournal>, 'gatherAll' | 'goesIfLinked'>
+type DevicesProps = Pick<
+	ReturnType<typeof useJournal>,
+	'gatherAll' | 'goesIfLinked' | 'inBox' | 'events' | 'leftOut'
+>
 
-function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
+function Devices({ gatherAll, goesIfLinked, inBox, events, leftOut }: DevicesProps) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
-	/** What they've been told would go if they link this device, as it isn't saved. */
+	/** What they've been told would go if they link this device. */
 	const [going, setGoing] = useState<string[]>([])
+	const question = useRef<HTMLDivElement>(null)
+	const linkButton = useRef<HTMLButtonElement>(null)
+	const codeInput = useRef<HTMLInputElement>(null)
 	const [confirming, setConfirming] = useState(false)
 	const [copying, setCopying] = useState(false)
 	const [copyNote, setCopyNote] = useState('')
@@ -200,12 +206,33 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 		setCode(answer)
 	}
 
+	/** Without leaving anyone who was on one of its buttons at the top of the page. */
+	const closeQuestion = () => {
+		if (question.current?.contains(document.activeElement)) linkButton.current?.focus()
+		setGoing([])
+	}
+
+	// Something can be saved, or come out of the box, while the question is open.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: looks again as the list or the box changes
+	useEffect(() => {
+		if (!going.length) return
+		const goes = goesIfLinked()
+		if (goes.length) setGoing((now) => (now.join('\n') === goes.join('\n') ? now : goes))
+		else {
+			closeQuestion()
+			setMessage('That’s all sorted now. Nothing would be lost, so you can link this device.')
+		}
+	}, [events, leftOut])
+
 	/** `told` is what they've said is fine to lose. Another tab may have changed more since. */
 	const join = async (told: string[] = []) => {
 		const goes = goesIfLinked()
 		const isToTell = goes.some((name) => !told.includes(name))
-		setGoing(isToTell ? goes : [])
-		if (isToTell) return
+		if (isToTell) {
+			setGoing(goes)
+			return
+		}
+		closeQuestion()
 		const result = await leaveSpace(() => joinWithCode({ data: { code: entered } }), {
 			takeUnsaved: true,
 		})
@@ -214,6 +241,7 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 			window.location.assign('/')
 		} else {
 			setMessage('That code didn’t work. Codes last 15 minutes and can be used once.')
+			codeInput.current?.focus()
 		}
 	}
 
@@ -231,11 +259,12 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 		setCopying(false)
 		if (!all) return
 		const old = firstVersionTasks()
-		if (all.events.length || old.length) {
+		const box = inBox()
+		if (all.events.length || old.length || box.length) {
 			const now = new Date()
 			downloadText(
 				exportFileName(now),
-				JSON.stringify(exportJournal(all.events, now, old), null, 2),
+				JSON.stringify(exportJournal(all.events, now, old, box), null, 2),
 			)
 			if (!all.complete) {
 				// Only what's in this browser: other devices may have saved more.
@@ -297,6 +326,7 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 				<div className="flex flex-col gap-2 sm:flex-row">
 					<input
 						id={inputId}
+						ref={codeInput}
 						value={entered}
 						onChange={(e) => {
 							setEntered(e.target.value)
@@ -307,7 +337,12 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 						className="min-h-11 flex-1 border-2 border-edge bg-paper px-4"
 						autoComplete="off"
 					/>
-					<button type="submit" className="btn-quiet" disabled={entered.trim().length < 3}>
+					<button
+						ref={linkButton}
+						type="submit"
+						className="btn-quiet"
+						disabled={entered.trim().length < 3}
+					>
 						Link this device
 					</button>
 				</div>
@@ -317,9 +352,10 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 					</p>
 				)}
 				{going.length > 0 && (
-					<div role="alert" className="space-y-3 pt-2">
+					<div ref={question} role="alert" className="space-y-3 pt-2">
 						<p className="font-bold">
-							Some changes here haven’t been saved yet. They can’t come along to the other list:
+							Linking would lose some changes you’ve made here. They can’t come along to the other
+							list:
 						</p>
 						<ul className="list-disc space-y-1 pl-5">
 							{going.map((name) => (
@@ -337,7 +373,7 @@ function Devices({ gatherAll, goesIfLinked }: DevicesProps) {
 							>
 								Link anyway
 							</button>
-							<button type="button" className="btn-ghost" onClick={() => setGoing([])}>
+							<button type="button" className="btn-ghost" onClick={closeQuestion}>
 								Not now
 							</button>
 						</div>

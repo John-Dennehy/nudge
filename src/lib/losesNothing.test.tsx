@@ -169,16 +169,19 @@ it('what’s left out stays so, even when storage won’t let go of it', async (
 	expect(JSON.parse(localStorage.getItem('nudge_left_out_v1') ?? '')).toHaveLength(1)
 })
 
-it('something made later that did have room waits for what it’s about', async () => {
+it('something made later that would have room waits for what it’s about', async () => {
 	const { server, room, one, two } = await twoTabs()
 	server.isDown = true
 	room.left = 270
 	await one.run(dump('buy milk'))
 	const milk = mine(one.now.journal.state).find(({ title }) => title === 'Buy milk')
 	await one.run(edit(milk?.id ?? '', { relevant: 'We’re out' }))
-	expect(unsavedKeys()).toHaveLength(1)
+	// On its own, it would stay in storage for good if this page were closed, and nobody would see it.
+	expect(unsavedKeys()).toEqual([])
+	expect(one.now.journal.isOnlyOnPage).toBe(true)
 	room.left = null
 	await pass(2 * MINUTE)
+	expect(unsavedKeys()).toHaveLength(2)
 	expect(mine(two.now.journal.state).map(({ smart }) => smart.relevant)).toContain('We’re out')
 })
 

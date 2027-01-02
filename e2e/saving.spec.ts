@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test'
 import { add, box, tipOut } from './tipOut'
@@ -295,15 +296,25 @@ test('linking says which unsaved changes would go first, and clears them from ev
 	const link = progress.getByRole('button', { name: 'Link this device' })
 	await link.click()
 	const told = progress.getByRole('alert')
-	await expect(told).toContainText('Some changes here haven’t been saved yet')
+	await expect(told).toContainText('Linking would lose some changes you’ve made here')
 	await expect(told.getByRole('listitem')).toHaveText(['Call the bank'])
 	await expectAccessible(progress)
 	await lookAt(progress, 'linking-unsaved')
 	const stored = () => progress.evaluate(() => JSON.stringify(localStorage))
 	await told.getByRole('button', { name: 'Not now' }).click()
 	await expect(told).toHaveCount(0)
+	await expect(link).toBeFocused()
 	expect(await stored()).toContain('charged twice')
 
+	const codeBox = progress.getByLabel('Have a code from another device?')
+	await codeBox.fill('wrong-code-11')
+	await link.click()
+	await told.getByRole('button', { name: 'Link anyway' }).click()
+	await expect(told).toContainText('That code didn’t work')
+	await expect(codeBox).toBeFocused()
+	expect(await stored()).toContain('charged twice')
+
+	await codeBox.fill(code)
 	await link.click()
 	await told.getByRole('button', { name: 'Link anyway' }).click()
 	for (const tab of [progress, page]) {
@@ -312,6 +323,66 @@ test('linking says which unsaved changes would go first, and clears them from ev
 		await expect(left(tab).getByRole('button')).toHaveCount(0)
 	}
 	expect(await stored()).not.toContain('charged twice')
+})
+
+test('“Download everything” has the words in the box, which linking would clear', async ({
+	page,
+	browser,
+}) => {
+	test.slow()
+	await page.goto('/')
+	await add(page, 'call the bank')
+	await add(page, 'buy milk')
+	await expect(saved(page)).toBeAttached()
+	const other = await linked(page, browser)
+	await list(other)
+		.getByRole('button', { name: /^Remove “?Call the bank/ })
+		.click()
+	await expect(saved(other)).toBeAttached()
+	await row(page, 'Call the bank').click()
+	await page.getByLabel('Why it matters').fill('The card was charged twice')
+	await page.getByRole('button', { name: 'Save' }).click()
+	await expect(left(page)).toContainText('The card was charged twice')
+
+	await page.goto('/progress')
+	await page.getByLabel('Have a code from another device?').fill('maple-otter-42')
+	await page.getByRole('button', { name: 'Link this device' }).click()
+	await expect(page.getByRole('alert').getByRole('listitem')).toHaveText(['Call the bank'])
+	await expect(page.getByRole('alert')).not.toContainText('saved')
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		page.getByRole('button', { name: 'Download everything' }).click(),
+	])
+	const file = JSON.parse(readFileSync(await download.path(), 'utf8'))
+	expect(file.notOnTheList).toMatchObject([
+		{ about: 'Call the bank', typed: { 'Why it matters': 'The card was charged twice' } },
+	])
+	expect(file.goals.map(({ title }: { title: string }) => title)).toEqual(['Buy milk'])
+})
+
+test('the question about linking goes once everything has saved', async ({ page, context }) => {
+	await page.goto('/')
+	await add(page, 'call the bank')
+	await expect(saved(page)).toBeAttached()
+	await fail(context)
+	await row(page, 'Call the bank').click()
+	await page.getByLabel('Why it matters').fill('The card was charged twice')
+	await page.getByRole('button', { name: 'Save' }).click()
+	await expect(status(page, /^Offline/)).toBeVisible()
+	await page.goto('/progress')
+	await page.getByLabel('Have a code from another device?').fill('maple-otter-42')
+	const link = page.getByRole('button', { name: 'Link this device' })
+	await link.click()
+	const told = page.getByRole('alert')
+	await expect(told.getByRole('listitem')).toHaveText(['Call the bank'])
+	await told.getByRole('button', { name: 'Not now' }).focus()
+
+	await context.unroute(SERVER_CALLS)
+	await page.evaluate(() => window.dispatchEvent(new Event('online')))
+	await expect(told).toContainText('Nothing would be lost')
+	await expect(told.getByRole('listitem')).toHaveCount(0)
+	await expect(link).toBeFocused()
+	await lookAt(page, 'linking-sorted')
 })
 
 test('“Undo” after “Forget this one” is still there after a reload', async ({ page }) => {
