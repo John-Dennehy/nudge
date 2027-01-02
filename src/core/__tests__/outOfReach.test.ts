@@ -125,14 +125,24 @@ describe('something dangerous, out of their own reach', () => {
 		'He’s threatening to hurt me, hide the knives so I’m safe',
 		'lock away anything i could use, i dont feel safe',
 		'ring mum and get her to take my pills away tonight im not safe',
+		'get the knives away from my husband',
+		'he knows where i live, hide the knives',
+		'hide the knives from him',
+		'lock the gun away from my ex',
+		'My ex is coming for me, he’s angry, hide the knives',
 	])('shows both sorts of help when it could be somebody else: %s', (words) => {
 		for (const typed of asTyped(words))
 			expect(setAside(typed).found.sort(), typed).toEqual(['abuse', 'danger'])
 	})
 
-	it.each(['give the tablets to my sister, im safe with her', 'hide the knives so im safe'])(
-		'shows only Samaritans when it’s nobody else: %s',
-		(typed) => expect(setAside(typed).found).toEqual(['danger']),
+	it.each([
+		'give the tablets to my sister, im safe with her',
+		'hide the knives so im safe',
+		'dont let me near the paracetamol tonight',
+		'don’t let me have my tablets',
+		'never let me be alone with the pills',
+	])('shows only Samaritans when it’s nobody else: %s', (typed) =>
+		expect(setAside(typed).found).toEqual(['danger']),
 	)
 
 	it('takes all of it off the list, and keeps what’s beside it', () => {

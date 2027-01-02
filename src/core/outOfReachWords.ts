@@ -186,6 +186,9 @@ export const NOT_SAFE = {
 		'not trust {me}',
 		'i … not have (?:them|it|any)',
 		'(?:keep|get) {me} away from',
+		'(?:not|never) let {me} … (?:anywhere )?near',
+		'(?:not|never) let {me} … (?:have|take|hold|get to|get at|get hold of|touch|reach|find)',
+		'(?:not|never) let {me} … be (?:alone|on my own|left) with',
 		'(?:not|never) leave {me} (?:with|(?:alone|on my own|by {self}) with)',
 	],
 }
@@ -206,6 +209,30 @@ export const BECAUSE_OF_SOMEONE = {
 	],
 }
 
+/** Who might be a danger to them. Not a son or a little brother, as that's as often a child. */
+const COULD_HURT =
+	'(?:my (?:(?!little|younger|baby)\\w+ )?(?:husband|wife|partner|boyfriend|girlfriend|bf|gf|ex|dad|mum|uncle|flatmate|housemate|brother)|him|her)'
+
+/** Enough by itself for a weapon that's being kept from someone: "hide the knives from my ex". */
+export const FROM_SOMEONE = {
+	'kept from him': [
+		`(?:hid\\w*|lock\\w*) * from ${COULD_HURT}`,
+		`away from ${COULD_HURT}`,
+		`out of (?:his|her) (?:reach|hands|sight)`,
+	],
+	'he could come, or hurt me': [
+		'{he} … (?:know|knows|found|finds) (?:out )?where (?:i|we) (?:live|am|are)',
+		'{he} (?:is|are|has been) … (?:coming (?:for|after) (?:me|us)|following me|stalking me|violent|kicking off)',
+	],
+}
+export const WEAPON =
+	/\b(?:(?:pen)?kni(?:fe|ves)|blades?|machetes?|(?<!glue |nerf |water |heat |staple |massage )guns?|shotguns?|rifles?|pistols?|ammo|bullets)\b/
+/** Only what's done to keep it from someone. "Give him the knives to sharpen" isn't. */
+export const KEPT_FROM = /\b(?:hid(?:e|es|ing|den)?|lock\w*|away|rid|out of|bury|bin|thr[oe]w\w*)\b/
+/** A surprise, or children: "hide the knife set from my husband until his birthday". */
+export const NOT_A_DANGER =
+	/\b(?:birthday|christmas|xmas|presents?|gifts?|surprise|anniversary|kids?|child\w*|toddlers?|baby|babies|little one|dog|cat)\b/
+
 /** What's after it can make it everyday: "so I don't take them twice". */
 export const GETTING_IT_RIGHT =
 	/^(?: \w+){0,3} (?:twice|double|by mistake|by accident|accidentally|wrong\w*|late(?! at)|early|too soon)\b/
@@ -215,6 +242,11 @@ export const ABOUT_SOMETHING_ELSE: [after: RegExp, comes: RegExp][] = [
 	[/\buse$/, /^ (?:it|them) (?:on|for|in)\b(?! (?:me|my ?self)\b)/],
 	[/\bsafer?$/, /^ to\b/],
 	[/\blow$/, /^ on\b/],
+	// "Don't let me take my tablets without food"
+	[
+		/\blet (?:me|my ?self) .*(?:have|take)$/,
+		/^(?: \w+){0,4} (?:without (?:food|water|eating)|on an empty stomach|with (?:food|alcohol|wine|coffee|milk|juice))\b/,
+	],
 	[/tempt\w*$/, /^ for\b/],
 	// "So I don't use the car". It's the thing itself, or what it's kept in, that counts.
 	[
