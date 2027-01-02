@@ -181,6 +181,23 @@ it('something made later that did have room waits for what it’s about', async 
 	expect(mine(two.now.journal.state).map(({ smart }) => smart.relevant)).toContain('We’re out')
 })
 
+it('words that had no room don’t go over newer ones that did, in a tab opened later', async () => {
+	const { server, room, one, two, goalId, ...shared } = await twoTabs()
+	server.isDown = true
+	room.left = 400
+	await one.run(edit(goalId, { relevant: 'The ceiling is dripping. '.repeat(20).trim() }))
+	expect(unsavedKeys()).toHaveLength(0)
+	await one.run(edit(goalId, { relevant: 'The floor is wet' }))
+	expect(unsavedKeys()).toHaveLength(1)
+	room.left = null
+	await pass(2 * MINUTE)
+	expect(unsavedKeys()).toHaveLength(2)
+	one.close()
+	two.close()
+	const later = await openTab({ room, ...shared })
+	expect(mine(later.now.journal.state)[0]?.smart.relevant).toBe('The floor is wet')
+})
+
 it('a change in two parts, with room for only one, isn’t two things in another tab', async () => {
 	const { server, room, one, two, goalId } = await twoTabs()
 	server.isDown = true
