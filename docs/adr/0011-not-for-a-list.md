@@ -19,7 +19,7 @@ Status: proposed (1 January 2027, [#75](https://github.com/John-Dennehy/nudge/is
 - **Help doesn't depend on spotting anything.** "Having a really hard time? Talk to someone" is at the foot of every page. It works without a connection once the page is open.
 - **It's read once.** `readDump` gives each thought its name, day, size and whether it's for a list. Nothing later looks again. If one that isn't for a list ever gets as far as being added, the whole entry is refused out loud, and the words stay in the box.
 - **Nothing goes without the panel.** That includes words from the first version's list. If the AI rewords something ordinary into one of these, the person's own words are used.
-- **Those words aren't saved, logged or sent.** They're gone once the panel closes. Everything else in the same entry is kept as normal.
+- **Those words aren't saved, logged or sent.** They're gone once the panel closes. It stays through a look at Progress, in memory only, so the numbers to ring don't go. Everything else in the same entry is kept as normal.
 - **Next to a danger to life, a few other things are left off too:** tablets, a knife, a letter. They could be part of it. The panel says so, and can put them back in the box.
 - **It's a list of phrases, so it gets things wrong both ways.** Every phrase from every review is in `showsThePanel.txt` or `ordinary.txt`, and the tests run both. "That's not what I meant" gives the words back, and the same words then go through as an ordinary thing.
 - **Plain statements don't go through the second time:** wanting to die, harming themselves or someone else, or how much of something would kill. The panel comes back with "Try putting it another way."

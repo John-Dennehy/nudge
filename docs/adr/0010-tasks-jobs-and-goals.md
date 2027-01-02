@@ -20,6 +20,7 @@ Everything was kept as the same kind of goal. "Get fit" became a 15-minute task 
 | On a note  | Yes                        | Only its step                    | Only its step                                    |
 - A step is a quick task with a `parentId`.
 - Where the rules can't tell, a bigger job starting with "Jot down what needs doing" is the modest guess, marked unsure.
+- First steps for something bigger go by the whole phrase (`src/core/playbooks.ts`), as they do for quick tasks ([ADR 13](0013-doing-it-and-undo.md)). One word of it isn't enough: "Write off the car" isn't writing. A phrase Nudge doesn't know gets the modest guess above, and so does anything sad.
 
 **What was guessed is recorded.** `guesses` lists each guessed part as `fair` or `unsure`. A part that isn't listed came from the person. A guessed date is never urgent, never counted as "more due today", and never hurries a step.
 

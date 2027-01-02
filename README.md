@@ -32,12 +32,17 @@ src/
 │   ├── ideas.ts          Hears each separate thing in a brain dump, with its day and reason
 │   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is
 │   ├── guess.ts          Fills in every part of a draft, and says which are guesses
-│   ├── playbooks.ts      Signs and first steps for bigger jobs and long-term goals
+│   ├── playbooks.ts      Finds the sign and first steps for something bigger, by its whole phrase
+│   ├── biggerJobs.ts     The bigger jobs it knows
+│   ├── longTermGoals.ts  The long-term goals it knows
+│   ├── playbook.ts       What each of those is made of
+│   ├── phraseParts.ts    The small parts that whole phrases are put together from
 │   ├── smallTasks.ts     Sizes for everyday quick tasks
 │   ├── taskHelp.ts       How to begin and end them, for whole phrases Nudge knows
 │   ├── steps.ts          Each next step of something bigger
 │   ├── cards.ts          "Is that all of it?"
 │   ├── begin.ts          Help to begin: the first movement, or something to say on a call
+│   ├── firstNames.ts     Names known in small letters, as in "text jo"
 │   ├── reaching.ts       Who's being called or messaged, and what could be said, if it's clear
 │   ├── onScreen.ts       What there is to show from starting something to stopping for now
 │   ├── contacts.ts       Numbers, addresses and links they typed, one tap to use
@@ -52,6 +57,8 @@ src/
 │   ├── otherWays.ts      A different way to do it, for whole phrases Nudge knows
 │   ├── waysOn.ts         The other ways there are, such as with music on or less of it
 │   ├── tone.ts           How to speak of what failed: everyday, not sure, urgent or sad
+│   ├── couldBeHeavy.ts   Everyday words for what could be very hard: "sign the papers"
+│   ├── theirThings.ts    Letting go of what belongs to someone close
 │   ├── ordinary.ts       The everyday words Nudge knows, as a word it doesn't could matter
 │   ├── clearWords.ts     Words that are sad or urgent by themselves
 │   ├── typedWords.ts     What they typed, before it got its shorter name
