@@ -5,7 +5,7 @@
 - **Look:** yellow `#ffd23f`, blue `#1f4fff`, near-black `#161616` and white, in Bricolage Grotesque. Tilted, scattered notes.
 - **How many notes:** 3 on a phone, 5 on a computer, 2 on a very small screen.
 - **Movement:** springy and quick. Anything that catches the eye happens once, never on repeat. With reduced motion on, nothing moves.
-- **Moving notes:** the notes are picked up and moved like paper, and the others make room. A finger rests on one first, so the page still scrolls. The arrow keys and "Change the order" do the same without dragging ([ADR 15](../adr/0015-putting-the-notes-in-order.md)).
+- **Moving notes:** the notes are picked up and moved like paper, and the others make room. A finger rests on one first, so the page still scrolls. "Change the order" does the same with single taps or the arrow keys ([ADR 15](../adr/0015-putting-the-notes-in-order.md)).
 - **Failing:** say it plainly, guess why only from what Nudge knows, offer another way, and let it be dropped. At most one thing ever sits above the notes ([ADR 14](../adr/0014-after-something-fails.md)).
 
 ## Components

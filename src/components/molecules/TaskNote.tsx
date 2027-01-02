@@ -1,4 +1,4 @@
-import type { AnimationEventHandler, KeyboardEventHandler } from 'react'
+import type { AnimationEventHandler } from 'react'
 import { type NoteColour, NoteSurface } from '@/components/atoms/NoteSurface'
 
 interface Props {
@@ -13,8 +13,6 @@ interface Props {
 	nudging?: boolean
 	onNudged?: AnimationEventHandler
 	isHeld?: boolean
-	/** For moving it with the arrow keys. */
-	onKeyDown?: KeyboardEventHandler
 	onStart: () => void
 }
 
@@ -40,7 +38,6 @@ export function TaskNote({
 	nudging = false,
 	onNudged,
 	isHeld,
-	onKeyDown,
 	onStart,
 }: Props) {
 	return (
@@ -49,8 +46,6 @@ export function TaskNote({
 			tilt={tilt}
 			isHeld={isHeld}
 			className={`can-be-held ${nudging ? 'motion-safe:animate-note-nudge' : ''}`}
-			aria-keyshortcuts={onKeyDown && 'ArrowUp ArrowDown'}
-			onKeyDown={onKeyDown}
 			onAnimationEnd={onNudged}
 			onClick={onStart}
 		>

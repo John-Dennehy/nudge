@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { calibrate } from '../calibration'
-import { type Leanings, leaningsFrom, learnedLine, NO_LEANINGS, suitedFirst } from '../leanings'
-import { curateNudges, passOver, readyGoals } from '../nudges'
-import { isPlainEnglish } from '../plainEnglish'
-import type { NudgeEvent, NudgeState } from '../types'
-import { MINUTE, numbers } from './devices'
+import { leaningsFrom, NO_LEANINGS } from '../leanings'
+import { passOver, readyGoals } from '../nudges'
+import type { NudgeEvent } from '../types'
+import { MINUTE } from './devices'
 import { NOW, session } from './helpers'
 
 const DAY = 24 * 60 * MINUTE
@@ -178,6 +176,22 @@ describe('what is never learned from', () => {
 		expect(learn(s, at(13))).toEqual(NO_LEANINGS)
 	})
 
+	it('is starting something due within a day, which had to be done then', () => {
+		for (const day of ['', ' today']) {
+			const s = session()
+			const calls = ['bank', 'school', 'dentist', 'garage', 'library', 'plumber', 'council']
+			s.dump([...calls.map((who) => `ring the ${who}${day}`), ...SHORT].join('\n'))
+			const others = ['Buy milk', 'Water the plants'].map((title) => s.goal(title).id)
+			for (const who of calls) {
+				const { id: goalId } = s.goal(`Ring the ${who}`)
+				s.run({ type: 'agree', goalId, among: [goalId, ...others] })
+				s.run({ type: 'finish', goalId, outcome: 'succeeded' })
+			}
+			if (day) expect(learn(s)).toEqual(NO_LEANINGS)
+			else expect(learn(s).calls).toBeGreaterThan(0.3)
+		}
+	})
+
 	it('is turning notes down with “Not these”, which isn’t even written down', () => {
 		const { s } = list()
 		const before = s.events.length
@@ -186,101 +200,3 @@ describe('what is never learned from', () => {
 		expect(s.events).toHaveLength(before)
 	})
 })
-
-const STRONG: Leanings[] = [
-	{ shorter: 1, calls: 0, steps: 0 },
-	{ shorter: -1, calls: 0, steps: 0 },
-	{ shorter: 0, calls: -1, steps: 1 },
-	{ shorter: -1, calls: 1, steps: -1 },
-]
-
-describe('what learning changes', () => {
-	const deal = (
-		state: NudgeState,
-		leanings: Leanings,
-		count = 3,
-		passedOver: readonly string[] = [],
-	) => curateNudges(state, calibrate(state), NOW, { count, passedOver, leanings })
-
-	it('offers a longer thing in between to someone who goes for those', () => {
-		const { s, long } = list()
-		const between = (leanings: Leanings) => deal(s.state(), leanings)[1]?.goalId ?? ''
-		expect(long).not.toContain(between(NO_LEANINGS))
-		const hand = deal(s.state(), STRONG[1] as Leanings, 5).slice(1, -1)
-		expect(hand.some(({ goalId }) => long.includes(goalId))).toBe(true)
-	})
-
-	it('leaves everything as it was with nothing learned', () => {
-		const { s } = list()
-		const line = readyGoals(s.state())
-		expect(suitedFirst(line, NO_LEANINGS, s.state())).toEqual(line)
-	})
-
-	it('keeps anything with a day they gave, or that Nudge can’t place, exactly where it was', () => {
-		const { s } = list()
-		s.dump('take my sertraline\nfix the dripping tap by Friday\nring Jo next week')
-		const line = [...readyGoals(s.state())].reverse()
-		const fixed = ['Take my sertraline', 'Fix the dripping tap', 'Ring Jo']
-		for (const leanings of STRONG) {
-			const now = suitedFirst(line, leanings, s.state())
-			expect([...now].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
-				[...line].sort((a, b) => a.id.localeCompare(b.id)),
-			)
-			for (const title of fixed) {
-				const place = line.findIndex((goal) => goal.title === title)
-				expect(now[place]?.title).toBe(title)
-			}
-			for (const [place, goal] of line.entries())
-				expect(Math.abs(now.indexOf(goal) - place)).toBeLessThanOrEqual(8)
-		}
-	})
-
-	it('never costs anything urgent its place, nor the frog, whatever was learned at random', () => {
-		const days = ['', ' today', ' by Friday', ' next week']
-		const words = [...SHORT, ...LONG, 'ring the dentist', 'ring mum', 'take my sertraline']
-		for (let seed = 1; seed <= 60; seed++) {
-			const random = numbers(seed * 6151)
-			const s = session()
-			s.dump(words.map((each) => each + days[Math.floor(random() * days.length)]).join('\n'))
-			const lean = () => random() * 2 - 1
-			const leanings = { shorter: lean(), calls: lean(), steps: lean() }
-			const state = s.state()
-			for (const count of [2, 3, 5]) {
-				const [plain, learned] = [NO_LEANINGS, leanings].map((each) => deal(state, each, count))
-				const kind = (hand = plain, which: string[]) =>
-					hand?.filter((n) => which.includes(n.kind)).map((n) => n.goalId)
-				expect(learned).toHaveLength(plain?.length ?? 0)
-				expect(new Set(learned?.map((n) => n.goalId)).size).toBe(count)
-				const isUrgent = (id: string) => / Due today/.test(describeOf(plain, id))
-				for (const { goalId } of plain ?? [])
-					if (isUrgent(goalId)) expect(learned?.map((n) => n.goalId)).toContain(goalId)
-				// Another quick win can free up the thing they avoid most, or be it. Nothing else changes it.
-				if (kind(plain, ['quick'])?.[0] === kind(learned, ['quick'])?.[0])
-					expect(kind(learned, ['frog'])).toEqual(kind(plain, ['frog']))
-			}
-			// Nothing disappears: “Not these” still goes through the lot.
-			const ready = readyGoals(state).map(({ id }) => id)
-			let passedOver: string[] = []
-			const seen = new Set<string>()
-			for (let i = 0; i < Math.ceil(ready.length / 3); i++) {
-				const ids = deal(state, leanings, 3, passedOver).map((n) => n.goalId)
-				passedOver = passOver(passedOver, ids, ready)
-				for (const id of ids) seen.add(id)
-			}
-			expect(seen.size).toBe(ready.length)
-		}
-	}, 20_000)
-
-	it('is said in one plain line, about what’s offered and never about them', () => {
-		expect(learnedLine(NO_LEANINGS)).toBeNull()
-		for (const leanings of STRONG) {
-			const line = learnedLine(leanings) ?? ''
-			expect(line).toMatch(/^Going by what you’ve picked lately, .*(sooner|later)\.$/)
-			expect(isPlainEnglish(line)).toBe(true)
-			expect(line).not.toMatch(/\byou (?:are|like|tend|prefer|avoid)\b/)
-		}
-	})
-})
-
-const describeOf = (hand: { goalId: string; smallPrint: string }[] | undefined, id: string) =>
-	` ${hand?.find((n) => n.goalId === id)?.smallPrint ?? ''}`

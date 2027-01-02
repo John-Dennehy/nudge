@@ -1,12 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { Calibration } from '@/core/calibration'
-import { leaningsFrom } from '@/core/leanings'
 import { curateNudges, moreDueSoon, passOver, readyGoals } from '@/core/nudges'
 import type { NudgeEvent, NudgeState } from '@/core/types'
+import { useLeanings } from './useLeanings'
 import { useNoteCount } from './useNoteCount'
-
-/** How often to look again at what they've picked, as older choices slowly count for less. */
-const LOOK_AGAIN_MS = 60 * 60_000
 
 /** The goals to offer as notes, as many as the screen has room for, and a way to deal others. */
 export function useNotesToPick(
@@ -16,11 +13,7 @@ export function useNotesToPick(
 	now: Date,
 ) {
 	const count = useNoteCount()
-	const hour = Math.floor(now.getTime() / LOOK_AGAIN_MS)
-	const leanings = useMemo(
-		() => leaningsFrom(events, state, new Date(hour * LOOK_AGAIN_MS)),
-		[events, state, hour],
-	)
+	const leanings = useLeanings(events, state, now)
 	const [passedOver, setPassedOver] = useState<string[]>([])
 	const notes = useMemo(
 		() =>

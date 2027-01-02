@@ -319,9 +319,10 @@
 }
 
 /*
- * These can be wider than a phone: the stamp as it lands, and a tall note at an angle. They can
- * spill over the margins, but never scroll the page sideways. Both are needed: on its own, body's
- * would only go to the window, which can still scroll.
+ * These can be wider than a phone: the stamp as it lands, a tall note at an angle, and a note in
+ * hand, which can go anywhere on the screen. They can spill over the margins, but never scroll the
+ * page sideways. Both are needed: on its own, body's would only go to the window, which can still
+ * scroll.
  */
 :root:has(.stamp, [data-tilts]),
 :root:has(.stamp, [data-tilts]) body {

@@ -160,7 +160,8 @@ export function ScatteredNotes({
 				ref={board}
 				style={{ minHeight }}
 				aria-label="Suggestions"
-				className="-mx-4 flex flex-col gap-5 overflow-x-clip content-start px-board-side pt-3 pb-4 very-small:gap-4 wide:flex-row wide:flex-wrap wide:justify-center wide:gap-7 wide:pt-7"
+				data-tilts
+				className="-mx-4 flex flex-col gap-4 content-start px-board-side pt-2 pb-1 wide:flex-row wide:flex-wrap wide:justify-center wide:gap-7 wide:pt-7 wide:pb-4"
 				onAnimationEnd={landed}
 			>
 				{notes.map((note, at) => {
@@ -183,6 +184,7 @@ export function ScatteredNotes({
 							{isChangingOrder && notes.length > 1 ? (
 								<NoteToMove
 									{...{ heading: note.heading, colour, tilt, isHeld }}
+									onKeyDown={moveByKey(note.id)}
 									isFirst={at === 0}
 									isLast={at === notes.length - 1}
 									onSooner={(isByHand) => moveByTap(note.id, -1, isByHand)}
@@ -193,7 +195,6 @@ export function ScatteredNotes({
 									{...{ heading: note.heading, smallPrint: note.smallPrint, colour, tilt, isHeld }}
 									nudging={place === nudgingPlace}
 									onNudged={nudged}
-									onKeyDown={notes.length > 1 ? moveByKey(note.id) : undefined}
 									onStart={() => start(note.id, at)}
 								/>
 							)}
@@ -203,13 +204,20 @@ export function ScatteredNotes({
 			</ul>
 			{isChangingOrder && notes.length > 1 ? (
 				<div className="flex flex-col items-center gap-2 text-center">
-					<p className="text-balance">Tap the arrows. Or hold a note and drag it.</p>
+					<p className="text-balance">
+						<span className="pointer-fine:hidden">Tap the arrows. Or hold a note and drag it.</span>
+						{/* A mouse means there's most likely a keyboard too. */}
+						<span className="hidden pointer-fine:inline">
+							Use the arrows here or on your keyboard. Or drag a note.
+						</span>
+					</p>
 					<Button look="quiet" onClick={finishChangingOrder}>
 						That’ll do
 					</Button>
 				</div>
 			) : (
-				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+				// On a phone, two and two, so that the last is never left on a line by itself.
+				<div className="mx-auto flex max-w-80 flex-wrap items-center justify-center gap-x-4 wide:max-w-none wide:gap-y-1">
 					{canDealAgain && (
 						<Button ref={notThese} look="quiet" onClick={dealAgain}>
 							Not these

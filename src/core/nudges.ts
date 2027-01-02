@@ -3,11 +3,13 @@ import type { Calibration } from './calibration'
 import { describeDue, describeMinutes } from './dates'
 import { isNotForAList } from './distress'
 import { listGoals } from './journal'
-import { isGuess, kindOf, minutesOf, parentOf } from './kinds'
-import { type Leanings, NO_LEANINGS, quickWin, suitedFirst } from './leanings'
+import { kindOf, minutesOf, parentOf } from './kinds'
+import { type Leanings, NO_LEANINGS } from './leanings'
 import { startWithCapital, wayInLine, wordsForEach } from './noteWords'
 import { shortName } from './shortName'
+import { learnedLine, type Swap, swapsToSuit } from './suiting'
 import type { Goal, NudgeState } from './types'
+import { dueIn, isUrgent } from './urgent'
 
 /**
  * Focus Cards (ADR 9): a few goals to choose from, never a ranked backlog. They run from a tiny
@@ -34,18 +36,9 @@ const DAY = 24 * 60 * 60 * 1000
 /** As many as a wide screen has room for. */
 const MOST = 5
 
-/** Due within this long counts as close to failing. */
-const URGENT_WITHIN = DAY
-
 /** Up to this many minutes, starting barely feels like starting. */
 const TINY_MINUTES = 5
 const LITTLE_MINUTES = 15
-
-const dueIn = (g: Goal, now: Date) =>
-	g.smart.dueAt ? Date.parse(g.smart.dueAt) - now.getTime() : Number.POSITIVE_INFINITY
-
-/** Only a day the person gave can be urgent. One Nudge guessed would crowd out what matters. */
-const isUrgent = (g: Goal, now: Date) => !isGuess(g, 'dueAt') && dueIn(g, now) <= URGENT_WITHIN
 
 /** The day it's due, if that's soon enough to mention. */
 const dueSoon = (g: Goal, now: Date) =>
@@ -135,21 +128,23 @@ export function passOver(
 export const readyGoals = (state: NudgeState) =>
 	listGoals(state, (g) => g.status === 'ready' && kindOf(g) === 'task' && !isNotForAList(g, state))
 
-export function curateNudges(
+interface Place {
+	goal: Goal
+	kind: NudgeKind
+	dealtPlace: number
+}
+
+/** The goals to offer, in the order to show them, and what learning changed about that. */
+function deal(
 	state: NudgeState,
-	calibration: Calibration,
 	now: Date,
-	{ count = MOST, passedOver = [], leanings = NO_LEANINGS }: Hand = {},
-): Nudge[] {
+	{ count = MOST, passedOver = [], leanings = NO_LEANINGS }: Hand,
+): { hand: Place[]; swaps: Swap[] } {
 	const all = readyGoals(state)
 	const notSeen = all.filter((g) => !passedOver.includes(g.id))
 	const ready = notSeen.length ? notSeen : all
-	if (!ready.length) return []
+	if (!ready.length) return { hand: [], swaps: [] }
 
-	const ctx: ReasonContext = {
-		now,
-		startingIsHard: (calibration.neverStartedShare ?? 0) >= 0.5 && calibration.results >= 5,
-	}
 	const picked = new Map<string, NudgeKind>()
 	const rest = () => ready.filter((g) => !picked.has(g.id))
 
@@ -169,11 +164,7 @@ export function curateNudges(
 	const candidates = () => (isOpenToAll() ? rest() : rest().filter((g) => claims.has(g.id)))
 
 	// The quick win: the smallest thing that's ready.
-	const quick = quickWin(
-		candidates().sort((a, b) => minutesOf(a) - minutesOf(b)),
-		leanings,
-		state,
-	)
+	const quick = candidates().sort((a, b) => minutesOf(a) - minutesOf(b))[0]
 	if (quick) picked.set(quick.id, 'quick')
 
 	// The frog: of the rest, the thing most likely being avoided.
@@ -194,10 +185,9 @@ export function curateNudges(
 	}
 
 	// Steps in between, to fill the places left: steps of bigger goals first, then the smallest.
-	const between = candidates().sort(
-		(a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesOf(a) - minutesOf(b),
-	)
-	for (const g of suitedFirst(between, leanings, state)) {
+	const between = (goals: Goal[]) =>
+		goals.sort((a, b) => Number(!a.parentId) - Number(!b.parentId) || minutesOf(a) - minutesOf(b))
+	for (const g of between(candidates())) {
 		if (picked.size >= count) break
 		if (!claims.has(g.id) && !isOpenToAll()) continue
 		picked.set(g.id, 'step')
@@ -205,7 +195,7 @@ export function curateNudges(
 
 	// Dealt from the quick win, through the steps, to the frog.
 	const rank = (kind: NudgeKind) => (kind === 'quick' ? 0 : kind === 'frog' ? 2 : 1)
-	const hand = [...picked]
+	const dealt = [...picked]
 		.map(([id, kind]) => ({ goal: state.goals[id] as Goal, kind }))
 		.sort(
 			(a, b) =>
@@ -213,20 +203,75 @@ export function curateNudges(
 				minutesOf(a.goal) - minutesOf(b.goal) ||
 				ready.indexOf(a.goal) - ready.indexOf(b.goal),
 		)
+		.map((place, dealtPlace) => ({ ...place, dealtPlace }))
+
+	const inOrder = (swaps: readonly Swap[]): Place[] => {
+		const places = dealt.map((place) => {
+			const goal = swaps.find(({ out }) => out === place.goal)?.in ?? place.goal
+			return { id: goal.id, isUrgent: isUrgent(goal, now), place: { ...place, goal } }
+		})
+		return inTheirOrder(places, state.arranged, now).map(({ place }) => place)
+	}
+	const unlearned = inOrder([])
+	const swappable = [...picked]
+		.filter(([id, kind]) => kind !== 'frog' && kind !== 'important' && !claims.has(id))
+		.map(([id]) => state.goals[id] as Goal)
+	const spares = between(rest())
+	const swaps = swapsToSuit(
+		{
+			...{ swappable, spares, quickWin: quick },
+			// The frog is always at the far end, so it isn't in the line.
+			line: [
+				...[...picked].flatMap(([id, kind]) => (kind === 'frog' ? [] : [state.goals[id] as Goal])),
+				...spares,
+			],
+			// One that's swapped in may have a place in an order they chose, which could shift the rest.
+			isSafe: (swaps) => {
+				const hand = inOrder(swaps)
+				return unlearned.every(
+					({ goal }, at) => swaps.some(({ out }) => out === goal) || hand[at]?.goal === goal,
+				)
+			},
+		},
+		leanings,
+		state,
+	)
+	return { hand: swaps.length ? inOrder(swaps) : unlearned, swaps }
+}
+
+export function curateNudges(
+	state: NudgeState,
+	calibration: Calibration,
+	now: Date,
+	options: Hand = {},
+): Nudge[] {
+	const ctx: ReasonContext = {
+		now,
+		startingIsHard: (calibration.neverStartedShare ?? 0) >= 0.5 && calibration.results >= 5,
+	}
+	const { hand } = deal(state, now, options)
 	const words = wordsForEach(
 		hand.map(({ goal }) => goal),
 		state,
 	)
-	const dealt = hand.map(({ goal, kind }, i) => {
+	return hand.map(({ goal, kind, dealtPlace }, i) => {
 		const { heading, wayIn } = words[i] as (typeof words)[number]
 		const minutes = minutesOf(goal)
 		const smallPrint = wayIn
 			? wayInLine(wayIn, minutes, dueSoon(goal, now))
 			: `${startWithCapital(describeMinutes(minutes))}. ${reasonFor(kind, goal, state, ctx)}`
-		const nudge: Nudge = { goalId: goal.id, kind, dealtPlace: i, heading, smallPrint }
-		return { id: goal.id, isUrgent: isUrgent(goal, now), nudge }
+		return { goalId: goal.id, kind, dealtPlace, heading, smallPrint }
 	})
-	return inTheirOrder(dealt, state.arranged).map(({ nudge }) => nudge)
+}
+
+/** One line about what learning changes on the screen now, or null when it changes nothing. */
+export function whatLearningDoes(
+	state: NudgeState,
+	now: Date,
+	leanings: Leanings,
+	count: number,
+): string | null {
+	return learnedLine(deal(state, now, { count, leanings }).swaps, leanings)
 }
 
 /**

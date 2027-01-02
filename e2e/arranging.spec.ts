@@ -110,6 +110,33 @@ test.describe('with a mouse', () => {
 		})
 	}
 
+	for (const screen of [PHONE, COMPUTER])
+		test(`a note in hand is whole right up to the edge, and the page stays put, ${screen.width} wide`, async ({
+			page,
+		}) => {
+			await page.setViewportSize(screen)
+			await open(page)
+			const { x, y } = await middleOf(spots(page).first())
+			await page.mouse.move(x, y)
+			await page.mouse.down()
+			for (const edge of [screen.width - 4, 4]) {
+				await page.mouse.move(edge, y + 20, { steps: 8 })
+				// What's cut off can't be pointed at either.
+				const isThere = await spots(page)
+					.first()
+					.evaluate((note, [at, down]) => note.contains(document.elementFromPoint(at, down)), [
+						edge,
+						y + 20,
+					] as const)
+				expect(isThere).toBe(true)
+				expect(await pageWidth(page)).toBeLessThanOrEqual(screen.width)
+				await page.evaluate(() => window.scrollBy(50, 0))
+				expect(await page.evaluate(() => window.scrollX)).toBe(0)
+			}
+			await page.keyboard.press('Escape')
+			await page.mouse.up()
+		})
+
 	test('each note keeps its colour when it’s moved', async ({ page }) => {
 		await page.setViewportSize(PHONE)
 		await open(page)
@@ -249,7 +276,7 @@ test('with no connection it works just the same, and is saved once there is one'
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Saved')
 	await context.setOffline(true)
 	const before = await names(page)
-	await spots(page).first().getByRole('button').focus()
+	await changeOrder(page).click()
 	await page.keyboard.press('ArrowDown')
 	const moved = [before[1], before[0], before[2]]
 	expect(await names(page)).toEqual(moved)
@@ -368,28 +395,61 @@ test.describe('with a finger', () => {
 })
 
 test.describe('without dragging', () => {
-	test('the arrow keys move a note, which keeps the keyboard, and it’s read out', async ({
+	test('the arrow keys scroll the page until the order is being changed, even after a drag', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 600 })
+		await open(page)
+		await carry(page, 1, 0)
+		await page.mouse.up()
+		await isStill(page)
+		const before = await names(page)
+		await spots(page).first().getByRole('button').focus()
+		await page.keyboard.press('ArrowDown')
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
+		expect(await names(page)).toEqual(before)
+	})
+
+	test('the arrow keys move a note while changing the order, keep the keyboard, and are read out', async ({
 		page,
 	}) => {
 		await page.setViewportSize(PHONE)
 		await open(page)
 		const [a = '', b = '', c = ''] = await names(page)
-		const note = board(page).getByRole('button', { name: new RegExp(a) })
-		await note.focus()
+		await changeOrder(page).click()
+		const later = page.getByRole('button', { name: `Move later: ${a}` })
+		await expect(later).toBeFocused()
 		await page.keyboard.press('ArrowDown')
 		expect(await names(page)).toEqual([b, a, c])
-		await expect(note).toBeFocused()
+		await expect(later).toBeFocused()
 		const said = page.locator('p[role=status][aria-live=polite]')
 		await expect(said).toHaveText(`“${a}” is now 2 of 3.`)
-		await page.keyboard.press('ArrowDown')
+		await page.keyboard.press('ArrowRight')
 		await page.keyboard.press('ArrowDown')
 		expect(await names(page)).toEqual([b, c, a])
 		await expect(said).toHaveText(`“${a}” is already last.`)
 		// Reading order is what's seen: the Tab key goes on from where it is now.
 		await page.keyboard.press('Shift+Tab')
-		await expect(board(page).getByRole('button', { name: new RegExp(c) })).toBeFocused()
-		await page.keyboard.press('Enter')
-		await expect(agreed(page)).toContainText(c)
+		await page.keyboard.press('Shift+Tab')
+		await expect(page.getByRole('button', { name: `Move later: ${c}` })).toBeFocused()
+	})
+
+	test('dragging still works while changing the order, and never selects the words', async ({
+		page,
+	}) => {
+		await page.setViewportSize(COMPUTER)
+		await open(page)
+		const before = await names(page)
+		await changeOrder(page).click()
+		const box = await board(page).getByTestId('note-heading').first().boundingBox()
+		const to = await middleOf(spots(page).nth(2))
+		await page.mouse.move((box?.x ?? 0) + 4, (box?.y ?? 0) + 12)
+		await page.mouse.down()
+		await page.mouse.move(to.x, to.y, { steps: 12 })
+		expect(await page.evaluate(() => String(getSelection()))).toBe('')
+		await page.mouse.up()
+		await expect.poll(() => names(page)).not.toEqual(before)
+		expect(await page.evaluate(() => String(getSelection()))).toBe('')
 	})
 
 	test('single taps do it too, and a hurried second tap never moves the wrong one', async ({
@@ -399,7 +459,7 @@ test.describe('without dragging', () => {
 		await open(page)
 		const [a = '', b = '', c = ''] = await names(page)
 		await changeOrder(page).click()
-		const down = page.getByRole('button', { name: `Move down: ${a}` })
+		const down = page.getByRole('button', { name: `Move later: ${a}` })
 		await expect(down).toBeFocused()
 		const { x, y } = await middleOf(down)
 		await page.mouse.click(x, y)
@@ -458,6 +518,21 @@ test('with reduced motion the note follows the hand, and everything else is simp
 	expect(await names(page)).toEqual([before[2], before[0], before[1]])
 })
 
+test('on a phone, every button under the notes is on the first screen', async ({ page }) => {
+	await page.setViewportSize(PHONE)
+	await open(page, [
+		'ring the council about the missing recycling bin and ask whether they can bring a new one',
+		'post the parcel',
+		'water the plants',
+		'buy milk',
+	])
+	const box = await changeOrder(page).boundingBox()
+	expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(PHONE.height)
+	expect(box?.height).toBeGreaterThanOrEqual(44)
+	const beside = await page.getByRole('button', { name: 'Add something' }).boundingBox()
+	expect(beside?.y).toBe(box?.y)
+})
+
 for (const { width, height } of [
 	{ width: 320, height: 568 },
 	PHONE,
@@ -483,14 +558,11 @@ for (const { width, height } of [
 				'buy milk',
 			])
 			const before = await names(page)
-			const note = spots(page).first().getByRole('button')
-			await note.focus()
+			expect(await pageWidth(page)).toBeLessThanOrEqual(width)
+			await changeOrder(page).click()
 			await page.keyboard.press('ArrowDown')
 			await isStill(page)
 			expect(await names(page)).toEqual([before[1], before[0], ...before.slice(2)])
-			expect(await pageWidth(page)).toBeLessThanOrEqual(width)
-			await changeOrder(page).click()
-			await isStill(page)
 			expect(await pageWidth(page)).toBeLessThanOrEqual(width)
 			for (const arrow of await board(page).getByRole('button').all()) {
 				const box = await arrow.boundingBox()

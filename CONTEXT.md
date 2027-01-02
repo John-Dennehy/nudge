@@ -71,7 +71,7 @@ The order someone has put their notes in, by hand, with the arrow keys or with s
 _Avoid_: Priority, ranking, sort order, reordering
 
 **Leaning**:
-What someone tends to pick first, such as shorter things. Worked out from the journal each time and never stored. It moves everyday things a few places at most, and never anything with a day they gave (ADR 15).
+What someone tends to pick first, such as shorter things. Worked out from the journal each time and never stored. It can swap an everyday note for another a few places away, and never touches anything else (ADR 15).
 _Avoid_: Preference profile, score, personality, recommendation
 
 **Failed**:

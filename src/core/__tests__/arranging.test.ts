@@ -111,7 +111,23 @@ describe('the order someone chose', () => {
 		const note = (id: string) => ({ id, isUrgent: false })
 		const notes = ['x', 'a', 'y'].map(note)
 		const arranged = { ids: ['a', 'b', 'c'], at: NOW.toISOString() }
-		expect(inTheirOrder(notes, arranged)).toEqual(notes)
+		expect(inTheirOrder(notes, arranged, NOW)).toEqual(notes)
+	})
+
+	it('puts something first on the day it’s due, unless they’ve put it there that day', () => {
+		const s = session()
+		s.dump('ring the bank on Friday\nbuy milk\nwater the plants')
+		const bank = s.goal('Ring the bank').id
+		const shown = dealt(s)
+		expect(shown).toContain(bank)
+		move(s, bank, 2)
+		expect(dealt(s).at(-1)).toBe(bank)
+		const due = new Date(s.state().goals[bank]?.smart.dueAt ?? '')
+		const onTheDay = new Date(due.getTime() - 10 * HOUR)
+		expect(dealt(s, 3, onTheDay)[0]).toBe(bank)
+		s.setNow(onTheDay)
+		s.run({ type: 'arrange', goalId: bank, shown: dealt(s, 3, onTheDay), to: 2 })
+		expect(dealt(s, 3, onTheDay).at(-1)).toBe(bank)
 	})
 
 	it('never keeps anything urgent off the screen', () => {

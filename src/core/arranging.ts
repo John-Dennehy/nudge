@@ -52,21 +52,24 @@ export const heldToday = (arranged: Arrangement | undefined, now: Date): string[
 	arranged && now < nextMorning(new Date(arranged.at)) ? arranged.ids : []
 
 /**
- * Notes in the order they chose. New ones go after those, unless one is due soon, which goes first.
+ * Notes in the order they chose. New ones go after those. Anything due soon goes first, unless
+ * they've put it where it is since this morning: an older order was made before it was pressing.
  * With only one of theirs left there's no order to keep, so Nudge's own is used.
  */
 export function inTheirOrder<T extends { id: string; isUrgent: boolean }>(
 	notes: readonly T[],
 	arranged: Arrangement | undefined,
+	now: Date,
 ): T[] {
 	const place = new Map(arranged?.ids.map((id, at) => [id, at]))
-	const theirs = notes.filter(({ id }) => place.has(id))
-	if (theirs.length < 2) return [...notes]
+	const today = new Set(heldToday(arranged, now))
+	const isTheirs = ({ id, isUrgent }: T) => place.has(id) && (!isUrgent || today.has(id))
+	const theirs = notes.filter(isTheirs)
+	const pressing = notes.filter((note) => note.isUrgent && !isTheirs(note))
+	const rest = notes.filter((note) => !note.isUrgent || isTheirs(note))
+	// An older order had one of these, which is now due, so it still goes first.
+	if (theirs.length < 2)
+		return pressing.some(({ id }) => place.has(id)) ? [...pressing, ...rest] : [...notes]
 	theirs.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0))
-	const joining = notes.filter(({ id }) => !place.has(id))
-	return [
-		...joining.filter(({ isUrgent }) => isUrgent),
-		...theirs,
-		...joining.filter(({ isUrgent }) => !isUrgent),
-	]
+	return [...pressing, ...theirs, ...rest.filter((note) => !isTheirs(note))]
 }

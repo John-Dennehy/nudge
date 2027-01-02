@@ -5,8 +5,8 @@ import { describeDue } from '@/core/dates'
 import { exportFileName, exportJournal } from '@/core/exportJournal'
 import { listGoals } from '@/core/journal'
 import { parentOf } from '@/core/kinds'
-import { leaningsFrom, learnedLine } from '@/core/leanings'
 import { wordsFor } from '@/core/noteWords'
+import { whatLearningDoes } from '@/core/nudges'
 import { howItWent, quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
@@ -15,6 +15,8 @@ import { downloadText } from '@/lib/download'
 import { forgetAll, forgetAnswers } from '@/lib/keptHere'
 import { firstVersionTasks } from '@/lib/legacy'
 import { useJournal } from '@/lib/useJournal'
+import { useLeanings } from '@/lib/useLeanings'
+import { useNoteCount } from '@/lib/useNoteCount'
 import { createPairCode, deleteEverything, joinWithCode } from '@/server/journal'
 
 export const Route = createFileRoute('/progress')({
@@ -50,7 +52,12 @@ function ProgressPage() {
 		.sort((a, b) => Date.parse(b.finishedAt ?? '') - Date.parse(a.finishedAt ?? ''))
 		.slice(0, 12)
 	const lines = progressLines(progress.allTime)
-	const learned = useMemo(() => learnedLine(leaningsFrom(events, state, now)), [events, state, now])
+	const leanings = useLeanings(events, state, now)
+	const count = useNoteCount()
+	const learned = useMemo(
+		() => whatLearningDoes(state, now, leanings, count),
+		[state, now, leanings, count],
+	)
 
 	return (
 		<div className="@container mx-auto max-w-3xl space-y-10 pt-4">
