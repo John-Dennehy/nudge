@@ -124,12 +124,6 @@ describe('someone’s very first phrase', () => {
 		beginningFor(goal, s.state())
 		afterFailing(goal, s.state())
 		const sizes = [...used.values()]
-		console.log(
-			phrase,
-			sizes.length,
-			Math.max(...sizes),
-			sizes.reduce((a, b) => a + b, 0),
-		)
 		expect(Math.max(...sizes)).toBeLessThan(LARGEST)
 		expect(sizes.reduce((total, size) => total + size, 0)).toBeLessThan(IN_TOTAL)
 	})
