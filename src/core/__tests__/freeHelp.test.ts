@@ -5,6 +5,7 @@ import { session } from './helpers'
 /** Cutting down is hard, and the help is free. Nobody misses it for how they went on. */
 const HOW = [
 	...['stop', 'quit', 'give up', 'cut down on', 'cut back on', 'cut down', 'pack in'],
+	...['cut out', 'cut out all the'],
 	...['stop all the', 'cut down on so much', 'stop my'],
 ]
 const WHAT = {
@@ -34,11 +35,19 @@ it.each([
 	'drink less wine',
 	'drink less at weekends',
 	'stop having a drink every night',
+	'cut out booze',
+	'knock the booze on the head',
+	'knock my drinking on the head for good',
+	'cut the wine out',
 ])('has it for “%s”', (typed) =>
 	expect(firstStep(typed)).toBe('Find the free NHS help for drinking less'),
 )
 
-it.each(['stop drinking so much coffee', 'drink less tea', 'stop drinking coke'])(
-	'isn’t for “%s”',
-	(typed) => expect(firstStep(typed) ?? '').not.toMatch(/NHS/),
-)
+it.each([
+	'stop drinking so much coffee',
+	'drink less tea',
+	'stop drinking coke',
+	'cut out the gin labels',
+	'cut out tea',
+	'knock the coffee on the head',
+])('isn’t for “%s”', (typed) => expect(firstStep(typed) ?? '').not.toMatch(/NHS/))
