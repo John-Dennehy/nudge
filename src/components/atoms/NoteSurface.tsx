@@ -1,3 +1,4 @@
+import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps, CSSProperties } from 'react'
 
@@ -16,8 +17,10 @@ const noteLook = cva(
 				black: 'border-near-black bg-near-black text-white dark:border-white',
 				white: 'border-near-black bg-white text-near-black',
 			},
+			/** Picked up, and following a finger or the mouse. */
+			isHeld: { true: 'shadow-note-held! motion-safe:scale-106!', false: '' },
 		},
-		defaultVariants: { colour: 'yellow' },
+		defaultVariants: { colour: 'yellow', isHeld: false },
 	},
 )
 
@@ -27,16 +30,25 @@ interface Props extends ComponentProps<'button'> {
 	colour?: NoteColour
 	/** In degrees. */
 	tilt?: number
+	isHeld?: boolean
+	/** Gives the look to the one element inside instead, for a note that isn't a button. */
+	asChild?: boolean
 }
 
 /** A tilted paper note that can be tapped. */
-export function NoteSurface({ colour, tilt = 0, className, style, ...rest }: Props) {
-	return (
-		<button
-			type="button"
-			className={noteLook({ colour, className })}
-			style={{ '--note-tilt': `${tilt}deg`, ...style } as CSSProperties}
-			{...rest}
-		/>
-	)
+export function NoteSurface({
+	colour,
+	tilt = 0,
+	isHeld,
+	asChild = false,
+	className,
+	style,
+	...rest
+}: Props) {
+	const look = {
+		className: noteLook({ colour, isHeld, className }),
+		style: { '--note-tilt': `${tilt}deg`, ...style } as CSSProperties,
+	}
+	if (asChild) return <Slot {...look} {...rest} />
+	return <button type="button" {...look} {...rest} />
 }

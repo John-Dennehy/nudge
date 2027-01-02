@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MAX_GOALS, MAX_MINUTES, MAX_PIECE, MAX_TEXT } from './limits'
+import { MAX_GOALS, MAX_MINUTES, MAX_NOTES, MAX_PIECE, MAX_TEXT } from './limits'
 
 /**
  * Everything that happens in Nudge is recorded as an event. The journal of events is the only
@@ -216,6 +216,26 @@ export const eventSchema = z.discriminatedUnion('type', [
 		again: z.object({ since: isoTime, ifDoing: id.nullable() }).optional(),
 		/** For an undo: back to this, if that one had taken its place for a moment. */
 		ifStarted: id.optional(),
+		/** The other notes it was picked from, so that Nudge can learn from it (ADR 15). */
+		among: z.array(id).max(MAX_NOTES).optional(),
+	}),
+	/**
+	 * They moved one note among those on the screen (ADR 15). Versions before this take no notice of
+	 * it, and neither does anything about the goal itself.
+	 */
+	z.object({
+		...base,
+		type: z.literal('arranged'),
+		/** The note they moved. */
+		goalId: id,
+		/** Every note on the screen, in the order they now have. */
+		order: z.array(id).min(2).max(MAX_NOTES),
+		/** The place it was moved from, counting from 0. With the order, that says what it passed. */
+		from: z
+			.number()
+			.int()
+			.min(0)
+			.max(MAX_NOTES - 1),
 	}),
 	z.object({
 		...base,

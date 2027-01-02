@@ -28,12 +28,8 @@ function nearest(all: string[], name: string): string | undefined {
 	return most > 0 ? all[shared.indexOf(most)] : undefined
 }
 
-const seen = new WeakMap<object, TypedWords | null>()
-
 export function typedWords({ dumpedAs }: Goal): TypedWords | null {
 	if (!dumpedAs?.text) return null
-	const before = seen.get(dumpedAs)
-	if (before !== undefined) return before
 	const { title, text } = dumpedAs
 	const sentences = thoughtsIn(text)
 	const isIt = (thought: string) => cleanIdea(thought) === title
@@ -52,6 +48,5 @@ export function typedWords({ dumpedAs }: Goal): TypedWords | null {
 					: sentence,
 			}
 		: null
-	seen.set(dumpedAs, words)
 	return words
 }

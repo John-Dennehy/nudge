@@ -117,7 +117,8 @@ function canSend({ confirmed, pending }: Copy, refused: ReadonlySet<string>): Nu
 		const waits = refused.has(event.id) || goals.some((id) => stuck.has(id))
 		const result = waits ? null : apply(state, event)
 		if (result?.ok) state = result.state
-		else for (const id of goals) stuck.add(id)
+		// Nothing ever waits for the order of the notes.
+		else if (event.type !== 'arranged') for (const id of goals) stuck.add(id)
 		return result?.ok
 	})
 }
@@ -543,7 +544,8 @@ export function useJournal() {
 	useEffect(() => {
 		if (status === 'loading') return
 		const expire = () => dispatch({ type: 'expire' })
-		expire()
+		// Not as each change sets off to be saved: this would read the whole list again with every tap.
+		if (status !== 'saving') expire()
 		const timer = setInterval(expire, EXPIRE_EVERY_MS)
 		const onVisible = () => document.visibilityState === 'visible' && expire()
 		document.addEventListener('visibilitychange', onVisible)

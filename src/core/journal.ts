@@ -1,3 +1,4 @@
+import { joinOrders } from './arranging'
 import type {
 	Goal,
 	GoalSource,
@@ -121,6 +122,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 	const goals = { ...state.goals }
 	const order = [...state.order]
 	let agreedId = state.agreedId
+	let arranged = state.arranged
 	const update = (id: string, change: Partial<Goal>) => {
 		const goal = goals[id]
 		if (goal) goals[id] = { ...goal, ...change, updatedAt: event.at }
@@ -174,6 +176,8 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 			update(now, { ...before, dumpedAs })
 			order.splice(order.indexOf(now), 1)
 			order.splice(order.indexOf(was), 0, now)
+			if (arranged)
+				arranged = { ...arranged, ids: arranged.ids.map((id) => (id === was ? now : id)) }
 			// The steps it's had stay with it, as results that nothing more can happen to.
 			for (const step of Object.values(goals)) {
 				if (step.parentId !== was || isBack.has(step.id)) continue
@@ -290,6 +294,15 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 				...(event.again ? {} : { guessedDaysGone: 0 }),
 			})
 			agreedId = goal.id
+			break
+		}
+
+		case 'arranged': {
+			const goal = goals[event.goalId]
+			if (!goal || !isToDo(goal)) return fail('That note is not there any more')
+			if (!event.order.includes(goal.id) || new Set(event.order).size < event.order.length)
+				return fail('An order has each note once')
+			arranged = joinOrders(arranged, { ids: event.order, at: event.at })
 			break
 		}
 
@@ -471,7 +484,7 @@ export function apply(state: NudgeState, event: NudgeEvent): ApplyResult {
 		}
 	}
 
-	return { ok: true, state: { goals, order, agreedId } }
+	return { ok: true, state: { goals, order, agreedId, ...(arranged ? { arranged } : {}) } }
 }
 
 /** Rebuilds the state from a journal. Throws on an event that doesn't fit, naming it. */

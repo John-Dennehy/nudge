@@ -66,6 +66,14 @@ _Avoid_: crisis mode, risk, detection, trigger
 The few goals on the main screen (5 on a computer, 3 on a phone, 2 on a very small screen), from a tiny quick win to the frog (the important thing being avoided). Anything due within a day comes first. Each says what it's about, how long it takes, and in one short line the way in, when it's due, or why it's there. The full list sits below them (ADR 9).
 _Avoid_: Kanban columns, backlog ranking, an energy check before showing anything
 
+**Their Order**:
+The order someone has put their notes in, by hand, with the arrow keys or with single taps. Those notes keep their places until the next morning, on every device (ADR 15).
+_Avoid_: Priority, ranking, sort order, reordering
+
+**Leaning**:
+What someone tends to pick first, such as shorter things. Worked out from the journal each time and never stored. It can swap an everyday note for another a few places away, and never touches anything else (ADR 15).
+_Avoid_: Preference profile, score, personality, recommendation
+
 **Failed**:
 A goal that wasn't done by its due date, or that the user says didn't happen. Quick tasks and steps fail by themselves when a date the user gave passes, unless they're being done right then, so nobody marks failures by hand, and nothing rolls over forever: a fresh try is a new goal. Failure is feedback, not a verdict: practice is repeated failure until you succeed. Nudge records whether the goal was **never started** (getting started was the hard part) or **ran out of time** (it was sized wrong).
 One calm line above the notes brings up whatever failed while they were away, however many there are (ADR 14).

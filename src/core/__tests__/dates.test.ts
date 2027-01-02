@@ -94,6 +94,14 @@ describe('minutes', () => {
 		expect(describeDue(new Date(2025, 10, 7, 23, 59), NOW)).toBe('Friday')
 		expect(describeDue(new Date(2026, 11, 24, 23, 59), NOW)).toBe('Thursday 24 December 2026')
 	})
+
+	it('says every day of the year just as the browser would', () => {
+		const words = { weekday: 'long', day: 'numeric', month: 'long' } as const
+		for (let days = 7; days < 300; days++) {
+			const due = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + days, 12)
+			expect(describeDue(due, NOW)).toBe(due.toLocaleDateString('en-GB', words))
+		}
+	})
 })
 
 it.each(['Score 7/10 on the quiz', 'get 4/5 in maths', 'scored 7/10', '7/10 on the quiz'])(

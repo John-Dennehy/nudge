@@ -23,10 +23,9 @@ const about = (change: NudgeEvent): string[] =>
  * Puts changes the server wouldn't take into words. Null if they no longer matter: a goal that was
  * never saved and has been removed since isn't missing from anywhere.
  */
-export function whatIsNotSaved(
-	changes: readonly NudgeEvent[],
-	state: NudgeState,
-): NotSavedYet | null {
+export function whatIsNotSaved(all: readonly NudgeEvent[], state: NudgeState): NotSavedYet | null {
+	// The order of the notes isn't worth a word: nothing they typed or did is missing.
+	const changes = all.filter(({ type }) => type !== 'arranged')
 	const made = new Set(
 		changes.flatMap((change) => ('goals' in change ? change.goals.map((goal) => goal.id) : [])),
 	)

@@ -97,4 +97,12 @@ export interface NudgeState {
 	/** Goal ids in the order they arrived. */
 	order: string[]
 	agreedId: string | null
+	/** The order they last put the notes in, and when. Not there until they've moved one. */
+	arranged?: Arrangement
+}
+
+export interface Arrangement {
+	/** Goal ids, first to last. Some may have been done or taken off since. */
+	ids: string[]
+	at: string
 }

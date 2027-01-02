@@ -365,9 +365,11 @@ export function describeDue(dueAt: string | Date, now: Date): string {
 	if (days < 0) return days === -1 ? 'yesterday' : `${-days} days ago`
 	if (days === 0) return 'today'
 	if (days === 1) return 'tomorrow'
-	const weekday = due.toLocaleDateString('en-GB', { weekday: 'long' })
+	// Put together here, as asking the browser for the words is slow with a long list on a phone.
+	const capital = (word = '') => word.charAt(0).toUpperCase() + word.slice(1)
+	const weekday = capital(WEEKDAYS[due.getDay()])
 	if (days < 7) return weekday
-	const day = due.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+	const day = `${weekday} ${due.getDate()} ${capital(MONTHS[due.getMonth()])}`
 	return days > MOST_OF_A_YEAR ? `${day} ${due.getFullYear()}` : day
 }
 

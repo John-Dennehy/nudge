@@ -67,6 +67,23 @@ function attempt<T>(work: () => T, otherwise: T): T {
 const read = <T>(key: string) =>
 	attempt(() => JSON.parse(localStorage.getItem(key) ?? 'null') as T | null, null)
 
+/**
+ * The same for the whole list, which is read several times for every change and has often not moved
+ * on in between. Reading it again is slow on a phone, so the last one is handed out while the words
+ * in storage are the same. Nothing may ever change what it gets from here.
+ */
+const lastRead = new Map<string, { words: string; list: unknown }>()
+function readList<T>(key: typeof OWN_KEY | typeof OLD_KEY): T | null {
+	return attempt(() => {
+		const words = localStorage.getItem(key) ?? 'null'
+		const before = lastRead.get(key)
+		if (before?.words === words) return before.list as T | null
+		const list: T | null = JSON.parse(words)
+		lastRead.set(key, { words, list })
+		return list
+	}, null)
+}
+
 const write = (key: string, value: unknown) =>
 	attempt(() => localStorage.setItem(key, JSON.stringify(value)), undefined)
 
@@ -84,10 +101,10 @@ const eventsIn = (copy: Copy | null) => (copy ? [...copy.confirmed, ...copy.pend
 /** Saved events, and where the server had got to. */
 function readSaved(): Omit<Copy, 'pending'> {
 	const mark = readMark() ?? null
-	const own = read<Own>(OWN_KEY)
+	const own = readList<Own>(OWN_KEY)
 	if (own) return own.mark === mark ? own : emptyCopy()
 	// Not opened on this version before: carry on from the first version's copy.
-	return (mark === null && read<Copy>(OLD_KEY)) || emptyCopy()
+	return (mark === null && readList<Copy>(OLD_KEY)) || emptyCopy()
 }
 
 /** What a tab on the first version wrote that isn't here, and wasn't let go. */
@@ -113,7 +130,7 @@ function readUnsaved(): Unsaved[] {
 
 export function readCopy(): Copy {
 	const { seq, confirmed } = readSaved()
-	const pending = [...newIn(read(OLD_KEY)), ...readUnsaved().map((entry) => entry.event)]
+	const pending = [...newIn(readList(OLD_KEY)), ...readUnsaved().map((entry) => entry.event)]
 	return { seq, confirmed, pending }
 }
 
@@ -123,7 +140,7 @@ export function readCopy(): Copy {
  */
 export function readLeft(): NudgeEvent[] {
 	const letGo = readLetGo()
-	return eventsIn(read(OLD_KEY)).filter((event) => letGo.get(event.id) === 'left')
+	return eventsIn(readList(OLD_KEY)).filter((event) => letGo.get(event.id) === 'left')
 }
 
 /** What someone typed that lost its place when two devices crossed, until they say what to do. */
@@ -172,7 +189,7 @@ export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<s
 export function noticeOldTabs() {
 	const mark = readMark()
 	if (mark === undefined) return
-	const own = read<Own>(OWN_KEY)
+	const own = readList<Own>(OWN_KEY)
 	const old = attempt(() => localStorage.getItem(OLD_KEY), undefined)
 	// First time on this version: keep a copy of the list before anything can write over it.
 	if (!own && mark === null && old) writeSaved(null, { ...readSaved(), pending: [] })
@@ -244,7 +261,7 @@ export function leaveSpace<T extends { ok: boolean }>(
 	{ takeUnsaved = false } = {},
 ): Promise<T> {
 	const before = readCopy()
-	const recorded = [...before.confirmed, ...(read<Copy>(OLD_KEY)?.confirmed ?? [])]
+	const recorded = [...before.confirmed, ...(readList<Copy>(OLD_KEY)?.confirmed ?? [])]
 	const going = new Set((takeUnsaved ? recorded : eventsIn(before)).map((event) => event.id))
 	return oneTabAtATime(async () => {
 		const result = await leave()
