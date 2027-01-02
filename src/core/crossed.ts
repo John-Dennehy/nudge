@@ -525,14 +525,23 @@ export function mendCrossing(
 		const then = mine.goals[goal.id]
 		if (!then) return goal
 		const now = madeInto(then)
-		const both = before.goals[goal.id] ?? then
-		const changed = TYPED.filter((part) => partOf(now, part) !== partOf(both, part))
+		const both = before.goals[goal.id]
+		// The list may only have heard of it since, and then that's all there is to go by.
+		const isChanged = (part: Typed) =>
+			both
+				? partOf(now, part) !== partOf(both, part)
+				: partOf(now, part) !== partOf(goal, part) && isTheirs(now, part)
+		const isUntouched = (part: Typed) =>
+			partOf(goal, part) === partOf(both ?? then, part) || (!both && !isTheirs(goal, part))
+		// Whether a step's name is theirs goes by its first thing to do, so that comes along.
+		const isSaid = (part: Typed) =>
+			part === 'specific' && isChanged('title') && !isGuess(now, part) && isGuess(goal, part)
+		const changed = TYPED.filter((part) => isChanged(part) || isSaid(part))
 		const shown = withParts(goal, now, changed)
 		// If both have changed the same part, the other's is shown by itself. So is what the kind of thing
 		// it has become here has no place for.
 		const hasPlace = TYPED.every((part) => !hasRoomFor(goal, part) || hasRoomFor(shown, part))
-		if (hasPlace && changed.every((part) => partOf(goal, part) === partOf(both, part)))
-			isShown.add(goal.id)
+		if (hasPlace && changed.every(isUntouched)) isShown.add(goal.id)
 		isShown.add(now.id)
 		return shown
 	}

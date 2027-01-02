@@ -894,3 +894,33 @@ it('a pace from another device is told when an undo here canâ€™t go in, and itâ€
 	expect(JSON.stringify([open(state), leftOut])).toContain('every Tuesday')
 	expect(JSON.stringify([open(state), leftOut])).toContain('Decorate the hall')
 })
+
+it('what was said about a step before an undo is told with its name from after it', () => {
+	const both = session().events
+	const made = away(both, 'laptop', NOW, [
+		{ type: 'dump', text: '', drafts: untangle('sort the garage', { now: NOW }) },
+	])
+	const [job] = open(replay(made))
+	const step = openSteps(replay(made).goals, job?.id ?? '')[0]?.id ?? ''
+	// The phone has heard of it, and took it off, before any of what follows arrived.
+	const gone = away(made, 'phone', NOW, [{ type: 'remove', goalId: job?.id ?? '' }])
+	const said = away(made, 'said', NOW, [
+		{ type: 'edit', goalId: step, patch: { specific: 'Open the big door' } },
+	])
+	const all = [...made, ...said]
+	const asTask = away(all, 'task', NOW, [
+		{ type: 'edit', goalId: job?.id ?? '', kind: 'task', patch: {} },
+	])
+	const undone = away([...all, ...asTask], 'undo', NOW, [
+		{ type: 'undo', before: replay(all), did: asTask },
+	])
+	const then = replay([...all, ...asTask, ...undone])
+	const stepNow = openSteps(then.goals, open(then)[0]?.id ?? '')[0]?.id ?? ''
+	const named = away([...all, ...asTask, ...undone], 'named', NOW, [
+		{ type: 'edit', goalId: stepNow, title: 'Find the torch', patch: {} },
+	])
+	const mine = [...all, ...asTask, ...undone, ...named]
+	const { leftOut } = catchUp(both, [...made, ...gone], mine)
+	expect(JSON.stringify(leftOut)).toContain('Find the torch')
+	expect(JSON.stringify(leftOut)).toContain('Open the big door')
+})
