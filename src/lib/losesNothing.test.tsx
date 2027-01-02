@@ -318,7 +318,7 @@ const SEEDS = 40
 /** Each of these lost something, or never stopped asking, before a part of the rules was put right. */
 const ONCE_LOST = [
 	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084, 7100095,
-	8100018, 8300464,
+	8100018, 8300464, 9900625,
 ]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])

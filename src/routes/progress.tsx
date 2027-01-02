@@ -10,7 +10,7 @@ import { whatLearningDoes } from '@/core/nudges'
 import { howItWent, quietProgress } from '@/core/progress'
 import { shortName } from '@/core/shortName'
 import type { Goal, NudgeState } from '@/core/types'
-import { leaveSpace, oneTabAtATime } from '@/lib/browserCopy'
+import { leaveSpace, oneTabAtATime, readLeftOut } from '@/lib/browserCopy'
 import { downloadText } from '@/lib/download'
 import { forgetAll, forgetAnswers } from '@/lib/keptHere'
 import { firstVersionTasks } from '@/lib/legacy'
@@ -42,7 +42,7 @@ function fullName(goal: Goal, state: NudgeState) {
 }
 
 function ProgressPage() {
-	const { state, events, calibration, gatherAll, goesIfLinked, inBox, leftOut } = useJournal()
+	const { state, events, calibration, gatherAll, goesIfLinked, leftOut } = useJournal()
 	const now = useMemo(() => new Date(), [])
 	const progress = useMemo(
 		() => quietProgress(events, state, new Date(new Date(now).setHours(0, 0, 0, 0))),
@@ -150,17 +150,17 @@ function ProgressPage() {
 				</section>
 			)}
 
-			<Devices {...{ gatherAll, goesIfLinked, inBox, events, leftOut }} />
+			<Devices {...{ gatherAll, goesIfLinked, events, leftOut }} />
 		</div>
 	)
 }
 
 type DevicesProps = Pick<
 	ReturnType<typeof useJournal>,
-	'gatherAll' | 'goesIfLinked' | 'inBox' | 'events' | 'leftOut'
+	'gatherAll' | 'goesIfLinked' | 'events' | 'leftOut'
 >
 
-function Devices({ gatherAll, goesIfLinked, inBox, events, leftOut }: DevicesProps) {
+function Devices({ gatherAll, goesIfLinked, events, leftOut }: DevicesProps) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null)
 	const [entered, setEntered] = useState('')
 	const [message, setMessage] = useState<string | null>(null)
@@ -259,7 +259,7 @@ function Devices({ gatherAll, goesIfLinked, inBox, events, leftOut }: DevicesPro
 		setCopying(false)
 		if (!all) return
 		const old = firstVersionTasks()
-		const box = inBox()
+		const box = readLeftOut()
 		if (all.events.length || old.length || box.length) {
 			const now = new Date()
 			downloadText(

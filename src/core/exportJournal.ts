@@ -15,7 +15,7 @@ export interface JournalExport {
 	events: NudgeEvent[]
 	/** Tasks from the first version of Nudge, as it saved them, finished ones included. */
 	firstVersionTasks: unknown[]
-	/** What they typed that lost its place when two devices crossed, and isn't in any of the above. */
+	/** What they typed that lost its place when two devices crossed, until they say what to do. */
 	notOnTheList: NotOnTheList[]
 }
 
