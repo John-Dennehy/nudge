@@ -87,7 +87,7 @@ export function ScatteredNotes({
 
 	const [isChangingOrder, setChangingOrder] = useState(false)
 	const changeOrder = useRef<HTMLButtonElement>(null)
-	const lastTap = useRef({ id: '', at: 0 })
+	const lastTap = useRef({ id: '', at: 0, arrow: null as Element | null })
 	const { heldId, order } = useDraggingNotes({
 		...{ board, boardNumber: dealNumber, onPickUp: stop, onMove },
 		ids: notes.map(({ id }) => id),
@@ -117,8 +117,13 @@ export function ScatteredNotes({
 	}
 	const moveByTap = (id: string, step: number, isByHand: boolean) => {
 		const now = performance.now()
-		if (isByHand && lastTap.current.id !== id && now - lastTap.current.at < SECOND_TAP_MS) return
-		lastTap.current = { id, at: now }
+		const { id: lastId, at, arrow } = lastTap.current
+		if (isByHand && lastId !== id && now - at < SECOND_TAP_MS) {
+			// The tap has taken the keyboard with it, so that goes back too.
+			if (arrow instanceof HTMLElement) arrow.focus({ preventScroll: true })
+			return
+		}
+		lastTap.current = { id, at: now, arrow: document.activeElement }
 		moveBy(id, step)
 	}
 	const startChangingOrder = () => {

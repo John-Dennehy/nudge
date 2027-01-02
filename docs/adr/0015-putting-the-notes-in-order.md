@@ -38,7 +38,6 @@ Nudge picks a few notes and the order they're in. Someone who can see that anoth
 ### Learning from it
 
 `src/core/leanings.ts` works it out from the journal each time. Nothing about the person is stored.
-
 - **Every choice is "this rather than that":** the note they started out of those on the screen, or one they moved past another.
 - **It counts three plain things:** shorter or longer, a phone call or not, a step of something bigger or a one-off.
 - **It says nothing until there's enough:** six choices that differ in that one thing, about three different things or more. It looks at the last 40 at most, and one from a month ago counts half as much as one from today. So one drag changes only what was dragged.

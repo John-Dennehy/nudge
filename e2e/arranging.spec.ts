@@ -340,16 +340,18 @@ test.describe('with a finger', () => {
 	test('near the edge of the screen the page comes along, so every place can be reached', async ({
 		page,
 	}) => {
-		await page.setViewportSize({ width: 390, height: 420 })
+		await page.setViewportSize({ width: 390, height: 570 })
 		await open(page, [
 			'ring the council about the missing recycling bin and ask whether they can bring a new one',
 			'ask the neighbours whether they would like the old garden furniture before it all goes',
 			'ring the dentist about the appointment that had to be moved because of the train strike',
 		])
 		const before = await names(page)
+		const lowest = await spots(page).last().boundingBox()
+		expect((lowest?.y ?? 0) + (lowest?.height ?? 0)).toBeGreaterThan(620)
 		const finger = await fingers(page)
 		const from = await middleOf(spots(page).nth(0))
-		const edge = { x: from.x, y: 410 }
+		const edge = { x: from.x, y: 560 }
 		await finger.down(from)
 		await page.waitForTimeout(HOLD)
 		await finger.slide(from, edge)
@@ -397,7 +399,10 @@ test.describe('without dragging', () => {
 		const { x, y } = await middleOf(down)
 		await page.mouse.click(x, y)
 		await page.mouse.click(x, y)
-		expect(await names(page)).toEqual([b, a, c])
+		// If it's still sliding the second tap is on the same note, which goes on. It's never another one.
+		const after = await names(page)
+		expect(after.filter((name) => name !== a)).toEqual([b, c])
+		expect(after[0]).toBe(b)
 		await expect(down).toBeFocused()
 		await page.waitForTimeout(600)
 		await down.click()

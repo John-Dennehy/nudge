@@ -31,6 +31,9 @@ const Arrow = ({ way }: { way: 'sooner' | 'later' }) => (
 	</svg>
 )
 
+/** With huge text on a small phone they get narrower, so that both always fit on the note. */
+const ARROW = 'min-w-12 shrink basis-17 px-3 aria-disabled:opacity-40'
+
 /**
  * A note while the order is being changed: single taps move it, for anyone who can't drag. At an end
  * of the row its arrow stays a button that can be pressed, or the keyboard would lose its place.
@@ -46,7 +49,7 @@ export function NoteToMove(props: Props) {
 						look="quiet"
 						aria-label={`Move up: ${heading}`}
 						aria-disabled={isFirst}
-						className="aria-disabled:opacity-40"
+						className={ARROW}
 						onClick={(event) => onSooner(event.detail > 0)}
 					>
 						<Arrow way="sooner" />
@@ -55,7 +58,7 @@ export function NoteToMove(props: Props) {
 						look="quiet"
 						aria-label={`Move down: ${heading}`}
 						aria-disabled={isLast}
-						className="aria-disabled:opacity-40"
+						className={ARROW}
 						onClick={(event) => onLater(event.detail > 0)}
 					>
 						<Arrow way="later" />
