@@ -32,7 +32,7 @@ src/
 ├── server/               Server functions, Drizzle schema, storage, the optional AI engine
 ├── lib/                  Browser sync (useJournal), energy, untangling
 ├── components/           The card hand, agreed task, nudges, feedback and so on
-└── routes/               Home, Today, Progress
+└── routes/               The goals (/), Progress
 ```
 
 Everything is stored as an append-only journal of events. The browser and the server run the same `apply()` function, so the server can check every change; the browser shows changes instantly, caches them, and catches up if another device saved first.
@@ -52,6 +52,7 @@ pnpm dev          # http://localhost:3000
 
 With no environment variables, journals are kept in server memory and brain dumps are untangled by the built-in rules. Copy `.env.example` to `.env` to add:
 - `DATABASE_URL`: a Neon Postgres database. Run `pnpm db:migrate` once.
+- `NUDGE_PASSWORD`: turns on the login (see Deploying).
 - `GEMINI_API_KEY`: turns on the AI engine. The app tells users when it's on.
 
 | Script                         | What it does                                     |
@@ -65,3 +66,20 @@ With no environment variables, journals are kept in server memory and brain dump
 ## Deploying
 
 The app deploys to Vercel as is. Add a Neon database through the Vercel integration so `DATABASE_URL` is set, and `vercel.json` runs the migrations before each build.
+
+### The login
+
+Nudge has one user, so it has one password and no accounts: `NUDGE_PASSWORD`, 12 characters or more. To turn it on for the first time, in this order:
+1. On every device, go online, open Nudge and wait for "Saved". Then close or reload every open Nudge tab.
+2. Merge #38 with **"Create a merge commit"**, not "Squash and merge". Wait until it's live.
+3. On every device, reload Nudge and wait for "Saved" again. Then open Progress and press "Download everything", so you have a copy.
+4. In Vercel, open Nudge, then Settings, then Environment Variables. Add `NUDGE_PASSWORD` for **Production and Preview**. Four random words is good. Do this **before** the next step, so the login is on from the moment it goes live.
+5. Merge #39 with **"Create a merge commit"**. Wait until it's live.
+6. In Vercel, open Settings, then Deployment Protection, and check it covers old and preview addresses. Old copies of the site have no password.
+7. On every device, close or reload every Nudge tab, then log in once. Tabs left open from before this keep showing your goals until you do.
+8. Open Nudge in a private window. You should see only the login page. If you see Nudge itself, the password isn't on: check step 4, then redeploy.
+
+Good to know:
+- **Until it's set**, the site has no login and works as it did before. The server log says so.
+- **Once it's set**, every page and server call needs it. Each device asks once and remembers for 400 days. Saved goals aren't touched: the login sits in front of each browser's space and never changes it.
+- **Forgotten it, or lost a device?** Set a new one and redeploy, as Vercel only gives new settings to new deployments. Every device is logged out and no goals are lost.
