@@ -25,6 +25,8 @@ const UNSAVED_PREFIX = 'nudge_unsaved_v1:'
 const MARK_KEY = 'nudge_cleared_v1'
 const LET_GO_KEY = 'nudge_let_go_v1'
 const LEFT_OUT_KEY = 'nudge_left_out_v1'
+/** Only there for a moment, to see whether something fits. */
+const ROOM_KEY = 'nudge_is_there_room'
 const LOCK = 'nudge_save'
 const LOCK_WAIT_MS = 10_000
 const GATHER_MS = 50
@@ -42,12 +44,19 @@ interface Own {
 	shared: boolean
 	seq: number
 	confirmed: NudgeEvent[]
+	/**
+	 * Whoever wrote it put right whatever crossed. Tabs on the version before this one don't, and share
+	 * this key.
+	 */
+	isPutRight?: boolean
 }
 
 interface Unsaved {
 	/** Puts events in the order they were made. */
 	n: number
 	event: NudgeEvent
+	/** How much of the saved list the tab that stored it had. */
+	had?: number
 }
 
 /**
@@ -105,7 +114,7 @@ export const readLetGo = () => new Map(read<[string, LetGo][]>(LET_GO_KEY) ?? []
 const eventsIn = (copy: Copy | null) => (copy ? [...copy.confirmed, ...copy.pending] : [])
 
 /** Saved events, and where the server had got to. */
-function readSaved(): Omit<Copy, 'pending'> {
+function readSaved(): Pick<Own, 'seq' | 'confirmed' | 'isPutRight'> {
 	const mark = readMark() ?? null
 	const own = readList<Own>(OWN_KEY)
 	if (own) return own.mark === mark ? own : emptyCopy()
@@ -134,10 +143,27 @@ function readUnsaved(): Unsaved[] {
 		.sort((a, b) => a.n - b.n)
 }
 
-export function readCopy(): Copy {
-	const { seq, confirmed } = readSaved()
-	const pending = [...newIn(readList(OLD_KEY)), ...readUnsaved().map((entry) => entry.event)]
-	return { seq, confirmed, pending }
+/** What's under OLD_KEY. Tabs on the first version don't say who wrote it. */
+interface Old extends Copy {
+	by?: string
+}
+
+interface StoredCopy extends Copy {
+	isPutRight: boolean
+	/** How much of the saved list each unsaved change was stored with, if that's known. */
+	had: ReadonlyMap<string, number>
+}
+
+export function readCopy(): StoredCopy {
+	const { seq, confirmed, isPutRight = false } = readSaved()
+	const unsaved = readUnsaved()
+	const old = readList<Old>(OLD_KEY)
+	const fromOld = newIn(old)
+	const pending = [...fromOld, ...unsaved.map((entry) => entry.event)]
+	// There can have been room for the whole list and not for one change, if it took the place of another.
+	const had = new Map(old?.by ? fromOld.map(({ id }) => [id, old.confirmed.length]) : [])
+	for (const { event, had: length } of unsaved) if (length !== undefined) had.set(event.id, length)
+	return { seq, confirmed, pending, isPutRight, had }
 }
 
 /**
@@ -152,15 +178,21 @@ export function readLeft(): NudgeEvent[] {
 const storedLeftOut = () => read<LeftOut[]>(LEFT_OUT_KEY) ?? []
 /** Those there was no room to store. They're only on this page until there is. */
 let onlyHere: LeftOut[] = []
+/** Those put away that storage wouldn't let go of. */
+let putAwayHere: LeftOut[] = []
 /** For when another tab has cleared the rest. */
 export function dropLeftOutHere() {
 	onlyHere = []
+	putAwayHere = []
 }
+
+/** Whether some of it goes if this page is closed. */
+export const isLeftOutOnlyHere = () => onlyHere.length > 0
 
 /** What someone typed that lost its place when two devices crossed, until they say what to do. */
 export const readLeftOut = () => {
 	const stored = storedLeftOut()
-	return [...stored, ...without(onlyHere, stored)]
+	return [...without(stored, putAwayHere), ...without(onlyHere, stored)]
 }
 
 export function keepLeftOut(leftOut: LeftOut[]) {
@@ -168,7 +200,9 @@ export function keepLeftOut(leftOut: LeftOut[]) {
 	const isSame = leftOut.length === stored.length && !without(leftOut, stored).length
 	if (!leftOut.length) remove(LEFT_OUT_KEY)
 	else if (!isSame) write(LEFT_OUT_KEY, leftOut)
-	onlyHere = without(leftOut, storedLeftOut())
+	const now = storedLeftOut()
+	onlyHere = without(leftOut, now)
+	putAwayHere = without(now, leftOut)
 }
 
 /** Leaves the whole list where the first version looks for it, in case this release is undone. */
@@ -178,37 +212,61 @@ export const keepForOld = ({ seq, confirmed, pending }: Copy) =>
 /** Stores what's saved, without what isn't yet. */
 export function keepSaved(mark: string | null, { seq, confirmed }: Copy) {
 	const shared = attempt(() => localStorage.getItem(OLD_KEY) !== null, false)
-	write(OWN_KEY, { mark, shared, seq, confirmed } satisfies Own)
+	write(OWN_KEY, { mark, shared, seq, confirmed, isPutRight: true } satisfies Own)
+}
+
+/** Under a key that no tab listens to: storing some of them would set the others off. */
+function hasRoomFor(events: NudgeEvent[]) {
+	const each = { key: UNSAVED_PREFIX, n: Number.MAX_SAFE_INTEGER, had: Number.MAX_SAFE_INTEGER }
+	const isRoom = write(
+		ROOM_KEY,
+		events.map((event) => ({ ...each, event, id: event.id })),
+	)
+	remove(ROOM_KEY)
+	return isRoom
 }
 
 /**
  * Gives any unsaved event without a key of its own one. Never removes any. Returns the ids of those
  * there was no room for, which no other tab can see.
  */
-export function keepUnsaved(pending: NudgeEvent[]): string[] {
-	const held = readUnsaved()
-	const ids = new Set(held.map((entry) => entry.event.id))
-	let n = held.at(-1)?.n ?? 0
-	return pending.flatMap((event) => {
-		if (ids.has(event.id)) return []
-		n += 1
-		return write(UNSAVED_PREFIX + event.id, { n, event } satisfies Unsaved) ? [] : [event.id]
+export function keepUnsaved(pending: NudgeEvent[], had?: number): string[] {
+	const places = new Map(readUnsaved().map(({ event, n }) => [event.id, n]))
+	const held = new Set(places.keys())
+	const noRoom = new Set<string>()
+	return pending.flatMap((event, i) => {
+		if (held.has(event.id)) return []
+		// One change can be in parts: another kind of thing is a new one, with the old one taken off.
+		// Half of that would show other tabs both, so it's all or none. They're all from one moment.
+		const parts = pending.filter(({ id, at }) => at === event.at && !held.has(id))
+		if (parts[0] === event && parts.length > 1 && !hasRoomFor(parts)) noRoom.add(event.at)
+		if (noRoom.has(event.at)) return [event.id]
+		const taken = [...places.values()]
+		// A smaller one made later may have had room when this didn't. It may need this one before it.
+		const after = pending.slice(i).find(({ id }) => places.has(id))
+		const next = after && places.get(after.id)
+		const last = Math.max(0, ...taken.filter((n) => next === undefined || n < next))
+		const n = next === undefined ? last + 1 : (last + next) / 2
+		if (!write(UNSAVED_PREFIX + event.id, { n, event, had } satisfies Unsaved)) return [event.id]
+		places.set(event.id, n)
+		return []
 	})
 }
 
 /**
  * Records where the server has got to and what's still unsaved, and lets go of `settled` events:
- * ones the server has saved, or that it never will.
+ * ones the server has saved, or that it never will. Returns the same as keepUnsaved.
  */
-export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<string>) {
+export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<string>): string[] {
 	// Linking back to an earlier list brings back what was let go with it.
 	const letGo = readLetGo()
 	const back = eventsIn(copy).filter((event) => letGo.delete(event.id))
 	if (back.length) write(LET_GO_KEY, [...letGo])
-	keepUnsaved(copy.pending)
+	const noRoom = keepUnsaved(copy.pending, copy.confirmed.length)
 	keepForOld(copy)
 	keepSaved(mark, copy)
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
+	return noRoom
 }
 
 /** Lets go of unsaved changes that are never to be sent, in every tab. */
@@ -248,7 +306,7 @@ export function onOtherTab(changed: () => void) {
 	const listen = ({ key, newValue }: StorageEvent) => {
 		if (key === OLD_KEY && newValue) {
 			// By now this tab may have written over what a tab on the first version wrote.
-			const old = attempt(() => JSON.parse(newValue) as Copy & { by?: string }, null)
+			const old = attempt(() => JSON.parse(newValue) as Old, null)
 			if (!old?.by) keepUnsaved(newIn(old))
 		}
 		if (key === null || key === OLD_KEY || key === OWN_KEY || key === MARK_KEY) callBack()

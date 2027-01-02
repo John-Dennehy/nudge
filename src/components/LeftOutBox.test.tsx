@@ -183,3 +183,12 @@ it('lists only what was typed, and says the rest comes back too', () => {
 	rerender(box({ ...gone, change: { patch: { measurable: 'It’s dry' } } }))
 	expect(screen.queryByText(/everything else/)).toBeNull()
 })
+
+it('asks for the page to be kept open only when there was no room to store the words', () => {
+	const { state, left } = withPlumber()
+	const props = { state, leftOut: [left], now, onAddAgain: vi.fn(), onLeave: vi.fn() }
+	const { rerender } = render(<LeftOutBox {...props} />)
+	expect(screen.queryByText(/keep this page open/)).toBeNull()
+	rerender(<LeftOutBox {...props} isOnlyOnPage />)
+	expect(screen.getByText(/keep this page open until you’ve chosen/)).toBeVisible()
+})

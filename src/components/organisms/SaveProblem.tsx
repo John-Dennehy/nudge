@@ -17,8 +17,22 @@ export interface NotSaved {
 /** How news looks that's hard to miss. */
 export const NEWS = 'space-y-3 border-3 border-near-black bg-yellow p-5 text-near-black'
 
+/** For when the server can't be reached, whether that's the connection or the server itself. */
+const OFFLINE = {
+	onDevice: {
+		brief: 'Offline. It’s all kept on this device.',
+		full: 'Offline. Changes are kept on this device and saved when you’re back.',
+	},
+	onPage: {
+		brief: 'Offline. Please keep this page open, and it’ll all save once you’re back.',
+		full: 'Offline. Please keep this page open: this device has no room to keep your latest changes. They’ll save by themselves once you’re back.',
+	},
+}
+
 interface Props {
 	isOffline: boolean
+	/** This device had no room for some of it, so it goes if the page is closed. */
+	isOnlyOnPage?: boolean
 	notSaved: NotSaved | null
 	/** Something more important is above the notes, so the header says they're offline instead. */
 	isOutranked?: boolean
@@ -35,6 +49,7 @@ interface Props {
  */
 export function SaveProblem({
 	isOffline,
+	isOnlyOnPage = false,
 	notSaved,
 	isOutranked = false,
 	isBrief,
@@ -51,17 +66,16 @@ export function SaveProblem({
 		onTryAgain()
 	}
 
+	const place = isOnlyOnPage ? 'this page, so please keep it open' : 'this device'
 	let words = ''
 	if (isOffline && !isOutranked)
-		words = isBrief
-			? 'Offline. It’s all kept on this device.'
-			: 'Offline. Changes are kept on this device and saved when you’re back.'
+		words = OFFLINE[isOnlyOnPage ? 'onPage' : 'onDevice'][isBrief ? 'brief' : 'full']
 	else if (isOffline) words = ''
 	else if (isNews)
 		words = `${notSaved?.what} ${notSaved?.isOnlyEarly ? 'can’t be saved yet' : 'couldn’t be saved'}.`
 	else if (notSaved?.isOnlyEarly)
-		words = `${notSaved.what} will save by itself once its date comes. Until then it’s only on this device.`
-	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on this device.`
+		words = `${notSaved.what} will save by itself once its date comes. Until then it’s only on ${place}.`
+	else if (notSaved) words = `${notSaved.what} still couldn’t be saved. It’s only on ${place}.`
 
 	let look = 'sr-only'
 	if (isNews) look = NEWS
@@ -80,9 +94,10 @@ export function SaveProblem({
 			</p>
 			{isNews && (
 				<p className="max-w-3xl">
-					{isBrief
-						? 'Nothing’s lost: it’s still here on this device.'
-						: `Nothing’s lost: it’s still here on this device, just not on your others. ${notSaved?.whatNext}`}
+					{isOnlyOnPage
+						? 'Nothing’s lost, but it’s only on this page for now, so please keep it open.'
+						: `Nothing’s lost: it’s still here on this device${isBrief ? '' : ', just not on your others'}.`}
+					{!isBrief && ` ${notSaved?.whatNext}`}
 				</p>
 			)}
 			{!isOffline && notSaved && (

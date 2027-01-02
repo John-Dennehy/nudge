@@ -86,6 +86,48 @@ test('opened while the server is failing, it all saves by itself once that’s b
 	await expect(row(page, 'Call the bank')).toBeVisible()
 })
 
+/** Leaves this device with no room for anything more. */
+const fillStorage = (page: Page) =>
+	page.evaluate(() => {
+		let words = 'x'.repeat(1_000_000)
+		for (let n = 0; words; n++)
+			try {
+				localStorage.setItem(`filler${n}`, words)
+			} catch {
+				words = words.slice(0, words.length >> 1)
+			}
+	})
+
+for (const [why, name] of [
+	['offline', 'full-offline'],
+	['with the server failing', 'full-failing'],
+] as const)
+	test(`${why} and storage full, it asks for the page to be kept open, then saves`, async ({
+		context,
+		page,
+	}) => {
+		await page.goto('/')
+		await add(page, 'call the bank')
+		await expect(saved(page)).toBeVisible()
+		await page.clock.install()
+		await fillStorage(page)
+		if (name === 'full-offline') await context.setOffline(true)
+		else await fail(context)
+		await add(page, 'buy milk')
+		await expect(status(page, /^Offline\. Please keep this page open/)).toBeVisible()
+		await expect(page.getByText(/kept on this device/)).toHaveCount(0)
+		await expectAccessible(page)
+		await lookAt(page, name)
+
+		await context.setOffline(false)
+		await context.unroute(SERVER_CALLS)
+		await page.clock.fastForward(2 * 60_000)
+		await expect(saved(page)).toBeVisible()
+		await page.evaluate(() => localStorage.clear())
+		await page.reload()
+		await expect(row(page, 'Buy milk')).toBeVisible()
+	})
+
 test('a change from a clock that’s ahead says so, and saves by itself in time', async ({
 	page,
 }) => {

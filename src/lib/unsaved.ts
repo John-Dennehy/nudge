@@ -125,42 +125,135 @@ export function dropOldPicks(
 	)
 }
 
+interface Sides {
+	/** What both had. */
+	before: NudgeEvent[]
+	mine: NudgeEvent[]
+	theirs: NudgeEvent[]
+}
+
+interface Mended {
+	next: Copy
+	leftOut: LeftOut[]
+}
+
+/** Puts back what the two sides would have lost in `next`, and lists what it can't. */
+function putRight(next: Copy, { before, mine, theirs }: Sides): Mended {
+	const after = safeReplay([...next.confirmed, ...next.pending])
+	const { events, leftOut } = mendCrossing(
+		{ before: safeReplay(before), mine: safeReplay(mine), theirs: safeReplay(theirs), after },
+		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(after) },
+	)
+	return { next: { ...next, pending: [...next.pending, ...events] }, leftOut }
+}
+
+/** As much as fits of `events`, on top of `start`. */
+const on = (start: NudgeEvent[], events: NudgeEvent[]) => [...start, ...unsavedOn(start, events)]
+
 /**
- * Puts back what two devices changing the same thing would have lost, and lists what it can't.
- * `had` is what this browser knew before, with `known` unsaved, and `next` is the two together.
+ * Takes in what has been saved since. Puts back what changing the same thing in two places would have
+ * lost, and lists what it can't. `had` is what this browser knew before, with `known` unsaved, and
+ * `next` is the two together.
  *
  * The server only takes a save from someone who has all of the list so far. So whoever saved the last
  * of this browser's changes, maybe another tab or this one without hearing of it, had everything
- * before that too, and has put right whatever crossed. Only what came after is news. Unless it
- * couldn't see them all (`isUnseen`): then it's everything this tab hadn't heard of.
+ * before that too, and has put right whatever crossed. Only what came after is news.
+ *
+ * Unless they couldn't see some of them, or put nothing right (`alone`). Nobody else has dealt with
+ * those, so then it's everything this tab hadn't heard of.
  */
 export function mend(
 	had: Copy,
 	known: NudgeEvent[],
 	next: Copy,
-	isUnseen = false,
-): { next: Copy; leftOut: LeftOut[] } {
+	alone: ReadonlySet<string> = new Set(),
+): Mended {
 	const ids = new Set([...had.confirmed, ...known].map((e) => e.id))
 	const isOurs = next.confirmed.map((e) => ids.has(e.id))
 	const settled = isOurs.lastIndexOf(true) + 1
 	// With no list here until now, all of it is only being shown for the first time.
-	if (!settled && !had.confirmed.length) return { next, leftOut: [] }
+	if (!settled && !had.confirmed.length && !alone.size) return { next, leftOut: [] }
 	// None of it is there if this is another list, such as a new one after the cookies were cleared.
-	const isFromHad = !settled || (isUnseen && had.confirmed.length > 0)
+	const isFromHad = !settled || alone.size > 0
 	const hasNews = isFromHad ? isOurs.includes(false) : settled < next.confirmed.length
 	if (!hasNews) return { next, leftOut: [] }
-	const both = isFromHad ? had.confirmed : next.confirmed.slice(0, settled)
-	const after = safeReplay([...next.confirmed, ...next.pending])
-	const { events, leftOut } = mendCrossing(
-		{
-			before: safeReplay(both),
-			mine: safeReplay([...both, ...unsavedOn(both, known)]),
-			theirs: safeReplay(next.confirmed),
-			after,
-		},
-		{ now: new Date(), newId: () => crypto.randomUUID(), calibration: calibrate(after) },
+	const start = isFromHad ? had.confirmed : next.confirmed.slice(0, settled)
+	const started = new Set(start.map((e) => e.id))
+	const isApart = ({ id }: NudgeEvent) => alone.has(id) && !started.has(id)
+	const firstNews = isOurs.includes(false) ? isOurs.indexOf(false) : isOurs.length
+	const saved = new Set(next.confirmed.map((e) => e.id))
+	const firstApart = known.some(isApart) ? known.findIndex(isApart) : known.length
+	return putRight(next, {
+		// Not what was saved after one that nobody else could see: that one now goes on top of it.
+		before: on(
+			start,
+			known.slice(0, firstApart).filter((e) => saved.has(e.id)),
+		),
+		mine: on(start, known),
+		// Without those saved on top of what someone else typed, by a tab that put nothing right.
+		theirs: on(
+			[],
+			next.confirmed.filter((e, i) => i < firstNews || !isApart(e)),
+		),
+	})
+}
+
+/**
+ * Takes in unsaved changes from other tabs that were made without seeing all that this one has. They
+ * had `length` of the saved list, and any of this tab's changes that are `stored`. Both had `seen` of
+ * it. `all` is theirs and this tab's, in the order every tab will have them.
+ */
+export function mendTabs(
+	{ seq, confirmed, pending }: Copy,
+	all: NudgeEvent[],
+	stored: NudgeEvent[],
+	{ seen, length }: { seen: number; length: number },
+): Mended {
+	const isStored = new Set(stored.map((e) => e.id))
+	const before = on(
+		confirmed.slice(0, seen),
+		pending.filter((e) => isStored.has(e.id)),
 	)
-	return { next: { ...next, pending: [...next.pending, ...events] }, leftOut }
+	return putRight(
+		{ seq, confirmed, pending: unsavedOn(confirmed, all) },
+		{
+			before,
+			mine: [...confirmed, ...pending],
+			theirs: on(confirmed.slice(0, length), stored),
+		},
+	)
+}
+
+/**
+ * How much of the saved list another tab had when it made `change`. `had` is what it had when that was
+ * stored. It also had whatever the change is about, even if that was saved later.
+ */
+export function lengthHad(change: NudgeEvent, confirmed: NudgeEvent[], had: number): number {
+	let state = safeReplay(confirmed.slice(0, had))
+	for (let length = had; length < confirmed.length; length++) {
+		if (apply(state, change).ok) return length
+		const then = apply(state, confirmed[length] as NudgeEvent)
+		if (then.ok) state = then.state
+	}
+	return apply(state, change).ok ? confirmed.length : had
+}
+
+/**
+ * This tab's unsaved changes with what's stored for every tab, in the order that all of them will
+ * have it. One of this tab's that had no room goes just before the next one that did, or last.
+ */
+export function inOrder(mine: NudgeEvent[], stored: NudgeEvent[]): NudgeEvent[] {
+	const isStored = new Set(stored.map((e) => e.id))
+	const justBefore = new Map<string, NudgeEvent[]>()
+	let noRoom: NudgeEvent[] = []
+	for (const event of mine) {
+		if (!isStored.has(event.id)) noRoom.push(event)
+		else {
+			justBefore.set(event.id, noRoom)
+			noRoom = []
+		}
+	}
+	return [...stored.flatMap((e) => [...(justBefore.get(e.id) ?? []), e]), ...noRoom]
 }
 
 export const sameCopy = (a: Copy, b: Copy) =>

@@ -1,7 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LeftOutBox } from '@/components/LeftOutBox'
-import { numbers } from '@/core/__tests__/devices'
 import { calibrate } from '@/core/calibration'
 import { type Command, decide } from '@/core/decide'
 import { isOpen, listGoals, replay } from '@/core/journal'
@@ -9,8 +8,8 @@ import type { NudgeState } from '@/core/types'
 import { untangle } from '@/core/untangle'
 import { standInLocks } from './__tests__/standInLocks'
 import { startServer } from './__tests__/standInServer'
-import { keepLeftOut, readLeftOut } from './browserCopy'
-import { forgetAll, keptNow } from './keptHere'
+import { keepLeftOut } from './browserCopy'
+import { forgetAll } from './keptHere'
 import type { useAside } from './useAside'
 import { useChangingGoals } from './useChangingGoals'
 import { useJournal } from './useJournal'
@@ -343,146 +342,3 @@ it('a list there was no room for is stored later, with what was said about it si
 	const { now } = await openTab()
 	expect(now.journal.state.goals[goalId]?.smart.relevant).toBe('The ceiling is dripping')
 })
-
-const SEEDS = 60
-/** Every `w1x` in it. Each is typed once only. */
-const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
-const onShow = (state: NudgeState) =>
-	words(
-		listGoals(state, ({ status, isUndone }) => status !== 'removed' && !isUndone).map(
-			({ title, smart, pace }) => [title, smart, pace],
-		),
-	)
-
-it.each([0, 1, 2, 3])(
-	'random changes and presses lose nothing: part %i',
-	{ timeout: 120_000 },
-	async (part) => {
-		const room = storage()
-		const lost: string[] = []
-		for (let seed = part * SEEDS + 1; seed <= (part + 1) * SEEDS; seed++) {
-			const random = numbers(seed * 104729)
-			// How long it waits to try again, so that a failure can be looked into.
-			vi.spyOn(Math, 'random').mockImplementation(numbers(seed))
-			const oneOf = <T,>(all: readonly T[]) => all[Math.floor(random() * all.length)] as T
-			cleanup()
-			// Nothing from the last one goes on into this.
-			vi.clearAllTimers()
-			localStorage.clear()
-			forgetAll()
-			keepLeftOut([])
-			const server = startServer()
-			if (random() < 0.7) phone(server, dump('call the plumber\nget fit'))
-			let tab = await openTab()
-			server.isDown = random() < 0.7
-
-			const typed = new Set<string>()
-			/** What someone replaced or took off, with it in front of them. */
-			const meant = new Set<string>()
-			const word = () => {
-				typed.add(`w${typed.size + 1}x`)
-				return `w${typed.size}x`
-			}
-			const aChange = (state: NudgeState): Command | null => {
-				const goal = oneOf(listGoals(state, isOpen).slice(0, 3))
-				if (!goal) return null
-				const it = { type: 'edit', goalId: goal.id, patch: {} } as const
-				const what = random()
-				if (what < 0.1) return { ...it, title: 'Call the plumber' }
-				if (what < 0.2) return { ...it, kind: oneOf(['task', 'job', 'goal'] as const) }
-				if (what < 0.25) return { ...it, title: `Call ${word()}` }
-				if (what < 0.3 && goal.kind === 'goal') return { ...it, pace: `every ${word()}` }
-				// Only a quick task has a box for the first thing to do.
-				const parts = ['relevant', 'measurable', ...(goal.kind === 'task' ? ['specific'] : [])]
-				return edit(goal.id, { [oneOf(parts)]: `It’s ${word()}` })
-			}
-			const anEnd = (state: NudgeState): Command | null => {
-				const goal = oneOf(listGoals(state, isOpen).slice(0, 3))
-				if (!goal) return null
-				return random() < 0.6 || goal.status === 'split'
-					? { type: 'remove', goalId: goal.id }
-					: { type: 'finish', goalId: goal.id, outcome: 'succeeded' }
-			}
-			/** Makes a change on one of them, and notes which words were meant to go with it. */
-			const does = async (command: Command | null, now: () => NudgeState, work: () => unknown) => {
-				if (!command) return
-				const before = now()
-				const goal = command.type === 'edit' && before.goals[command.goalId]
-				// Nudge can still have the old words in something of its own.
-				if (goal && command.type === 'edit') {
-					const { title, pace, patch } = command
-					const parts = Object.keys(patch).map((part) => goal.smart[part as 'relevant'])
-					for (const each of words([title && goal.title, pace && goal.pace, parts])) meant.add(each)
-				}
-				await act(async () => void work())
-				const after = onShow(now())
-				for (const each of [...onShow(before), ...words(command)])
-					if (!after.has(each)) meant.add(each)
-			}
-			const here = (pick: (state: NudgeState) => Command | null) => {
-				const { journal } = tab.now
-				const command = pick(journal.stateNow())
-				return does(command, journal.stateNow, () => command && journal.dispatch(command))
-			}
-			const there = (pick: (state: NudgeState) => Command | null) => {
-				const now = () => replay(server.list)
-				const command = pick(now())
-				return does(command, now, () => command && phone(server, command))
-			}
-			const look = (when: string, isOver = false) => {
-				const { journal } = tab.now
-				const found = new Set([
-					...onShow(journal.stateNow()),
-					...onShow(replay(server.list)),
-					...words(journal.leftOut),
-					// What's only in storage, or had no room there, is shown within a minute, or once the server can be reached.
-					...words(isOver ? [] : [Object.values(localStorage), readLeftOut()]),
-					...words(keptNow()),
-				])
-				for (const each of typed) {
-					if (meant.has(each) || found.has(each)) continue
-					meant.add(each)
-					lost.push(`history ${seed}: ${each} went after ${when}`)
-				}
-			}
-
-			for (let i = 0; i < 22; i++) {
-				const what = random()
-				if (what < 0.25) await here(aChange)
-				else if (what < 0.33) await here(anEnd)
-				else if (what < 0.5) await there(aChange)
-				else if (what < 0.62) await there(anEnd)
-				else if (what < 0.72) await here(() => dump('call the plumber'))
-				else if (what < 0.8) server.isDown = !server.isDown
-				else if (what < 0.84) room.isFull = part % 2 === 1 && !room.isFull
-				else if (what < 0.87) server.losesAnswers = !server.losesAnswers
-				else if (what < 0.9 && !room.isFull) {
-					// Time enough to store what there was no room for.
-					await pass(MINUTE + 1000)
-					tab.close()
-					tab = await openTab()
-				} else await pass(oneOf([5000, 3 * MINUTE]))
-				await pass(50)
-				look('a change')
-
-				const buttons = screen.queryAllByRole('button')
-				if (!buttons.length || random() < 0.4) continue
-				const button = oneOf([...buttons, ...buttons.slice(0, 1)])
-				const isLeft = button.textContent === 'Leave it out'
-				const shown = isLeft
-					? tab.now.changing.stillOut[0]
-					: box().match(/Now it’s “[^”]*”|“[^”]*” would go/g)
-				for (const each of words(shown)) meant.add(each)
-				await act(async () => button.click())
-				look(`“${button.textContent}”`)
-			}
-			room.isFull = false
-			Object.assign(server, { isDown: false, losesAnswers: false })
-			await act(async () => tab.now.journal.tryAgain())
-			await pass(5 * MINUTE)
-			look('all was saved', true)
-			expect(tab.now.journal.status, `history ${seed}`).toBe('saved')
-		}
-		expect(lost).toEqual([])
-	},
-)

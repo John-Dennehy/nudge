@@ -85,6 +85,25 @@ it('is one quiet line once they have been told', () => {
 	expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 })
 
+it('asks for the page to be kept open when this device had no room, rather than say it’s kept there', () => {
+	const { rerender } = render(problem({ isOnlyOnPage: true, isOffline: true }))
+	const line = screen.getByRole('status')
+	expect(line).toHaveTextContent(/^Offline\. Please keep this page open/)
+	expect(line).toHaveTextContent('They’ll save by themselves once you’re back.')
+	const others = [
+		{ isOffline: true, isBrief: true },
+		{ notSaved: fence },
+		{ notSaved: fence, isBrief: true },
+		{ notSaved: { ...fence, isNews: false } },
+		{ notSaved: { ...fence, isNews: false, isOnlyEarly: true } },
+	]
+	for (const props of others) {
+		rerender(problem({ isOnlyOnPage: true, ...props }))
+		expect(document.body).toHaveTextContent(/keep (this page|it) open/)
+		expect(document.body).not.toHaveTextContent(/on this device/)
+	}
+})
+
 it('says so when offline, as that is the reason nothing is saving', () => {
 	render(problem({ isOffline: true, notSaved: fence }))
 	expect(screen.getByRole('status')).toHaveTextContent(/^Offline\. Changes are kept/)

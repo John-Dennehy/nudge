@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 interface Props {
 	/** Null when there's nothing to say, or it's said somewhere clearer. */
-	saving: 'opening' | 'saving' | 'saved' | 'offline' | null
+	saving: keyof typeof WORDS | null
 }
 
 const WORDS = {
@@ -10,6 +10,7 @@ const WORDS = {
 	saving: 'Saving…',
 	saved: 'Saved',
 	offline: 'Offline',
+	onlyOnPage: 'Offline: keep this page open',
 }
 
 /** Long enough to notice, short enough not to be one more thing on the screen. */
@@ -33,10 +34,11 @@ export function SavingNote({ saving }: Props) {
 		return () => clearTimeout(timer)
 	}, [saving])
 
+	const isOffline = saving === 'offline' || saving === 'onlyOnPage'
 	return (
 		<p
 			role="status"
-			className={`text-xs whitespace-nowrap text-muted fades ${isShown || saving === 'offline' ? '' : 'opacity-0'}`}
+			className={`text-xs whitespace-nowrap text-muted fades ${isShown || isOffline ? '' : 'opacity-0'}`}
 		>
 			{saving && WORDS[saving]}
 		</p>

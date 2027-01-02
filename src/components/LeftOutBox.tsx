@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import {
 	goesWithKind,
@@ -8,7 +9,7 @@ import {
 	saidInstead,
 } from '@/core/crossed'
 import { describeDue } from '@/core/dates'
-import type { Change } from '@/core/decide'
+import { CHANGED_MEANWHILE, type Change } from '@/core/decide'
 import { FIRST_STEP, type Field, LABELS, shortKind } from '@/core/goalForm'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
@@ -17,9 +18,12 @@ import { NEWS } from './organisms/SaveProblem'
 
 interface Props {
 	leftOut: LeftOut[]
+	/** This device had no room for it, so it goes if the page is closed. */
+	isOnlyOnPage?: boolean
 	state: NudgeState
 	now: Date
-	onAddAgain: (left: LeftOut) => void
+	/** Returns undefined if it has changed in another tab since this was shown, and nothing was done. */
+	onAddAgain: (left: LeftOut) => string | null | undefined
 	onLeave: (left: LeftOut) => void
 }
 
@@ -57,8 +61,16 @@ const stepInWords = (step: Change, now: Date) =>
 const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 
 /** Shows what someone typed that lost its place when two devices changed the same thing. */
-export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) {
+export function LeftOutBox({
+	leftOut,
+	isOnlyOnPage = false,
+	state,
+	now,
+	onAddAgain,
+	onLeave,
+}: Props) {
 	const [left] = leftOut
+	const [changed, setChanged] = useState<LeftOut | null>(null)
 	const missing = left ? notOnList(left, state) : []
 	const there = left ? saidInstead(left, state) : null
 	const parts = PARTS.concat('kind').flatMap((part) => {
@@ -91,6 +103,7 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 		<div data-wide data-testid="left-out" className={left ? NEWS : 'sr-only'}>
 			<p role="status" className="min-w-0 text-xl font-bold wrap-anywhere">
 				{left && `“${shortName(left.title)}” ${WHY[left.nowhere ?? 'changed']}`}
+				{left && changed === left && <span className="mt-3 block">{CHANGED_MEANWHILE}</span>}
 			</p>
 			{left && (
 				<>
@@ -115,8 +128,17 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 							There’s already one called that on your list. Adding it again makes a second one.
 						</p>
 					)}
+					{isOnlyOnPage && (
+						<p className="max-w-3xl">
+							Please keep this page open until you’ve chosen. This device has no room to keep these
+							words anywhere else.
+						</p>
+					)}
 					<div className="flex flex-wrap items-center gap-x-4">
-						<Button look="quiet" onClick={() => onAddAgain(left)}>
+						<Button
+							look="quiet"
+							onClick={() => setChanged(onAddAgain(left) === undefined ? left : null)}
+						>
 							{there ? 'Use this instead' : 'Add it again'}
 						</Button>
 						<Button look="link" onClick={() => onLeave(left)}>

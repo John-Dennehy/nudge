@@ -3,6 +3,7 @@ import { withRealDates } from '@/core/arranging'
 import { calibrate } from '@/core/calibration'
 import type { LeftOut } from '@/core/crossed'
 import { type Command, type Decision, decide } from '@/core/decide'
+import { goalsIn } from '@/core/journal'
 import { CLOCK_SLACK_MS } from '@/core/limits'
 import { withoutNeverSaved } from '@/core/neverSaved'
 import { failedChecks, isWhyRefused, type WhyRefused } from '@/core/refusals'
@@ -13,6 +14,7 @@ import {
 	type Copy,
 	dropLeftOutHere,
 	emptyCopy,
+	isLeftOutOnlyHere,
 	keepCopy,
 	keepForOld,
 	keepLeftOut,
@@ -36,7 +38,10 @@ import { tryingAgain } from './tryingAgain'
 import {
 	canSend,
 	dropOldPicks,
+	inOrder,
+	lengthHad,
 	mend,
+	mendTabs,
 	oneSave,
 	type Refusal,
 	safeReplay,
@@ -50,7 +55,8 @@ import {
  * Keeps the journal in sync. Changes apply instantly in the browser, are cached locally so the
  * app opens straight away, and are sent to the server in order. If another device saved
  * first, this catches up and replays its own unsaved changes on top. If any no longer make sense,
- * what was typed in them is put back another way, or shown (core/crossed.ts). Tabs share one local copy (browserCopy.ts) and pick up each other's changes.
+ * what was typed in them is put back another way, or shown (core/crossed.ts). Tabs share one local
+ * copy (browserCopy.ts) and pick up each other's changes.
  *
  * If the server can't be reached, it's tried again by itself (tryingAgain.ts). What it refuses stays
  * here, with the reason (core/refusals.ts).
@@ -79,6 +85,10 @@ export function useJournal() {
 	const [couldNotSave, setCouldNotSave] = useState<NudgeEvent[]>([])
 	const [whyRefused, setWhyRefused] = useState<ReadonlyMap<string, WhyRefused>>(new Map())
 	const [leftOut, setLeftOut] = useState<LeftOut[]>(readLeftOut)
+	/** Whether some of what isn't saved had no room in storage, and so goes if this page is closed. */
+	const [isOnlyOnPage, setIsOnlyOnPage] = useState(false)
+	/** The same for what was left out. */
+	const [isLeftOutOnPage, setIsLeftOutOnPage] = useState(false)
 	const [notBroughtOver, setNotBroughtOver] = useState<Draft[]>([])
 	// Goes up when the list is deleted or swapped in any tab, to load afresh.
 	const [round, setRound] = useState(0)
@@ -90,8 +100,9 @@ export function useJournal() {
 	// Let go of by this tab. It's in storage for the others too, but that can be full, and something
 	// the server refuses would then come back from the copy kept for older versions, again and again.
 	const letGoHere = useRef(new Set<string>())
-	// Changes made here that there was no room to store, so no other tab can have put right what crossed
-	// with them. Even if they've been stored since, one may have saved its own before that.
+	// Unsaved changes there was no room to store, so no other tab can have put right what crossed with
+	// them. Even once they're stored, one may have saved its own before that. So they're in here until
+	// this tab has compared them with everything on the server.
 	const unseen = useRef(new Set<string>())
 	const oneAtATime = useRef(false)
 	const sent = useRef<NudgeEvent[]>([])
@@ -111,13 +122,26 @@ export function useJournal() {
 		ref.current = next
 		// Another tab may have got something saved after all. Then it's here to stay, even if the server
 		// loses the list and this has to send it again.
-		if (letGoHere.current.size || refused.current.size || unseen.current.size)
+		if (letGoHere.current.size || refused.current.size)
 			for (const { id } of next.confirmed) {
 				letGoHere.current.delete(id)
 				refused.current.delete(id)
-				unseen.current.delete(id)
 			}
 		setCache(next)
+	}, [])
+
+	/** Which of these no other tab can have put right, now that `confirmed` is saved. */
+	const aloneIn = useCallback((events: NudgeEvent[], confirmed: NudgeEvent[]) => {
+		const saved = new Set(confirmed.map(({ id }) => id))
+		return new Set(
+			events.flatMap(({ id }) => (unseen.current.has(id) && !saved.has(id) ? [id] : [])),
+		)
+	}, [])
+
+	/** Notes which changes there was no room to store. They go if this page does. */
+	const noteUnseen = useCallback((noRoom: string[]) => {
+		for (const id of noRoom) unseen.current.add(id)
+		setIsOnlyOnPage(noRoom.length > 0)
 	}, [])
 
 	/** Has the person told what couldn't be put back, once, however many tabs find it. */
@@ -125,6 +149,7 @@ export function useJournal() {
 		const all = [...readLeftOut(), ...more].map((each) => JSON.stringify(each))
 		const once = [...new Set(all)].map((each) => JSON.parse(each) as LeftOut)
 		keepLeftOut(once)
+		setIsLeftOutOnPage(isLeftOutOnlyHere())
 		// With any from a page here that has gone, which there may have been no room to store.
 		setLeftOut((before) =>
 			before.length === once.length && !without(once, before).length ? before : once,
@@ -161,35 +186,67 @@ export function useJournal() {
 		}
 		const mine = ref.current
 		const stored = readCopy()
-		// A tab with nothing saved takes a list that has some, even from a copy that says it's at the
-		// start. Otherwise an empty server could wipe the only copy.
 		// This tab's own list may not have fitted when it was saved. Later changes need it to sit on.
 		if (stored.seq < mine.seq && stored.seq === stale.current) {
 			keepSaved(mark.current ?? null, mine)
 			stale.current = readCopy().seq
 		}
+		// A tab with nothing saved takes a list that has some, even from a copy that says it's at the
+		// start. Otherwise an empty server could wipe the only copy.
 		const ahead = stored.seq > mine.seq || (!mine.confirmed.length && stored.confirmed.length > 0)
 		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
 		const letGo = readLetGo()
-		const known = [...mine.pending, ...stored.pending].filter(
-			({ id }) => letGo.get(id) !== 'never' && !letGoHere.current.has(id),
-		)
-		const merged = {
-			seq,
-			confirmed,
-			pending: unsavedOn(confirmed, dropOldPicks(confirmed, known, refused.current)),
-		}
+		const isKept = ({ id }: NudgeEvent) => letGo.get(id) !== 'never' && !letGoHere.current.has(id)
+		const inStorage = stored.pending.filter(isKept)
+		const own = mine.pending.filter(isKept)
+		const known = [...own, ...inStorage]
+		const fits = (events: NudgeEvent[]) =>
+			unsavedOn(confirmed, dropOldPicks(confirmed, events, refused.current))
+
 		// The tab that wrote the stored copy put right whatever crossed, for every change it could see.
-		const isUnseen = known.some(({ id }) => unseen.current.has(id))
-		const { next, leftOut } = isUnseen
-			? mend(mine, known, merged, isUnseen)
+		// One on the version before this put nothing right.
+		const isPutRight = !newer || stored.isPutRight
+		const alone = isPutRight ? aloneIn(own, confirmed) : new Set(own.map(({ id }) => id))
+		const isStored = new Set(inStorage.map(({ id }) => id))
+		const isOwn = new Set([...mine.confirmed, ...own].map(({ id }) => id))
+		const others = inStorage.filter(({ id }) => !isOwn.has(id))
+		// Other tabs may have made these without seeing some of what this one has: changes there was no
+		// room to store, or a list that there was none for.
+		const all = mine.confirmed.length
+		const theirs = others.map((e) => lengthHad(e, confirmed, stored.had.get(e.id) ?? all))
+		const seen = Math.min(all, ...theirs)
+		const isCrossed =
+			others.length > 0 &&
+			(seen < all || own.some(({ id }) => unseen.current.has(id) && !isStored.has(id)))
+
+		const merged = { seq, confirmed, pending: fits(isCrossed ? own : known) }
+		let { next, leftOut } = alone.size
+			? mend(mine, mine.pending, merged, alone)
 			: { next: merged, leftOut: [] }
+		if (isCrossed) {
+			const both = mendTabs(next, fits(inOrder(next.pending, inStorage)), inStorage, {
+				seen,
+				length: Math.max(...theirs),
+			})
+			next = both.next
+			leftOut = [...leftOut, ...both.leftOut]
+			// Any that didn't fit has just been dealt with, so no tab need do it again. Unless it's about
+			// something this one hasn't heard of yet.
+			const { goals } = safeReplay([...next.confirmed, ...next.pending])
+			const isWaiting = new Set(next.pending.map(({ id }) => id))
+			const done = others.filter(
+				(event) => !isWaiting.has(event.id) && goalsIn(event).every((id) => goals[id]),
+			)
+			for (const { id } of done) letGoHere.current.add(id)
+			letGoOf(done.map(({ id }) => id))
+		}
 		tell(leftOut)
+		const isKnown = new Set(known.map(({ id }) => id))
+		const mended = next.pending.filter(({ id }) => !isKnown.has(id))
 		// Those from a tab on the first version need keys here, as it may write over them. So do any of
 		// this tab's that there was no room for before.
-		const mended = next.pending.slice(merged.pending.length)
-		keepUnsaved(next.pending)
+		noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
 		if (!sameCopy(mine, next)) show(next)
 		// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
 		if (!next.pending.length) {
@@ -197,26 +254,31 @@ export function useJournal() {
 			setStatus((before) => (before === 'problem' ? 'saved' : before))
 		}
 		return [...known, ...mended]
-	}, [show, tell])
+	}, [aloneIn, noteUnseen, show, tell])
 
 	/** Takes the server's word for what's saved. Unsaved events that no longer fit are dropped. */
 	const settle = useCallback(
 		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
-			const kept = dropOldPicks(confirmed, pending, refused.current)
-			const merged = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
-			const isUnseen = pending.some(({ id }) => unseen.current.has(id))
-			const { next, leftOut } = mend(ref.current, pending, merged, isUnseen)
-			tell(leftOut)
-			const waiting = new Set(next.pending.map((e) => e.id))
-			keepCopy(
-				mark.current ?? null,
-				next,
-				new Set(known.map((e) => e.id).filter((id) => !waiting.has(id))),
+			// Any from other tabs that this one hasn't taken in yet stay in storage for now. They're next.
+			const isOurs = new Set(
+				[...ref.current.confirmed, ...ref.current.pending, ...confirmed].map(({ id }) => id),
 			)
+			const theirs = readCopy().pending.filter(({ id }) => !isOurs.has(id))
+			const isTheirs = new Set(theirs.map(({ id }) => id))
+			const mine = pending.filter(({ id }) => !isTheirs.has(id))
+			const kept = dropOldPicks(confirmed, mine, refused.current)
+			const merged = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
+			const { next, leftOut } = mend(ref.current, mine, merged, aloneIn(mine, confirmed))
+			tell(leftOut)
+			const waiting = new Set([...next.pending, ...theirs].map((e) => e.id))
+			const done = new Set(known.map((e) => e.id).filter((id) => !waiting.has(id)))
+			unseen.current.clear()
+			noteUnseen(keepCopy(mark.current ?? null, next, done))
 			stale.current = readCopy().seq
 			show(next)
+			if (theirs.length) sync()
 		},
-		[show, tell],
+		[aloneIn, noteUnseen, show, sync, tell],
 	)
 
 	/** Loads the whole journal and puts unsaved changes on top. */
@@ -249,12 +311,12 @@ export function useJournal() {
 			if (!gone.length) return
 			const next = { ...ref.current, pending: unsavedOn(ref.current.confirmed, pending) }
 			for (const { id } of gone) letGoHere.current.add(id)
-			keepUnsaved(next.pending)
+			noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
 			letGoOf(gone.map(({ id }) => id))
 			keepForOld(next)
 			show(next)
 		},
-		[show],
+		[noteUnseen, show],
 	)
 
 	/**
@@ -424,6 +486,11 @@ export function useJournal() {
 		() => safeReplay([...ref.current.confirmed, ...ref.current.pending]),
 		[],
 	)
+	/** That, with what other tabs have done by now too. */
+	const latest = useCallback(() => {
+		sync()
+		return stateNow()
+	}, [stateNow, sync])
 	const eventsNow = useCallback(() => [...ref.current.confirmed, ...ref.current.pending], [])
 	const events = useMemo(() => [...cache.confirmed, ...cache.pending], [cache])
 	const calibration = useMemo(() => calibrate(state), [state])
@@ -439,14 +506,14 @@ export function useJournal() {
 			})
 			if (decision.ok && decision.events.length) {
 				const next = { ...ref.current, pending: [...ref.current.pending, ...decision.events] }
-				for (const id of keepUnsaved(next.pending)) unseen.current.add(id)
+				noteUnseen(keepUnsaved(next.pending, next.confirmed.length))
 				keepForOld(next)
 				show(next)
 				void flush()
 			}
 			return decision
 		},
-		[flush, show, sync],
+		[flush, noteUnseen, show, sync],
 	)
 
 	useEffect(() => {
@@ -551,6 +618,7 @@ export function useJournal() {
 	return {
 		state,
 		stateNow,
+		latest,
 		events,
 		eventsNow,
 		calibration,
@@ -559,9 +627,11 @@ export function useJournal() {
 		status,
 		couldNotSave,
 		whyRefused,
+		isOnlyOnPage,
 		hasLetGo,
 		tryAgain,
 		leftOut,
+		isLeftOutOnPage,
 		tell,
 		putAway,
 		notBroughtOver,

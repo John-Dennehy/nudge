@@ -41,9 +41,15 @@ export const Route = createFileRoute('/')({ component: Goals })
  * What the header says about saving. Trouble has a place of its own (SaveProblem), and being offline
  * is only said up here when something more important has that place.
  */
-function savingNow(status: SyncStatus, isAnythingNotSaved: boolean, isOutranked: boolean) {
+function savingNow(
+	status: SyncStatus,
+	isAnythingNotSaved: boolean,
+	isOutranked: boolean,
+	isOnlyOnPage: boolean,
+) {
 	if (status === 'loading') return 'opening'
-	if (status === 'offline') return isOutranked ? 'offline' : null
+	if (status === 'offline' && isOutranked) return isOnlyOnPage ? 'onlyOnPage' : 'offline'
+	if (status === 'offline') return null
 	if (status === 'problem') return isAnythingNotSaved ? null : 'saved'
 	return status
 }
@@ -162,6 +168,7 @@ function Goals() {
 	const saveProblem = (
 		<SaveProblem
 			isOffline={status === 'offline'}
+			isOnlyOnPage={journal.isOnlyOnPage}
 			notSaved={notSaved}
 			isOutranked={isOfflineOutranked}
 			isBrief={isDoing}
@@ -176,11 +183,13 @@ function Goals() {
 			leftOut={isHome && above !== 'leftOut' ? [] : changing.stillOut}
 			state={state}
 			now={now}
+			isOnlyOnPage={journal.isLeftOutOnPage}
 			onAddAgain={(left) => {
 				const goalId = flushSync(() => changing.addLeftOut(left))
 				// Words with nowhere to go are in the box now, on a screen of its own.
 				if (goalId) focusOnName(goalId)
-				else goToTop()
+				else if (goalId === null) goToTop()
+				return goalId
 			}}
 			onLeave={journal.putAway}
 		/>
@@ -189,7 +198,9 @@ function Goals() {
 	return (
 		<div ref={page} className="space-y-6 *:mx-auto *:max-w-3xl [&>[data-wide]]:max-w-none">
 			<InHeader>
-				<SavingNote saving={savingNow(status, notSaved !== null, isOfflineOutranked)} />
+				<SavingNote
+					saving={savingNow(status, notSaved !== null, isOfflineOutranked, journal.isOnlyOnPage)}
+				/>
 			</InHeader>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}

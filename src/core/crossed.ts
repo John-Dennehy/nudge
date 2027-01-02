@@ -345,7 +345,13 @@ export function mendCrossing(
 		const was = whatItWas(goal.id, side, before)
 		const found = sameThing(goal.id, side, state)
 		const now = found?.status === 'removed' ? undefined : found
-		const all = TYPED.filter((part) => isTheirs(goal, part) && partOf(goal, part) !== null)
+		// Nudge never renames anything, so another name than before is theirs, even if the rest isn't.
+		const then = before.goals[goal.id]
+		const isRenamed = then !== undefined && then.title !== goal.title
+		const all = TYPED.filter(
+			(part) =>
+				(isTheirs(goal, part) || (part === 'title' && isRenamed)) && partOf(goal, part) !== null,
+		)
 		const typed = all.filter((part) => {
 			const words = partOf(goal, part)
 			// Older steps don't say what was guessed, so a new one counts as all Nudge's own.
