@@ -96,14 +96,15 @@ const traitOf: Record<Trait, (goal: Goal) => number> = {
 	steps: ({ parentId }) => Number(parentId !== null),
 }
 
-/** What a list says is the same each time, and reading it is slow on a phone. */
+/**
+ * What's been read already, by everything it goes by. Reading is slow on a phone, and each change
+ * makes the goals afresh, so remembering it by goal would read all the words again after every tap.
+ */
 const known = new Map<string, boolean>()
-function isOrdinaryText(words: string): boolean {
-	const before = known.get(words)
-	if (before !== undefined) return before
-	const isOrdinary = isAllOrdinary(words)
-	known.set(words, isOrdinary)
-	return isOrdinary
+
+const wordsIn = ({ title, isOrdinary, guesses, smart, parentId, dumpedAs }: Goal) => {
+	const { specific, relevant } = smart
+	return { title, isOrdinary, guesses, specific, relevant, isStep: parentId !== null, dumpedAs }
 }
 
 /**
@@ -112,6 +113,16 @@ function isOrdinaryText(words: string): boolean {
  * medicine or a name that Nudge has never heard of is safe without being on any list (ADR 14).
  */
 function isEveryday(goal: Goal, state: NudgeState): boolean {
+	const parent = parentOf(goal, state)
+	const words = JSON.stringify([wordsIn(goal), parent && wordsIn(parent)])
+	const before = known.get(words)
+	if (before !== undefined) return before
+	const isIt = readsAsEveryday(goal, state)
+	known.set(words, isIt)
+	return isIt
+}
+
+function readsAsEveryday(goal: Goal, state: NudgeState): boolean {
 	if (isNotForAList(goal, state)) return false
 	const parent = parentOf(goal, state)
 	const words = [goal, ...(parent ? [parent] : [])].flatMap((each) => {
@@ -129,7 +140,7 @@ function isEveryday(goal: Goal, state: NudgeState): boolean {
 			...(typed ? [typed.here, typed.around] : []),
 		]
 	})
-	return words.filter(Boolean).every(isOrdinaryText)
+	return words.filter(Boolean).every(isAllOrdinary)
 }
 
 /** What they lean towards, or nothing at all until there's enough to go by. */
