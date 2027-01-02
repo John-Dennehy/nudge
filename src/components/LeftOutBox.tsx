@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/atoms/Button'
 import {
-	goesWithKind,
+	goesWithAdding,
 	hasMore,
 	type LeftOut,
 	makesASecond,
@@ -83,13 +83,22 @@ export function LeftOutBox({
 		const more = hasBeen ? '. That day has been, so Nudge will guess a new one' : ''
 		return [{ label: label ?? 'A pace that suits you', words: words + more, instead }]
 	})
-	const gone = left ? goesWithKind(left, state) : null
-	for (const part of ['pace', 'minutes'] as const) {
-		const words = gone && inWords(gone, part, now)
-		if (words && left?.change.kind)
+	const gone = left ? goesWithAdding(left, state, now) : null
+	if (gone) {
+		const whyGone = `would go, as ${shortKind(gone.kind).toLowerCase()} has no place for it`
+		for (const part of ['pace', 'minutes'] as const) {
+			const words = inWords(gone.change, part, now)
+			if (words)
+				parts.push({
+					label: LABELS.task[part] ?? 'A pace that suits you',
+					words: `${words} ${whyGone}`,
+					instead: undefined,
+				})
+		}
+		if (gone.steps.length)
 			parts.push({
-				label: LABELS.task[part] ?? 'A pace that suits you',
-				words: `${words} would go, as ${shortKind(left.change.kind).toLowerCase()} has no place for it`,
+				label: FIRST_STEP,
+				words: `What you said about it ${whyGone}: ${gone.steps.map((step) => stepInWords(step, now)).join('. ')}`,
 				instead: undefined,
 			})
 	}

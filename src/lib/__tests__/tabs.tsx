@@ -5,6 +5,7 @@ import type { leaveSpace as leave } from '../browserCopy'
 import type { useAside } from '../useAside'
 import type { useChangingGoals } from '../useChangingGoals'
 import type { useJournal } from '../useJournal'
+import type { useUndo } from '../useUndo'
 
 /**
  * Real tabs share storage and nothing else: each has its own code and memory, and hears of what
@@ -19,6 +20,9 @@ export const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 interface Now {
 	journal: ReturnType<typeof useJournal>
 	changing: ReturnType<typeof useChangingGoals>
+	undoing: ReturnType<typeof useUndo>
+	/** What it says when an undo hasn't held. */
+	undoLost?: string
 }
 
 interface Listening {
@@ -109,6 +113,7 @@ export async function openTab({ open, as, deliver }: ReturnType<typeof sharedSto
 	})
 	const { useJournal } = await import('../useJournal')
 	const { useChangingGoals } = await import('../useChangingGoals')
+	const { useUndo } = await import('../useUndo')
 	const { LeftOutBox } = await import('@/components/LeftOutBox')
 	const { keptNow } = await import('../keptHere')
 	vi.doUnmock('../browserCopy')
@@ -118,7 +123,10 @@ export async function openTab({ open, as, deliver }: ReturnType<typeof sharedSto
 	function Page() {
 		const journal = useJournal()
 		const changing = useChangingGoals({ journal, aside, announce: () => {} })
-		Object.assign(now, { journal, changing })
+		const undoing = useUndo(journal, new Date(), (words) => {
+			now.undoLost = words
+		})
+		Object.assign(now, { journal, changing, undoing })
 		return (
 			<LeftOutBox
 				state={journal.state}

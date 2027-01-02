@@ -4,7 +4,7 @@ import { mainIdOf } from '@/core/addedAgain'
 import { asMeant, wordsIn as wordsInChange } from '@/core/asTyped'
 import {
 	addAgain,
-	goesWithKind,
+	goesWithAdding,
 	type LeftOut,
 	makesASecond,
 	notOnList,
@@ -35,7 +35,11 @@ const newGoalIn = (events: NudgeEvent[]) =>
 
 /** What the person is told adding it again would replace, take away or make a second one of. */
 const whatItDoes = (left: LeftOut, state: NudgeState) =>
-	JSON.stringify([saidInstead, goesWithKind, makesASecond].map((ask) => ask(left, state)))
+	JSON.stringify([
+		saidInstead(left, state),
+		goesWithAdding(left, state, new Date()),
+		makesASecond(left, state),
+	])
 
 /** Changes to what's on the list, wherever they're typed, and words that lost their place there. */
 export function useChangingGoals({ journal, aside, announce }: Options) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
 import {
 	addAgain,
+	goesWithAdding,
 	hasMore,
 	type LeftOut,
 	makesASecond,
@@ -782,5 +783,86 @@ describe('something finished on another device while it’s being put right here
 		const second = addAgain(left, replay(first), NOW) as Command
 		first.push(...away(first, 'three', NOW, [second]))
 		expect(open(replay(first))).toHaveLength(1)
+	})
+})
+
+describe('what they said about a step goes with it only if they’re told', () => {
+	const garage = () => {
+		const s = session()
+		s.dump('sort the garage')
+		const { id } = s.goal('Sort the garage')
+		return { both: s.events, id }
+	}
+	/** Makes it a quick task and a bigger job again, and says why both it and its first step matter. */
+	const asJobAgain = (both: NudgeEvent[], id: string) => {
+		const events = away(both, 'phone', NOW, [
+			{ type: 'edit', goalId: id, patch: {}, title: 'Ring the skip firm' },
+		])
+		const now = open(replay([...both, ...events]))[0]?.id ?? ''
+		events.push(
+			...away([...both, ...events], 'phone2', NOW, [
+				{ type: 'edit', goalId: now, patch: { relevant: 'We need the space' }, kind: 'job' },
+			]),
+		)
+		const state = replay([...both, ...events])
+		const job = open(state)[0]?.id ?? ''
+		const step = openSteps(state.goals, job)[0]?.id ?? ''
+		const said = away([...both, ...events], 'phone3', NOW, [
+			{ type: 'edit', goalId: step, patch: { relevant: WHY } },
+		])
+		return { events: [...events, ...said], job }
+	}
+
+	it('when the two together make it a quick task', () => {
+		const { both, id } = garage()
+		const { events } = asJobAgain(both, id)
+		const asTask = away(both, 'laptop', NOW, [
+			{ type: 'edit', goalId: id, patch: {}, kind: 'task' },
+		])
+		const { state, leftOut } = catchUp(both, events, asTask)
+		expect(open(state)).toMatchObject([{ title: 'Ring the skip firm', kind: 'task' }])
+		const told = leftOut.filter(({ change }) => change.patch.relevant === WHY)
+		expect(told).toMatchObject([{ nowhere: 'removed', goalId: null }])
+	})
+
+	it('when using words instead would make it a quick task', () => {
+		const { both, id } = garage()
+		const { events, job } = asJobAgain(both, id)
+		const state = replay([...both, ...events])
+		const left: LeftOut = {
+			...{ goalId: job, title: 'Ring the skip firm', nowhere: null },
+			...{ change: { kind: 'task', patch: {} }, instead: { patch: {} } },
+		}
+		expect(goesWithAdding(left, state, NOW)).toMatchObject({
+			kind: 'task',
+			steps: [{ patch: { relevant: WHY } }],
+		})
+		// Nothing goes with only another name, as they've said what kind of thing it is.
+		const named = { ...left, change: { title: 'Ring the council', patch: {} } }
+		expect(goesWithAdding(named, state, NOW)).toBeNull()
+	})
+
+	it('and the first thing to do is the one in those words, not the step that goes', () => {
+		const { both, id } = garage()
+		const step = openSteps(replay(both).goals, id)[0]?.id ?? ''
+		const named = away(both, 'phone', NOW, [
+			{ type: 'edit', goalId: step, patch: {}, title: 'Find the tape measure' },
+		])
+		const state = replay([...both, ...named])
+		const left: LeftOut = {
+			...{ goalId: id, title: 'Sort the garage', nowhere: null, instead: { patch: {} } },
+			change: { kind: 'task', patch: { specific: 'Open the door' } },
+		}
+		expect(goesWithAdding(left, state, NOW)?.steps).toMatchObject([
+			{ title: 'Find the tape measure' },
+		])
+		const command = addAgain(left, state, NOW)
+		const list = [
+			...both,
+			...named,
+			...away([...both, ...named], 'x', NOW, command ? [command] : []),
+		]
+		expect(open(replay(list))).toMatchObject([{ smart: { specific: 'Open the door' } }])
+		expect(notOnList(left, replay(list))).toEqual([])
 	})
 })

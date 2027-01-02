@@ -1,6 +1,6 @@
 import { calibrate } from '@/core/calibration'
 import { type LeftOut, mendCrossing } from '@/core/crossed'
-import { apply, goalsIn } from '@/core/journal'
+import { apply, goalsIn, goalsMadeBy } from '@/core/journal'
 import type { NudgeEvent } from '@/core/types'
 import { dropOldPicks, type Refused, safeReplay, standsAlone, unsavedOn } from './unsaved'
 
@@ -139,11 +139,20 @@ function sortChanges(here: Here, stored: Stored, list: List): Map<string, Group>
 	const going = unsavedOn(confirmed, [...goingBack, ...all.filter((e) => !isLetGo(e))])
 	const { goals } = safeReplay([...confirmed, ...going])
 	const isOnList = idsOf([...confirmed, ...going])
+	// Two tabs can each have made something else of the same thing, and only the first fits. What the
+	// other one made has still been heard of, and so has whatever was done with it since.
+	const isHeardOf = new Set(Object.keys(goals))
+	for (const event of all) {
+		if (isLetGo(event)) continue
+		const makes = goalsMadeBy(event)
+		if (goalsIn(event).every((id) => isHeardOf.has(id) || makes.includes(id)))
+			for (const id of makes) isHeardOf.add(id)
+	}
 	const groupOf = (event: NudgeEvent): Group => {
 		if (saved.has(event.id)) return 'saved'
 		if (isLetGo(event)) return 'let go'
 		if (mine.has(event.id)) return 'mine'
-		if (goalsIn(event).every((id) => goals[id])) return 'another tab’s'
+		if (goalsIn(event).every((id) => isHeardOf.has(id))) return 'another tab’s'
 		// It was made on a list that isn't this one. One that doesn't say can only be from before this
 		// version, and that never clears them away.
 		const rightTo = stored.rightTo.get(event.id)

@@ -49,6 +49,17 @@ describe('exportJournal', () => {
 		])
 	})
 
+	it('has something that became another kind of thing once, under its new name', () => {
+		const s = session()
+		s.dump('sort the garage')
+		const { id } = s.goal('Sort the garage')
+		const patch = { relevant: 'The car won’t fit' }
+		s.run({ type: 'edit', goalId: id, title: 'Ring the skip firm', patch })
+		const file = JSON.parse(JSON.stringify(exportJournal(s.events, NOW)))
+		expect(file.goals).toMatchObject([{ title: 'Ring the skip firm', kind: 'task', smart: patch }])
+		expect(replay(file.events)).toEqual(s.state())
+	})
+
 	it('names the file by day', () => {
 		expect(exportFileName(NOW)).toBe('nudge-2025-11-05.json')
 	})

@@ -75,3 +75,33 @@ test('when it’s gone, what was typed is shown, and can be added again', async 
 	await expect(left(page).getByRole('button')).toHaveCount(0)
 	await expect((await change(page)).getByLabel('Why it matters')).toHaveValue(WHY)
 })
+
+test('two new names for the same thing: one is on the list, and the other can take its place', async ({
+	page,
+	browser,
+}) => {
+	const phone = await twoDevices(page, browser)
+	await (await change(phone)).getByLabel('What it is').fill('Call the landlord')
+	await form(phone).getByRole('button', { name: 'Save' }).click()
+	await expect(list(phone)).toContainText('Call the landlord')
+	await expect(phone.getByText('Saved', { exact: true })).toBeAttached()
+
+	// This one makes it a bigger job, which is a new thing in place of the old one.
+	await (await change(page)).getByLabel('What it is').fill('Decorate the kitchen')
+	await form(page).getByRole('button', { name: 'Save' }).click()
+	await expect(left(page)).toContainText('“Call the landlord”. Now it’s “Decorate the kitchen”')
+	await expect(list(page)).toContainText('Decorate the kitchen')
+	const { violations } = await new AxeBuilder({ page })
+		.disableRules(['page-has-heading-one'])
+		.analyze()
+	expect(violations).toEqual([])
+
+	await left(page).getByRole('button', { name: 'Use this instead' }).click()
+	await expect(left(page).getByRole('button')).toHaveCount(0)
+	await expect(list(page)).toContainText('Call the landlord')
+	await expect(list(page)).not.toContainText('Decorate the kitchen')
+	await expect(page.getByText('Saved', { exact: true })).toBeAttached()
+	await phone.reload()
+	await expect(list(phone)).toContainText('Call the landlord')
+	await expect(list(phone)).not.toContainText('Decorate the kitchen')
+})

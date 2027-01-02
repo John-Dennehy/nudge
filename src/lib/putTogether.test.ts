@@ -260,3 +260,20 @@ describe('the list itself', () => {
 		})
 	})
 })
+
+it('two tabs that each make another kind of thing of the same one leave nothing waiting, and nothing unsaid', () => {
+	const named = (title: string): Command => ({ type: 'edit', goalId: plumberId, patch: {}, title })
+	const one = change(list, named('Decorate the hall'))
+	const two = change(list, named('Learn about damp'))
+	const added = two.flatMap((event) => (event.type === 'dumped' ? event.goals : []))[0]?.id ?? ''
+	two.push(...change([...list, ...two], why(added, 'The ceiling is dripping')))
+	// There was no room for the first tab's until now.
+	const mine = here(list, one, { onlyHere: new Set(ids(one)) })
+	const { next, groups, leftOut, letGo } = go(mine, stored(list, two))
+	expect(two.map(({ id }) => groups.get(id))).toEqual(two.map(() => 'another tab’s'))
+	const pending = new Set(ids(next.pending))
+	expect(two.filter(({ id }) => !pending.has(id) && !letGo.includes(id))).toEqual([])
+	const all = JSON.stringify([listGoals(replay([...next.confirmed, ...next.pending])), leftOut])
+	for (const words of ['Decorate the hall', 'Learn about damp', 'The ceiling is dripping'])
+		expect(all).toContain(words)
+})

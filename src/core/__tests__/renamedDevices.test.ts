@@ -6,17 +6,21 @@ import { device, MINUTE, numbers } from './devices'
 import { NOW } from './helpers'
 
 /**
- * Two devices give things new names, finish them, take them off and undo it, in any order.
- * No name someone typed may go without a word: it’s on the list, or kept
- * with a result, or they've been told. Unless they saw it as they typed over it or took it off.
+ * Two devices give things new names, say why they matter, finish them, take them off and undo it, in
+ * any order. Half the names make it another kind of thing. Nothing someone typed may go without a
+ * word: it’s on the list, or kept with a result, or they've been told. Unless they saw it as they
+ * typed over it or took it off.
  */
 
 const SEEDS = 500
+/** Each sounds like another kind of thing, so Nudge makes it one. */
+const NAMES = ['Ring', 'Decorate', 'Learn about'] as const
 const namesIn = (all: unknown) => JSON.stringify(all).match(/typed \d+/g) ?? []
 
 function history(seed: number) {
 	const random = numbers(seed * 104_729)
 	const oneOf = <T>(all: readonly T[]) => all[Math.floor(random() * all.length)] as T
+	const forNames = numbers(seed * 15_485_863)
 	const clock = { now: NOW }
 	const server: NudgeEvent[] = []
 	const first = device('both', server, clock)
@@ -34,9 +38,18 @@ function history(seed: number) {
 		const { id: goalId, title } = oneOf(open)
 		if (random() < 0.6) {
 			const name = `typed ${typed.length + 1}`
-			if (!who.act({ type: 'edit', goalId, patch: {}, title: name })) return
+			const what = forNames()
+			const isKind = what > 0.5
+			const sounds = `${NAMES[Math.floor(forNames() * 3)]} ${name}`
+			const says =
+				what < 0.15 ? { patch: { relevant: name } } : { patch: {}, title: isKind ? sounds : name }
+			if (!who.act({ type: 'edit', goalId, ...says }, isKind ? goalId : undefined)) return
 			typed.push(name)
-			for (const before of namesIn(title)) wentKnowingly.add(before)
+			const over = says.title ? title : state.goals[goalId]?.smart.relevant
+			for (const before of namesIn(over)) wentKnowingly.add(before)
+			// A quick task has no steps, so what was on one goes, in front of whoever renames it.
+			const steps = listGoals(state, ({ parentId }) => parentId === goalId)
+			for (const before of says.title ? namesIn(steps) : []) wentKnowingly.add(before)
 			return
 		}
 		const how = oneOf(['done', 'failed', 'remove', 'complete', 'task', 'job'] as const)
@@ -55,7 +68,7 @@ function history(seed: number) {
 			state,
 			({ id, parentId }) => parentId === goalId || (id === goalId && how === 'remove'),
 		)
-		for (const name of namesIn(withIt.map((goal) => goal.title))) wentKnowingly.add(name)
+		for (const name of namesIn(withIt)) wentKnowingly.add(name)
 	}
 
 	for (let i = 0; i < 10; i++) {
@@ -66,7 +79,9 @@ function history(seed: number) {
 		}
 		clock.now = new Date(clock.now.getTime() + MINUTE)
 		if (random() < 0.12 && who.slip()) {
-			who.undo()
+			const did = who.slip()?.did
+			// An undone name goes, as asked.
+			if (who.undo()) for (const name of namesIn(did)) wentKnowingly.add(name)
 			continue
 		}
 		const failed = listGoals(who.state(), (goal) => goal.status === 'failed' && !goal.reflection)
@@ -89,7 +104,7 @@ function history(seed: number) {
 	return typed.filter((name) => !found.has(name) && !wentKnowingly.has(name))
 }
 
-it('no name is lost, however two devices change the same things', () => {
+it('nothing typed is lost, however two devices change the same things', () => {
 	const lost = Array.from({ length: SEEDS }, (_, i) => i + 1).flatMap((seed) =>
 		history(seed).map((name) => `history ${seed}: ${name}`),
 	)

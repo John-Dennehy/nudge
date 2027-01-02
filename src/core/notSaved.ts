@@ -1,3 +1,4 @@
+import { isNotForAList } from './distress'
 import { shortName } from './shortName'
 import type { NudgeEvent, NudgeState } from './types'
 
@@ -46,11 +47,15 @@ export function whatIsNotSaved(all: readonly NudgeEvent[], state: NudgeState): N
 	if (!first) return null
 
 	const changeIds = toTell.map((change) => change.id)
-	const name = `“${shortName(state.goals[first]?.title ?? '')}”`
+	const goal = state.goals[first]
+	const isNew = goalIds.every((id) => made.has(id))
+	// Nudge never says a worrying name back.
+	const isSayable = goal && !isNotForAList(goal, state)
+	const unnamed = theirs.length && isNew ? 'Something you added' : 'something on your list'
+	const name = isSayable ? `“${shortName(goal.title)}”` : unnamed
 	const others = goalIds.length > 1 ? ` and ${goalIds.length - 1} more` : ''
 	if (!theirs.length)
 		return { changeIds, kind: 'ranOut', what: `The news that ${name}${others} ran out of time` }
-	if (goalIds.every((id) => made.has(id)))
-		return { changeIds, kind: 'new', what: `${name}${others}` }
+	if (isNew) return { changeIds, kind: 'new', what: `${name}${others}` }
 	return { changeIds, kind: 'change', what: `Your change to ${name}${others}` }
 }

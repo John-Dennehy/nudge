@@ -610,7 +610,14 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				const draft = asAnotherKind(goal, change, { kind, kindIs }, ctx.now)
 				// A quick task has no steps, so what they said about the open one goes to the task.
 				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
-				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
+				// Unless they've just said otherwise. The first thing to do isn't in the draft's own words.
+				const { specific } = command.patch
+				if (step)
+					draft.said = {
+						...whatIsTheirsInStep(step),
+						...(specific ? { specific } : {}),
+						...draft.said,
+					}
 				const made = draftsToGoals([draft], state, ctx)
 				const goals = pace && kind === 'goal' ? withTheirPace(made, pace) : made
 				return check(state, [

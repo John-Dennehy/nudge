@@ -14,6 +14,18 @@ it('lets go of something that never saved, once it’s too late to undo taking i
 	expect(withoutNeverSaved(emptyState(), s.events, later(2 * HOUR))).toEqual([])
 })
 
+it('the same once a new name has made it another kind of thing, and never only half of it', () => {
+	const s = session()
+	s.dump('sort the garage')
+	s.run({
+		...{ type: 'edit', goalId: s.goal('Sort the garage').id, patch: {} },
+		title: 'Ring the skip firm',
+	})
+	expect(withoutNeverSaved(emptyState(), s.events, later(2 * HOUR))).toBe(s.events)
+	s.run({ type: 'remove', goalId: s.goal('Ring the skip firm').id })
+	expect(withoutNeverSaved(emptyState(), s.events, later(2 * HOUR))).toEqual([])
+})
+
 it('keeps what is still on the list, and what was done', () => {
 	const s = session()
 	s.dump('call mum')

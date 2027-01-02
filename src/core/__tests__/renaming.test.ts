@@ -296,13 +296,18 @@ describe('a yes to what kind of thing it is, as another device renames it', () =
 		expect(top(server).some(isUnchecked)).toBe(false)
 	})
 
-	it('is asked about again when the new name was there first', () => {
-		const { server, yes, id, here, there } = both('Kitchen')
-		there.act({ type: 'edit', goalId: id, title: 'Ring the electrician', patch: {} })
+	it.each([
+		['Kitchen', 'Ring the electrician'],
+		['Decorate the bedroom', 'Get fit'],
+		['Buy milk', 'Decorate the bedroom'],
+	])('“%s” does so as well when it was “%s” already', (from, title) => {
+		const { server, yes, id, kind, here, there } = both(from)
+		there.act({ type: 'edit', goalId: id, title, patch: {} })
 		here.act(yes)
 		there.save(99)
 		here.save(99)
-		expect(top(server).map(({ title }) => title)).toEqual(['Ring the electrician'])
-		expect(top(server).every(isUnchecked)).toBe(true)
+		there.save(99)
+		expect(top(server).map((goal) => [goal.title, kindOf(goal)])).toEqual([[title, kind]])
+		expect(top(server).some(isUnchecked)).toBe(false)
 	})
 })
