@@ -340,6 +340,14 @@ describe('with no room in storage, nothing is lost by the order things got saved
 		expect(allOf(result)).toContain('So I can keep up')
 	})
 
+	it('an earlier change that only had room later doesn’t go on top of a newer one', () => {
+		const first = change(list, why(plumberId, 'It’s noisy'))
+		const then = change([...list, ...first], why(plumberId, 'The ceiling is dripping'))
+		const result = go(here(list, then), stored(list, [...first, ...then]))
+		expect(ids(result.next.pending)).toEqual(ids([...first, ...then]))
+		expect(saidOf(result)).toBe('The ceiling is dripping')
+	})
+
 	it('what has only just been put back is compared with what another tab typed', () => {
 		const named = change(list, {
 			...{ type: 'edit', goalId: plumberId, patch: {}, title: 'Get fit' },

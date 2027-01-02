@@ -378,7 +378,12 @@ function withOtherTabs(mine: NudgeEvent[], others: Others, putRight: PutRight): 
 	let isCompared = false
 	for (const [length, lot] of [...lots].sort(([a], [b]) => a - b)) {
 		if (length === confirmed.length && !isUnknown) {
-			events = [...events, ...lot]
+			// In the order they're stored in, as an earlier one may only have had room later.
+			const isHere = idsOf([...events, ...lot])
+			events = inOrder(
+				events,
+				stored.filter(({ id }) => isHere.has(id)),
+			)
 			continue
 		}
 		// They had whatever theirs are about. That can have been saved with no answer here, and no room to

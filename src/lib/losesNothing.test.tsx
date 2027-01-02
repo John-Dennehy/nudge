@@ -334,7 +334,7 @@ const ONCE_LOST = [
 ]
 const RENAMING_ONCE_LOST = [
 	17, 77, 147, 20103, 50178, 200270, 400420, 600485, 600567, 600623, 600745, 700344, 1300386,
-	1400261, 1500563, 3000426, 3000481, 3000739,
+	1400261, 1500563, 2200237, 3000426, 3000481, 3000739,
 ]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
