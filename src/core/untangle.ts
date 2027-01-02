@@ -1,4 +1,4 @@
-import { startsWithVerb } from './actions'
+import { isSomethingToDo, startsWithVerb } from './actions'
 import {
 	type Distress,
 	distressIn,
@@ -10,7 +10,7 @@ import {
 } from './distress'
 import { type Heard, hearMinutes, hearWhen, hearWhy, ideasIn } from './ideas'
 import { MAX_PIECE } from './limits'
-import { isBiggerThanItLooks, soundsLikeAGoal, soundsLikeAJob } from './playbooks'
+import { knownAs } from './playbooks'
 import { knownTask } from './smallTasks'
 import type { GoalKind, Smart } from './types'
 
@@ -51,13 +51,16 @@ export const stepFrom = (title: string, specific?: string | null, minutes?: numb
 
 /** How a wish with no end or edges begins: "be happier", "drink more water", "find a hobby". */
 const A_WISH =
-	/^(?:be(?:come)?|feel|stop|quit|give up|get (?:better|over|used|back into|out of|married|pregnant)|improve|have (?:more|a better|less|a baby|kids)|more|less|live|worry|enjoy|build up|cut down|keep up|work on my(?:self| \w+$)|fall in love|look after my|start \w+ing$|find (?:love|a (?:hobby|partner|girlfriend|boyfriend)|myself)|\w+ (?:more|less|better)\b)/i
+	/^(?:be(?:come)?|feel|stop|quit|give up|get (?:better|over|used|back into|out of|married|pregnant)|improve|have (?:more|a better|less|a baby|kids)|more|less|live|worry|enjoy|build up|cut down|keep up|work on my(?:self| \w+$)|fall in love|look after my|start \w+ing$|find (?:love|a (?:hobby|partner|girlfriend|boyfriend)|myself)|learn to|\w+ (?:more|less|better)\b)/i
 /** A thing to do once, however it begins: "buy more milk", "feel under the sofa". */
 const ONE_THING =
 	/^(?:feel under|enjoy the|(?:buy|order|get|find|bring|ask for|print|make) (?:more|less)\b)/i
 /** "Get", "sort" and the like don't say what to do, so there's more to it than one thing. */
 const SAYS_LITTLE =
 	/^(?:get|sort|do|finish|start|stop|prep|prepare|organi[sz]e|host|make|deal with|set up|study|save|review|see|give)\b/i
+/** These hardly ever come to one sitting, whatever they're about. */
+const TAKES_A_WHILE =
+	/^(?:write|draft|plan|learn|revise|research|paint|decorate|redecorate|redo|do up|apply|claim|appeal|move|declutter|build)\b(?! (?:down|back|to)\b)/i
 /** "Ten minutes a day" is something to keep up, not one thing to do. */
 const A_HABIT = /\b(?:daily|(?:a|each|every|per) (?:day|week|morning|evening|night))\b/i
 
@@ -65,19 +68,21 @@ const A_HABIT = /\b(?:daily|(?:a|each|every|per) (?:day|week|morning|evening|nig
 export function guessKind(title: string, comfortMinutes = 20): { kind: GoalKind; isSure: boolean } {
 	const minutesSaid = hearMinutes(title)
 	if (minutesSaid && !A_HABIT.test(title)) return { kind: 'task', isSure: true }
-	if (soundsLikeAGoal(title)) return { kind: 'goal', isSure: isMoreThanAWord(title) }
-	if (isBiggerThanItLooks(title)) return { kind: 'job', isSure: startsWithVerb(title) }
+	const book = knownAs(title)
+	if (book === 'goal') return { kind: 'goal', isSure: isMoreThanAWord(title) }
+	if (book === 'bigger') return { kind: 'job', isSure: startsWithVerb(title) }
 	const known = knownTask(title)
 	if (known?.isSized) {
 		const isTooBig = !known.isOneGo && known.minutes > comfortMinutes
-		return { kind: isTooBig && soundsLikeAJob(title) ? 'job' : 'task', isSure: true }
+		return { kind: isTooBig && book ? 'job' : 'task', isSure: true }
 	}
+	if (book) return { kind: 'job', isSure: startsWithVerb(title) }
+	if (known) return { kind: 'task', isSure: true }
 	if (minutesSaid || (A_WISH.test(title) && !ONE_THING.test(title)))
 		return { kind: 'goal', isSure: false }
-	if (soundsLikeAJob(title)) return { kind: 'job', isSure: startsWithVerb(title) }
-	if (known) return { kind: 'task', isSure: true }
 	// With an action, it's something to do. Without one, the first step is to say what.
-	const isAnAction = startsWithVerb(title) && !SAYS_LITTLE.test(title)
+	const isAnAction =
+		isSomethingToDo(title) && !SAYS_LITTLE.test(title) && !TAKES_A_WHILE.test(title)
 	return { kind: isAnAction ? 'task' : 'job', isSure: false }
 }
 

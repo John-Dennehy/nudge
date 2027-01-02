@@ -1,4 +1,5 @@
 import { withoutContacts } from './contacts'
+import { FIRST_NAMES } from './firstNames'
 
 /**
  * Calls and messages. "Ring" and "call" start plenty that isn't a phone call, and the wrong words
@@ -45,6 +46,8 @@ const SPEAKS =
 	/^(?:about|re|regarding|back|again|(?:to|and) (?:arrange|ask|book|cancel|change|check|confirm|say|see|tell|thank|let|rearrange|order|renew|remind|invite|wish|chase|discuss|talk)|before|after)\b/i
 
 const A_NAME = /^\p{Lu}[\p{L}'’-]*(?: \p{Lu}[\p{L}'’-]*){0,2}$/u
+/** A name by itself, with its capital letter or known without one. */
+const isAName = (name: string) => A_NAME.test(name) || FIRST_NAMES.has(name)
 /** "My partner's mum": someone to call, and nobody who'd know the voice for sure. */
 const isSomeones = (name: string) => {
 	const [whose = '', of] = name.split(/(?<=['’]s?) /)
@@ -59,7 +62,7 @@ export const isTheirPerson = (name: string) =>
 	/^(?:the|my) (?:doctor|dentist|gp|vet|optician)$/i.test(name)
 /** Anyone, if it's clear that's who it is. */
 export const isPerson = (name: string) =>
-	isTheirPerson(name) || SERVICE.test(name) || (A_NAME.test(name) && name !== 'God')
+	isTheirPerson(name) || SERVICE.test(name) || (isAName(name) && name !== 'God')
 
 /** Everyday people and places that are glad of a message. */
 const GLAD_OF_A_MESSAGE =
@@ -118,7 +121,7 @@ export function reaching(title: string): Reaching | null {
 			(how === 'write' && SAYS[who === 'close' ? 'anything' : 'something'].test(rest))
 		if (rest && !isAbout) continue
 		// "Phone contract" and "text books" end here too, so a name has to look like one, or be spoken to.
-		const looksRight = rest ? isSpokenTo(name, how) : A_NAME.test(name)
+		const looksRight = rest ? isSpokenTo(name, how) : isAName(name)
 		if (!isKnown && !looksRight && !isSomeones(name)) continue
 		return { how, who, name, rest }
 	}

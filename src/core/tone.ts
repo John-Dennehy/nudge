@@ -1,4 +1,5 @@
 import { clearTone } from './clearWords'
+import { couldBeHeavy } from './couldBeHeavy'
 import { isGuess, parentOf } from './kinds'
 import { couldBeMedicine } from './medicine'
 import { isAllOrdinary } from './ordinary'
@@ -86,7 +87,8 @@ function readTone(goal: Goal, state: NudgeState): Tone {
 		...all.flatMap(({ smart }) => [smart.specific ?? '', smart.relevant ?? '']),
 	)
 	if (clear) return clear
-	if ([...names, ...all.flatMap(ownWords)].some(couldBeMedicine)) return 'unsure'
+	const theirWords = [...names, ...all.flatMap(ownWords)]
+	if (theirWords.some((words) => couldBeMedicine(words) || couldBeHeavy(words))) return 'unsure'
 
 	// A step that Nudge thought of is as ordinary as what it's for. One of theirs speaks for itself.
 	const isTheirs = !parent || !isGuess(goal, 'specific')

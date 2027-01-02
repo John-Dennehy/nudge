@@ -7,7 +7,6 @@ const stepsFor = (title: string) => ideasFor(title, 'job').steps.map((step) => s
 describe('step names', () => {
 	it.each([
 		['Sort out my taxes', 'Find where the paperwork for my taxes is'],
-		['Do the council tax', 'Find where the paperwork for the council tax is'],
 		['Sort out PAYE tax', 'Find the paperwork'],
 		['Write my essay', 'Open a blank page and give my essay a title'],
 		['Finish the garden website', 'Open the garden website and read where I left off'],

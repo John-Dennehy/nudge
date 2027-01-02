@@ -118,6 +118,10 @@ describe('someone’s very first phrase', () => {
 		'pick up my prescription tomorrow at 5',
 		'take my sertraline',
 		'get fit',
+		'decorate the bedroom',
+		'sort the garage',
+		'text jo',
+		'sign the papers',
 		'my dad keeps shouting at me',
 	])('“%s” only needs a few small patterns', (phrase) => {
 		const { s, goal } = failed(phrase)

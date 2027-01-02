@@ -22,10 +22,22 @@ const ACTIONS = [
 	'deal with|do|finish|make|organi[sz]e|prep|prepare|redo|set up|sort|start|stop',
 ].join('|')
 
+/**
+ * Said first, these are something to do as well. After "and" they could be a thing: "soup and set
+ * menus", "the path and weed killer". So they never split a thought in two.
+ */
+const ONLY_WHEN_FIRST =
+	'mow|strim|weed|rake|repot|prune|defrost|de-?ice|unpack|scan|set|worm|pump up|insure|tax|light|turn|switch|plug in|log in|join|report|complain|play|stretch|meditate|wrap|sew|trim|shave|groom|bath|delete|label|lock|borrow|lend|return|get up|water|scrape|grit|sand|varnish|polish|sharpen|oil|jet wash|deep clean|nit comb|top up|say|shred|swap|have (?:a|the) (?:chat|word|talk)'
+
 export const ANY_ACTION = `(?:${ACTIONS})`
 
 const STARTS_WITH_AN_ACTION = new RegExp(`^${ANY_ACTION}\\b`, 'i')
 export const startsWithVerb = (title: string) => STARTS_WITH_AN_ACTION.test(title)
+
+const STARTS_WITH_ONE_MORE = new RegExp(`^(?:${ONLY_WHEN_FIRST})\\b`, 'i')
+/** For the whole of a thought, never to decide where one ends. */
+export const isSomethingToDo = (title: string) =>
+	startsWithVerb(title) || STARTS_WITH_ONE_MORE.test(title)
 
 /** Past words that don't simply end in "ed": "haven't done my tax return" is still to do. */
 const ODD_PASTS: Record<string, string> = {
