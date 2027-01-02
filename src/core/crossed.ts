@@ -527,10 +527,14 @@ export function mendCrossing(
 		const now = madeInto(then)
 		const both = before.goals[goal.id] ?? then
 		const changed = TYPED.filter((part) => partOf(now, part) !== partOf(both, part))
-		// If both have changed the same part, the other's is shown by itself.
-		if (changed.every((part) => partOf(goal, part) === partOf(both, part))) isShown.add(goal.id)
+		const shown = withParts(goal, now, changed)
+		// If both have changed the same part, the other's is shown by itself. So is what the kind of thing
+		// it has become here has no place for.
+		const hasPlace = TYPED.every((part) => !hasRoomFor(goal, part) || hasRoomFor(shown, part))
+		if (hasPlace && changed.every((part) => partOf(goal, part) === partOf(both, part)))
+			isShown.add(goal.id)
 		isShown.add(now.id)
-		return withParts(goal, now, changed)
+		return shown
 	}
 	// An undo that didn't go in, of something that's still on the list here.
 	for (const was of listGoals(mine, ({ isUndone }) => isUndone === true)) {

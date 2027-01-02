@@ -330,7 +330,7 @@ const ONCE_LOST = [
 	1040, 80271, 110131, 1000422, 2000352, 3000257, 3000426, 3000499, 5000118, 5400084, 7100095,
 	8100018, 8300464, 9900625,
 ]
-const RENAMING_ONCE_LOST = [17, 77, 147, 20103, 50178, 3000426, 3000481, 3000739]
+const RENAMING_ONCE_LOST = [17, 77, 147, 20103, 50178, 200270, 3000426, 3000481, 3000739]
 /** Every `w1x` in it. Each is typed once only. */
 const words = (what: unknown) => new Set(JSON.stringify(what ?? '').match(/w\d+x/g) ?? [])
 const onShow = (state: NudgeState) =>

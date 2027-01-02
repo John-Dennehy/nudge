@@ -866,3 +866,31 @@ describe('what they said about a step goes with it only if they’re told', () =
 		expect(notOnList(left, replay(list))).toEqual([])
 	})
 })
+
+it('a pace from another device is told when an undo here can’t go in, and it’s a bigger job by then', () => {
+	const s = session()
+	s.dump('get fit')
+	const { id: goalId } = s.goal('Get fit')
+	const both = s.events
+	const paced = away(both, 'phone', new Date(NOW.getTime() + 60_000), [
+		{ type: 'edit', goalId, pace: 'every Tuesday', patch: {} },
+		// With its step gone, it isn't as it was, so the undo has to be refused.
+		{ type: 'remove', goalId: s.goal('Go once round the block').id },
+	])
+	const named = away(both, 'laptop', NOW, [
+		{ type: 'edit', goalId, title: 'Ring the gym', patch: {} },
+	])
+	const undone = away([...both, ...named], 'undo', NOW, [
+		{ type: 'undo', before: replay(both), did: named },
+	])
+	const waiting = [...named, ...undone]
+	const back = open(replay([...both, ...waiting]))[0]?.id ?? ''
+	waiting.push(
+		...away([...both, ...waiting], 'again', NOW, [
+			{ type: 'edit', goalId: back, title: 'Decorate the hall', kind: 'job', patch: {} },
+		]),
+	)
+	const { state, leftOut } = catchUp(both, paced, waiting)
+	expect(JSON.stringify([open(state), leftOut])).toContain('every Tuesday')
+	expect(JSON.stringify([open(state), leftOut])).toContain('Decorate the hall')
+})
