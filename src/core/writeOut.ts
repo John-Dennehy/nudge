@@ -49,6 +49,9 @@ const SIGN = /[()[\]{}\\^$.?*+«»‹›]/
 /** Plain letters, up to the next sign. The last of them is left if it's one that can be missed out. */
 const LETTERS = /[^()[\]{}\\^$.?*+|«»‹›]+(?![?*+{])/y
 
+/** The first word, when it's always the same one and there's more after it. */
+const PLAIN_START = /^[a-z]+ (?![?*+{])/
+
 /** How words are compared: in small letters, with straight apostrophes. */
 export const inSmallLetters = (words: string) => words.replace(/’/g, "'").toLowerCase()
 
@@ -128,32 +131,34 @@ function once<Answer>(find: (pattern: string) => Answer): (pattern: string) => A
  * "cats" and "cat". Each one stops at the first gap.
  */
 export const writeOut: (pattern: string) => string[] = once((pattern) =>
-	writeUntil(pattern, writeOut, () => false),
+	choicesIn(pattern).flatMap((choice) => writeUntil(choice, writeOut, () => false)),
 )
 
-/** The same, but only as far as the end of the first word. */
-export const writeFirstWord: (pattern: string) => string[] = once((pattern) =>
-	writeUntil(pattern, writeFirstWord, hasMore),
+const firstWords: (pattern: string) => string[] = once((pattern) =>
+	choicesIn(pattern).flatMap(writeFirstWord),
 )
+/** The same for one choice, but only as far as the end of the first word. */
+export const writeFirstWord = (choice: string): string[] => {
+	const [start = ''] = PLAIN_START.exec(choice) ?? []
+	return hasMore(start) ? [start] : writeUntil(choice, firstWords, hasMore)
+}
 
 function writeUntil(
-	pattern: string,
+	choice: string,
 	write: (inside: string) => string[],
 	isEnough: (said: string) => boolean,
 ): string[] {
-	if (!SIGN.test(pattern)) return inSmallLetters(pattern).split('|')
+	if (!SIGN.test(choice)) return [inSmallLetters(choice)]
 	const isDone = (said: string) => said.endsWith(GAP) || isEnough(said)
-	return choicesIn(pattern).flatMap((choice) => {
-		let all = ['']
-		for (const { said, canBeMissed, hasGap } of partsOf(choice)) {
-			const each = Array.isArray(said) ? said : said.isList ? [GAP] : write(said.inside)
-			const next = each.map((words) => (hasGap ? words + GAP : words))
-			if (canBeMissed) next.push('')
-			all = all.flatMap((start) => (isDone(start) ? [start] : next.map((words) => start + words)))
-			if (all.every(isDone)) break
-		}
-		return all
-	})
+	let all = ['']
+	for (const { said, canBeMissed, hasGap } of partsOf(choice)) {
+		const each = Array.isArray(said) ? said : said.isList ? [GAP] : write(said.inside)
+		const next = each.map((words) => (hasGap ? words + GAP : words))
+		if (canBeMissed) next.push('')
+		all = all.flatMap((start) => (isDone(start) ? [start] : next.map((words) => start + words)))
+		if (all.every(isDone)) break
+	}
+	return all
 }
 
 /** Every part of every choice, for looking through again and again. */
