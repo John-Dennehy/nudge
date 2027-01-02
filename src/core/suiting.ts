@@ -1,5 +1,5 @@
-import { isEveryday } from './everyday'
 import { type Leanings, sizeOf, TRAITS, type Trait, traitOf } from './leanings'
+import { toneOf } from './tone'
 import type { Goal, NudgeState } from './types'
 import { hasRealDay } from './urgent'
 
@@ -38,7 +38,8 @@ function suits(goal: Goal, leanings: Leanings): number {
 }
 
 /** Learning leaves alone anything with a day they gave, and anything Nudge can't be sure is everyday. */
-const mayBeSwapped = (goal: Goal, state: NudgeState) => !hasRealDay(goal) && isEveryday(goal, state)
+const mayBeSwapped = (goal: Goal, state: NudgeState) =>
+	!hasRealDay(goal) && toneOf(goal, state) === 'usual'
 
 /**
  * The two change places in the line, and each only once, so neither can go further than the limit.

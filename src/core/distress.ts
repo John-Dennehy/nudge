@@ -14,6 +14,7 @@ import {
 } from './distressWords'
 import { cleanIdea, splitIdeas, thoughtsIn } from './ideas'
 import { anyPhrase } from './phrases'
+import { remembering } from './remember'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
 
@@ -248,8 +249,6 @@ export function setAside(text: string, notMeant: NotMeant = new Set()): SetAside
 	}
 }
 
-const known = new WeakMap<Goal, boolean>()
-
 /**
  * A goal saved before Nudge knew better, or a step with such a name or of such a goal. It stays on the list for the person to
  * rename or remove, but Nudge never offers it, asks about it or says it failed.
@@ -259,18 +258,17 @@ export function isNotForAList(goal: Goal, { goals }: NudgeState): boolean {
 	return (parent !== undefined && isWorrying(parent)) || isWorrying(goal, parent?.isOrdinary)
 }
 
-function isWorrying(goal: Goal, isOfAnOrdinaryOne = false): boolean {
-	const before = known.get(goal)
-	if (before !== undefined) return before
-	const is = isForNoList(goal.title, goal.isOrdinary || isOfAnOrdinaryOne)
-	known.set(goal, is)
-	return is
-}
+const isWorrying = ({ title, isOrdinary }: Goal, isOfAnOrdinaryOne = false) =>
+	isForNoList(title, isOrdinary || isOfAnOrdinaryOne)
 
 /** Its name in a sentence, unless that's a worrying one. Nudge never says those back. */
 export const callIt = (goal: Goal, state: NudgeState) =>
 	isNotForAList(goal, state) ? 'That' : `“${shortName(goal.title)}”`
 
+const remember = remembering<boolean>()
+
 /** Whether a goal can't be called this. `isOrdinary` is when the person says it's nothing like that. */
-const isForNoList = (title: string, isOrdinary = false) =>
-	isOrdinary ? saysPlainly(title) : distressIn(title) !== null
+const isForNoList = (title: string, isOrdinary: boolean) =>
+	remember(`${isOrdinary} ${title}`, () =>
+		isOrdinary ? saysPlainly(title) : distressIn(title) !== null,
+	)

@@ -533,6 +533,22 @@ test('on a phone, every button under the notes is on the first screen', async ({
 	expect(beside?.y).toBe(box?.y)
 })
 
+for (const [width, height] of [
+	[900, 700],
+	[1024, 768],
+	[1366, 768],
+] as const)
+	test(`all five notes and the buttons are on the first screen, ${width} by ${height}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height })
+		await open(page)
+		await expect(spots(page)).toHaveCount(5)
+		await expect(changeOrder(page)).toBeInViewport({ ratio: 1 })
+		await expect(spots(page).last()).toBeInViewport({ ratio: 1 })
+		expect(await pageWidth(page)).toBeLessThanOrEqual(width)
+	})
+
 for (const { width, height } of [
 	{ width: 320, height: 568 },
 	PHONE,

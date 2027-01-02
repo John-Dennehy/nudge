@@ -105,6 +105,8 @@
 
 	--spacing-note: clamp(5.75rem, 19dvh, 10.75rem);
 	--spacing-note-wide: 11.5rem;
+	/* Three in a row on every wide screen, or the last of five and the buttons are out of sight. */
+	--spacing-note-across: min(19.5rem, (100% - 3.6rem) / 3);
 	/* Any wider, and its tilt would put a corner over the words below. */
 	--container-torn-note: 28rem;
 	--spacing-torn: clamp(4.5rem, 17dvh, 11.875rem);

@@ -97,10 +97,6 @@ function Goals() {
 		const result = flushSync(() => dispatch(command))
 		if (result.ok) goToTop()
 	}
-	// Out here, so that it still knows which notes they've passed over when they're back from one.
-	const picking = useNotesToPick(state, events, calibration, now)
-	// Straight to the journal, as moving a note is no reason to take away an undo or some news.
-	const arranging = useArranging(stored, picking.notes, announce)
 	const startOfToday = useMemo(() => new Date(new Date(now).setHours(0, 0, 0, 0)), [now])
 	const { today } = useMemo(
 		() => quietProgress(events, state, startOfToday),
@@ -130,6 +126,10 @@ function Goals() {
 	const isChecking = !isTippingOut && kept.screen === 'checking'
 	const isDoing = !isTippingOut && !isChecking && doing.screen !== null
 	const isHome = !isTippingOut && !isChecking && !isDoing
+	// Out here, so that it still knows which notes they've passed over when they're back from one.
+	const picking = useNotesToPick(state, events, calibration, now, isHome)
+	// Straight to the journal, as moving a note is no reason to take away an undo or some news.
+	const arranging = useArranging(stored, picking.notes, announce)
 	const words = newsNow(news, state)
 	const { hasAsked, answered } = useAskedToday(startOfToday)
 	const stillWanted = hasAsked ? undefined : toAskIfWanted(state, now)

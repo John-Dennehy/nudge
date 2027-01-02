@@ -177,7 +177,7 @@ export function ScatteredNotes({
 							data-note={note.id}
 							data-side={sideOf(place)}
 							style={{ '--place': place, order: heldId ? place : undefined } as CSSProperties}
-							className={`flex most-of-the-width max-w-88 very-small:w-11/12 data-[side=far]:self-end wide:w-78 wide:data-[side=far]:relative wide:data-[side=far]:-top-3.5 wide:data-[side=far]:self-auto ${
+							className={`flex most-of-the-width max-w-88 very-small:w-11/12 data-[side=far]:self-end wide:w-note-across wide:data-[side=far]:relative wide:data-[side=far]:-top-3.5 wide:data-[side=far]:self-auto ${
 								arriving ? 'motion-safe:animate-note-deal' : ''
 							} ${notes.length > 1 ? (isHeld ? 'z-5 cursor-grabbing *:cursor-grabbing' : '*:cursor-grab') : ''}`}
 						>

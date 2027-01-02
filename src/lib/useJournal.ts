@@ -544,7 +544,8 @@ export function useJournal() {
 	useEffect(() => {
 		if (status === 'loading') return
 		const expire = () => dispatch({ type: 'expire' })
-		expire()
+		// Not as each change sets off to be saved: this would read the whole list again with every tap.
+		if (status !== 'saving') expire()
 		const timer = setInterval(expire, EXPIRE_EVERY_MS)
 		const onVisible = () => document.visibilityState === 'visible' && expire()
 		document.addEventListener('visibilitychange', onVisible)

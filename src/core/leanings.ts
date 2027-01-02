@@ -1,7 +1,7 @@
 import { nextMorning } from './arranging'
-import { isEveryday } from './everyday'
 import { minutesOf } from './kinds'
 import { reaching } from './reaching'
+import { type Tone, toneOf } from './tone'
 import type { Goal, NudgeEvent, NudgeState } from './types'
 import { isUrgent } from './urgent'
 
@@ -103,15 +103,22 @@ export function leaningsFrom(
 	const found = new Map<Trait, { goalId: string; says: number; counts: number }[]>()
 	const choices = choicesIn(events, now)
 	if (choices.length < ENOUGH_CHOICES) return NO_LEANINGS
+	const tones = new Map<string, Tone>()
+	/** The same few come up in choice after choice, so each is only looked at once. */
+	const isUsual = (goal: Goal) => {
+		const tone = tones.get(goal.id) ?? toneOf(goal, state)
+		tones.set(goal.id, tone)
+		return tone === 'usual'
+	}
 	let used = 0
 	for (const { goalId, at, over } of choices) {
 		if (used === MOST_CHOICES) break
 		const goal = state.goals[goalId]
 		const others = [...over].flatMap(([id, way]) => {
 			const other = state.goals[id]
-			return other && way && isEveryday(other, state) ? [{ other, way: Math.sign(way) }] : []
+			return other && way && isUsual(other) ? [{ other, way: Math.sign(way) }] : []
 		})
-		if (!goal || !others.length || !isEveryday(goal, state)) continue
+		if (!goal || !others.length || !isUsual(goal)) continue
 		// It had to be done then, whatever they'd have liked.
 		if (isUrgent(goal, new Date(at))) continue
 		used++

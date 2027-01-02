@@ -151,6 +151,10 @@ describe('what is never learned from', () => {
 		'sort the funeral flowers',
 		'collect my chemo tablets',
 		'take my sertraline',
+		'take my tablet',
+		'check my sugar',
+		'order my repeat',
+		'take my last one',
 		'ring the hospice',
 		'pay the debt collector',
 		'book the vet to come and put Bella to sleep',
@@ -164,7 +168,7 @@ describe('what is never learned from', () => {
 			expect(goal?.status).toBe('ready')
 			for (let n = 0; n < 4; n++) putFirst(s, goal?.id ?? '', pair(long, n), i * 4 + n)
 		}
-		expect(learn(s, at(40))).toEqual(NO_LEANINGS)
+		expect(learn(s, at(60))).toEqual(NO_LEANINGS)
 	})
 
 	it('is anything that was moved past one of those', () => {
@@ -179,7 +183,7 @@ describe('what is never learned from', () => {
 	it('is starting something due within a day, which had to be done then', () => {
 		for (const day of ['', ' today']) {
 			const s = session()
-			const calls = ['bank', 'school', 'dentist', 'garage', 'library', 'plumber', 'council']
+			const calls = ['gym', 'school', 'dentist', 'garage', 'library', 'nursery', 'hairdresser']
 			s.dump([...calls.map((who) => `ring the ${who}${day}`), ...SHORT].join('\n'))
 			const others = ['Buy milk', 'Water the plants'].map((title) => s.goal(title).id)
 			for (const who of calls) {

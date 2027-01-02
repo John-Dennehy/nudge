@@ -1,8 +1,10 @@
 import { clearTone } from './clearWords'
 import { isGuess, parentOf } from './kinds'
+import { couldBeMedicine } from './medicine'
 import { isAllOrdinary } from './ordinary'
 import { canBeInPart, isOrdinaryThing, otherWays, withoutStart } from './otherWays'
 import { soundsHard } from './reaching'
+import { remembering } from './remember'
 import { PART_OF } from './steps'
 import { typedWords } from './typedWords'
 import type { Goal, NudgeState } from './types'
@@ -11,7 +13,8 @@ import type { Goal, NudgeState } from './types'
  * How to speak about something that failed (ADR 14). Not knowing is the usual case, and lands in the
  * middle, so what Nudge says then has to be right for anything at all.
  *
- * - `usual`: an everyday thing, and Nudge knows every word of it.
+ * - `usual`: an everyday thing, and Nudge knows every word of it. It's also the only kind that Nudge
+ *   learns from, or moves for what it's learned (ADR 15).
  * - `unsure`: anything else. Plain and friendly, with nothing jokey.
  * - `urgent`: danger, health or money trouble, in so many words. What helps is another go now.
  * - `gentle`: loss and illness, in so many words. It can wait.
@@ -52,8 +55,23 @@ const ownWords = (goal: Goal) =>
 		return words && words !== goal.title && !isOurs ? [words] : []
 	})
 
-/** Everything there is to go by: as it was typed, its name, what it's a step of, and why. */
+const remember = remembering<Tone>()
+
+/** Everything the tone of a goal goes by. */
+const wordsIn = ({ title, guesses, smart, parentId, dumpedAs }: Goal) => {
+	const { specific, relevant } = smart
+	return [title, guesses, specific, relevant, parentId !== null, dumpedAs]
+}
+
 export function toneOf(goal: Goal, state: NudgeState): Tone {
+	const parent = parentOf(goal, state)
+	const before = triesAt(goal, state).map(({ title }) => title)
+	const key = JSON.stringify([wordsIn(goal), parent ? wordsIn(parent) : null, before])
+	return remember(key, () => readTone(goal, state))
+}
+
+/** Everything there is to go by: as it was typed, its name, what it's a step of, and why. */
+function readTone(goal: Goal, state: NudgeState): Tone {
 	const parent = parentOf(goal, state)
 	const all = parent ? [goal, parent] : [goal]
 	const first = firstCalled(goal, state)
@@ -62,12 +80,13 @@ export function toneOf(goal: Goal, state: NudgeState): Tone {
 		...(goal.dumpedAs?.title === first ? [goal] : []),
 		...(parent && parent.dumpedAs?.title === parent.title ? [parent] : []),
 	].flatMap((each) => typedWords(each) ?? [])
+	const names = [...all.map(({ title }) => title), first, ...typed.map(({ here }) => here)]
 	const clear = clearTone(
-		...all.flatMap(({ title, smart }) => [title, smart.specific ?? '', smart.relevant ?? '']),
-		first,
-		...typed.map(({ here }) => here),
+		...names,
+		...all.flatMap(({ smart }) => [smart.specific ?? '', smart.relevant ?? '']),
 	)
 	if (clear) return clear
+	if ([...names, ...all.flatMap(ownWords)].some(couldBeMedicine)) return 'unsure'
 
 	// A step that Nudge thought of is as ordinary as what it's for. One of theirs speaks for itself.
 	const isTheirs = !parent || !isGuess(goal, 'specific')

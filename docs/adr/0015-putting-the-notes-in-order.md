@@ -36,6 +36,7 @@ Nudge picks a few notes and the order they're in. Someone who can see that anoth
 - **A note keeps its colour when it's moved.** It's the same bit of paper.
 - **There's no undo for a move.** Moving it back is the same thing, and just as quick, and a move that's been put back teaches nothing. A move also leaves the undo for something else alone, as it would be a shame to lose that by tidying.
 - **A move the server won't take is dropped without a word.** Nothing they typed or did is missing, and it never holds up what comes after it.
+- **A clock that was days ahead is a known gap.** A move made then is dated ahead. Once the clock is right, later moves on that device are dated just after it, so the server won't take those until that day comes. They still show on that device. Nothing else is held up.
 
 ### Learning from it
 
@@ -44,13 +45,18 @@ Nudge picks a few notes and the order they're in. Someone who can see that anoth
 - **It counts three plain things:** shorter or longer, a phone call or not, a step of something bigger or a one-off.
 - **It says nothing until there's enough:** six choices that differ in that one thing, about three different things or more. It looks at the last 40 at most, and one from a month ago counts half as much as one from today. So one drag changes only what was dragged.
 - **The notes are dealt first as if nothing had been learned.** All learning can do then is swap an everyday note for another, in the same place (`src/core/suiting.ts`). So what it mustn't touch is safe because it's never swapped, with nowhere else to check.
-- **It never swaps:** anything due within a day, anything with a day they gave, the frog, a second try or something they've come back to, a note they've put in order today, or anything Nudge can't be sure is an everyday thing ([ADR 14](0014-after-something-fails.md)). That last one covers medicine, loss, and a name or word it doesn't know. Learning that someone avoids things would be a bad reason to help them avoid one. Nor does it swap if that would shift any of the others.
+- **It never swaps:** anything due within a day, anything with a day they gave, the frog, a second try or something they've come back to, a note they've put in order today, or anything that isn't `usual` after it fails ([ADR 14](0014-after-something-fails.md)). So there's one meaning of "everyday" in the app. It needs Nudge to know the whole phrase and not only each word, as "take my last one" and "order my repeat" are made of nothing but everyday words. Medicine, loss, and a name Nudge doesn't know are all left alone. So is "ring the bank", which could be about anything. Doing less is safe. Learning that someone avoids things would be a bad reason to help them avoid one. Nor does it swap if that would shift any of the others.
 - **It's small.** The two change places in the line of what's offered next, at most four places apart, and each only once. How far depends on how much better it suits them, so a weak leaning changes nothing. The quick win is only swapped for one just as small. Nothing is taken out, so "Not these" still gets to everything.
-- **Often it changes nothing,** and that's fine. Small things come first already, so leaning towards those rarely shows.
-- **It only learns from everyday things,** and not from starting or moving something due within a day, which had to be done then.
+- **Often it changes nothing,** and that's fine. Small things come first already, and only calls to everyday people and places, such as the garage or Mum, count as everyday. On 60 made-up lists of about ten things, a middling lean towards calls changed 22% of hands of three notes and 3% of hands of five.
+- **It only learns from those same everyday things,** and not from starting or moving something due within a day, which had to be done then.
 - **Moves count from the next morning,** and only where the note ended up that day. So the notes never shuffle because of what they've just done to them, and trying a few places isn't several choices.
 - **"Not these" isn't a dislike,** and a start that was put back isn't a choice.
 - **The only thing it says** is one line on their progress page, such as "Going by what you’ve picked lately, phone calls come up a bit sooner." It's only there while learning is changing the notes on that screen, in the way the line says. It's about the notes, never about them.
+
+### Keeping it quick
+
+- **What a name means is remembered by its words** (`src/core/remember.ts`), and never by goal. Every change makes the goals afresh, so reading each name for danger or for its tone would otherwise happen again with every tap. It keeps the latest thousand, and the answer is always the one reading it again would give.
+- **The notes are only worked out while they're on the screen,** and the saved list is only read again once it has changed.
 
 ## What we didn't do
 

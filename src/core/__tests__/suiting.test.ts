@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { calibrate } from '../calibration'
-import { isEveryday } from '../everyday'
 import { type Leanings, leaningsFrom, NO_LEANINGS } from '../leanings'
 import { curateNudges, passOver, readyGoals, whatLearningDoes } from '../nudges'
 import { isPlainEnglish } from '../plainEnglish'
@@ -8,6 +7,7 @@ import type { NudgeState } from '../types'
 import { hasRealDay, isUrgent } from '../urgent'
 import { MINUTE, numbers } from './devices'
 import { NOW, session } from './helpers'
+import { NEVER_SWAPPED } from './neverSwapped'
 
 /** What learning changes about the notes on the screen, and what it never does (ADR 15). */
 
@@ -17,7 +17,7 @@ const EVERYDAY: [string, number][] = [
 	['water the plants', 2],
 	['buy milk', 4],
 	['make the bed', 4],
-	['ring the bank', 4],
+	['ring the library', 4],
 	['ring the dentist', 5],
 	['post the parcel', 10],
 	['ring the garage', 10],
@@ -26,16 +26,24 @@ const EVERYDAY: [string, number][] = [
 	['bake a cake', 60],
 	['cook dinner', 60],
 ]
-/** Medicine, loss, someone Nudge has never heard of, and a day they gave. */
-const LEFT_ALONE: [string, number][] = [
-	['take my metformin', 2],
-	['take my sertraline', 3],
-	['collect my inhaler', 4],
-	['order the funeral flowers', 3],
-	['text Siobhan', 3],
+/** What can be swapped goes by this list, and not by asking the rules that are being tested. */
+const MAY_BE_SWAPPED = new Set(
+	[
+		...EVERYDAY.map(([text]) => text),
+		'ring the school',
+		'feed the cat',
+		'ring the hairdresser',
+	].map((text) => text.charAt(0).toUpperCase() + text.slice(1)),
+)
+const DAYS: [string, number][] = [
 	['ring the school in 3 weeks', 3],
 	['fix the dripping tap by Friday', 20],
 	['empty the bins today', 5],
+]
+/** Some of what's never swapped, small enough to be dealt, and everyday things with a day they gave. */
+const LEFT_ALONE: [string, number][] = [
+	...NEVER_SWAPPED.filter((_, at) => at % 7 === 0).map((text): [string, number] => [text, 3]),
+	...DAYS,
 ]
 
 function list(items: [string, number][]) {
@@ -49,7 +57,7 @@ function list(items: [string, number][]) {
 	return s
 }
 /** Mostly everyday things, with now and then something to leave alone. */
-const someOf = (random: () => number, odd = 0.2) => [
+const someOf = (random: () => number, odd = 0.1) => [
 	...EVERYDAY.filter(() => random() < 0.8),
 	...LEFT_ALONE.filter(() => random() < odd),
 ]
@@ -72,22 +80,21 @@ function expectLeftAlone(state: NudgeState, leanings: Leanings, count: number, n
 	for (const [place, { goalId, kind }] of plain.entries()) {
 		const goal = state.goals[goalId]
 		if (!goal) throw new Error('No goal')
-		if (kind === 'frog' || isUrgent(goal, now) || hasRealDay(goal) || !isEveryday(goal, state))
+		if (
+			kind === 'frog' ||
+			isUrgent(goal, now) ||
+			hasRealDay(goal) ||
+			!MAY_BE_SWAPPED.has(goal.title)
+		)
 			expect(learned[place]?.goalId, `${goal.title}, ${count} notes`).toBe(goalId)
 	}
 	return { plain, learned }
 }
 
 describe('what learning never touches', () => {
-	it('is what it’s for: none of these is taken for an everyday thing with no day', () => {
-		const s = list(LEFT_ALONE)
-		for (const goal of readyGoals(s.state()))
-			expect(hasRealDay(goal) || !isEveryday(goal, s.state()), goal.title).toBe(true)
-		expect(readyGoals(s.state())).toHaveLength(LEFT_ALONE.length)
-	})
-
-	it.each(LEFT_ALONE)('keeps “%s” on the screen after seven calls in a row', (text, minutes) => {
-		const calls = ['bank', 'school', 'dentist', 'garage', 'library', 'plumber', 'council']
+	/** A list of these, after seven calls in a row that were each started over two other things. */
+	function afterSevenCalls(items: [string, number][]) {
+		const calls = ['school', 'dentist', 'garage', 'library', 'gym', 'hairdresser', 'nursery']
 		const s = session()
 		s.dump([...calls.map((who) => `ring the ${who}`), 'buy milk', 'water the plants'].join('\n'))
 		const others = ['Buy milk', 'Water the plants'].map((title) => s.goal(title).id)
@@ -99,17 +106,50 @@ describe('what learning never touches', () => {
 		const now = new Date(NOW.getTime() + 2 * DAY)
 		s.setNow(now)
 		for (const goalId of others) s.run({ type: 'remove', goalId })
-		s.dump(text)
-		const it = Object.values(s.state().goals).at(-1)?.id ?? ''
-		s.run({ type: 'edit', goalId: it, patch: { minutes } })
-		s.dump('ring the shop\nring the vet\npaint the bedroom')
-		const leanings = leaningsFrom(s.events, s.state(), now)
-		expect(leanings.calls).toBeGreaterThan(0.3)
-		for (const count of COUNTS) {
-			const { plain, learned } = expectLeftAlone(s.state(), leanings, count, now)
-			const place = plain.findIndex(({ goalId }) => goalId === it)
-			if (place >= 0) expect(learned[place]?.goalId).toBe(it)
+		const ids = items.map(([text, minutes]) => {
+			s.dump(text)
+			const goalId = Object.values(s.state().goals).at(-1)?.id ?? ''
+			s.run({ type: 'edit', goalId, patch: { minutes } })
+			return goalId
+		})
+		const state = s.state()
+		const learned = leaningsFrom(s.events, state, now)
+		expect(learned.calls).toBeGreaterThan(0.3)
+		/** Where each of them is on the screen, or -1 if it isn't. */
+		const places = (count: number, leanings = NO_LEANINGS) => {
+			const hand = deal(state, leanings, count, now).map(({ goalId }) => goalId)
+			return ids.map((id) => hand.indexOf(id))
 		}
+		return { learned, places }
+	}
+	const fiveMinutes = (texts: string[]) => texts.map((text): [string, number] => [text, 5])
+	const CALLS = fiveMinutes(['school', 'garage', 'dentist', 'library'].map((x) => `ring the ${x}`))
+	const CHORES = fiveMinutes(['make the bed', 'post the parcel', 'feed the cat', 'buy bread'])
+	const LAST: [string, number] = ['paint the bedroom', 60]
+
+	it.each(NEVER_SWAPPED)('keeps “%s” where it is, whatever has been learned', (text) => {
+		for (const others of [CALLS, CHORES]) {
+			const asQuickWin = afterSevenCalls([[text, 5], ...others, LAST])
+			const inTheMiddle = afterSevenCalls([[text, 5], ['ring the nursery', 2], ...others, LAST])
+			for (const { learned, places } of [asQuickWin, inTheMiddle])
+				for (const count of COUNTS) {
+					const [place] = places(count)
+					if (count > 2) expect(place).toBeGreaterThan(-1)
+					for (const leanings of [learned, lean({ calls: 1 }), lean({ calls: -1 })])
+						expect(places(count, leanings)[0], `${count} notes`).toBe(place)
+				}
+		}
+	})
+
+	it('would have swapped any of those if they’d been everyday', () => {
+		const swapped = (text: string, others: [string, number][], calls: number) => {
+			const { places } = afterSevenCalls([[text, 5], ...others, LAST])
+			return COUNTS.filter((count) => places(count)[0] !== places(count, lean({ calls }))[0])
+		}
+		for (const text of ['feed the cat', 'charge my tablet', 'iron the shirts', 'buy sugar'])
+			expect(swapped(text, CALLS, 1), text).toEqual(COUNTS)
+		for (const text of ['ring the gym', 'ring mum'])
+			expect(swapped(text, CHORES, -1), text).toEqual(COUNTS)
 	})
 
 	it('is the same for any list and anything learned, and it goes no further than it says', () => {
@@ -145,7 +185,7 @@ describe('what learning never touches', () => {
 		let learnedSomething = 0
 		for (let seed = 1; seed <= 6; seed++) {
 			const random = numbers(seed * 7919)
-			const s = list([...EVERYDAY, ...LEFT_ALONE.filter(() => random() < 0.4)])
+			const s = list([...EVERYDAY, ...LEFT_ALONE.filter(() => random() < 0.15)])
 			for (let day = 1; day <= 5; day++) {
 				const now = new Date(NOW.getTime() + day * DAY)
 				s.setNow(now)
@@ -161,7 +201,7 @@ describe('what learning never touches', () => {
 					if (random() < 0.5) s.run({ type: 'arrange', goalId, shown, to: 0 })
 					s.run({ type: 'agree', goalId, among: shown })
 					s.run({ type: 'finish', goalId, outcome: 'succeeded' })
-					s.dump(['ring the plumber', 'feed the cat', 'ring the library'][i] ?? '')
+					s.dump(['ring the hairdresser', 'feed the cat', 'ring the school'][i] ?? '')
 				}
 			}
 		}
@@ -199,7 +239,7 @@ describe('what learning does change', () => {
 		const items = EVERYDAY.slice(0, 4).concat([['bake a cake', 60]])
 		expect(hand(items, NO_LEANINGS, 3)).toEqual(['Water the plants', 'Buy milk', 'Bake a cake'])
 		const learned = hand(items, lean({ calls: 1 }), 3)
-		expect(learned).toContain('Ring the bank')
+		expect(learned).toContain('Ring the library')
 		expect(learned.at(-1)).toBe('Bake a cake')
 	})
 

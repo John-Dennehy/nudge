@@ -90,6 +90,8 @@ export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Pr
 		return <UndoSlip words={slipWords(slip, state)} onUndo={onUndo} />
 	const children = (id: string) => shown.filter((g) => g.parentId === id)
 	const leftAlone = open.filter((g) => isNotForAList(g, state))
+	/** Everything with steps. Nothing else can have stopped, and asking goes through the whole list. */
+	const hasSteps = new Set(Object.values(state.goals).map(({ parentId }) => parentId))
 	const top = shown.filter((g) => !shown.some(({ id }) => id === g.parentId))
 	/** What they take off or finish here goes, with its steps and whatever was half typed. */
 	const closeAll = (goalId: string) => {
@@ -110,7 +112,7 @@ export function Everything({ state, now, onCheck, slip, onUndo, ...actions }: Pr
 			form={forms[firstId(goal.id)]}
 			onForm={(form) => setForm(goal, form)}
 			isRenaming={renaming === firstId(goal.id)}
-			isPaused={isResting(goal.id, state, now)}
+			isPaused={hasSteps.has(goal.id) && isResting(goal.id, state, now)}
 			{...actions}
 			onRemove={(goalId) => {
 				actions.onRemove(goalId)
