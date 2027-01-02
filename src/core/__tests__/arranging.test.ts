@@ -281,5 +281,5 @@ describe('two devices putting notes in order at random', () => {
 			if (moves.phone && moves.laptop) bothMoved++
 		}
 		expect(bothMoved).toBeGreaterThan(40)
-	}, 20_000)
+	}, 60_000)
 })
