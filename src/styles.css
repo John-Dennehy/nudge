@@ -55,6 +55,13 @@
 	}
 }
 
+/* Only a few words fit across, as with text at 200% on a phone. The same as lib/useIsHugeText.ts. */
+@custom-variant huge-text {
+	@media (max-width: 14rem) {
+		@slot;
+	}
+}
+
 /* This browser has a list, so it's about to open: see lib/listHint.ts. */
 @custom-variant has-list (:root.has-list &);
 
@@ -264,6 +271,12 @@
 }
 
 @layer base {
+	/* What the keyboard gets to stops clear of the button at the foot, not behind it. */
+	:root:has(.stays-in-sight) {
+		@variant huge-text {
+			scroll-padding-bottom: 5rem;
+		}
+	}
 	body {
 		@apply bg-paper font-sans font-medium text-ink antialiased;
 		min-height: 100dvh;
@@ -370,6 +383,19 @@
 /* The one thing to press on a screen of its own, and what's beside it. */
 @utility btn-main {
 	@apply min-h-15 text-xl very-small:min-h-12 very-small:px-3;
+}
+
+/*
+ * With huge text, what it's about fills the screen by itself, so the one thing to press stays in
+ * sight at the foot. Only that one: all of them would cover most of a small phone. The group around
+ * it has to be `huge-text:contents`, or it could only stick inside that.
+ */
+@utility stays-in-sight {
+	@variant huge-text {
+		@apply sticky bottom-2 z-10;
+		/* Or it would melt into a dark card going by underneath. */
+		box-shadow: 0 0 0 0.5rem var(--color-paper);
+	}
 }
 
 @utility btn-quiet {

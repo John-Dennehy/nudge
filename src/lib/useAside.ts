@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { asNotMeant, type Distress, setAside } from '@/core/distress'
 import type { Draft } from '@/core/untangle'
 import { forgetStored, giveBack, keep, keptNow } from './keptHere'
@@ -23,11 +23,28 @@ export interface Aside {
 	at: number
 }
 
+/**
+ * It outlasts the page, so that a look at Progress doesn't take away the numbers to ring. Only ever
+ * in memory: what it says about not being saved has to stay true (ADR 11).
+ */
+let shown: Aside | null = null
+const listeners = new Set<() => void>()
+const setWords = (next: Aside | null | ((before: Aside | null) => Aside | null)) => {
+	shown = typeof next === 'function' ? next(shown) : next
+	for (const tell of listeners) tell()
+}
+const onChange = (tell: () => void) => {
+	listeners.add(tell)
+	return () => void listeners.delete(tell)
+}
+const shownNow = () => shown
+const noneYet = () => null
+
 const notMeant = () => new Set(keptNow().notMeant)
 
 /** The panel for words that aren't for a list, and everything that can be done from it. */
 export function useAside(notBroughtOver: Draft[], goToTop: () => void) {
-	const [aside, setWords] = useState<Aside | null>(null)
+	const aside = useSyncExternalStore(onChange, shownNow, noneYet)
 	const from = useRef<HTMLElement | null>(null)
 	const show = (what: Omit<Aside, 'at' | 'from'>) => {
 		// The panel says none of it is saved, so the start of it mustn't be either.
@@ -35,6 +52,12 @@ export function useAside(notBroughtOver: Draft[], goToTop: () => void) {
 		from.current = document.activeElement as HTMLElement | null
 		setWords({ ...what, from: from.current, at: performance.now() })
 	}
+
+	// What was waiting for it belongs to the page they've left. What they typed is still in its box.
+	useEffect(
+		() => () => setWords((panel) => panel && { ...panel, from: null, whenClosed: undefined }),
+		[],
+	)
 
 	// From the first version of Nudge's own list, which is only brought over once.
 	useEffect(() => {

@@ -50,6 +50,23 @@ test('danger brings up someone to talk to, keeps the rest, and saves none of it'
 	expect(await everything()).not.toMatch(/want to die/i)
 })
 
+test('it’s still there after a look at Progress, and only in memory', async ({ page }) => {
+	const everything = await watch(page)
+	await tipOut(page, 'I want to die\nring the dentist')
+	await expect(panel(page)).toBeVisible()
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await expect(page).toHaveURL(/progress/)
+	await page.getByRole('link', { name: 'Today' }).click()
+	await expect(panel(page).getByRole('link', { name: 'Call 116 123' })).toBeVisible()
+	expect(await everything()).not.toMatch(/want to die/i)
+	await panel(page).getByRole('button', { name: 'Close this' }).click()
+	await expect(panel(page)).toHaveCount(0)
+	await page.getByRole('link', { name: 'Progress', exact: true }).click()
+	await page.getByRole('link', { name: 'Today' }).click()
+	await expect(page.getByRole('heading', { name: /^Fancy/ })).toBeVisible()
+	await expect(panel(page)).toHaveCount(0)
+})
+
 test('the panel comes first on the screen, above the notes', async ({ page }) => {
 	await page.goto('/')
 	await tipOut(page, 'I want to die\nring the dentist')

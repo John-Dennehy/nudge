@@ -2,6 +2,7 @@ import { type ComponentProps, type CSSProperties, type ReactNode, useState } fro
 import { Button } from '@/components/atoms/Button'
 import type { NoteColour } from '@/components/atoms/NoteSurface'
 import { PaperCard } from '@/components/atoms/PaperCard'
+import { WithRoom } from '@/components/atoms/WithRoom'
 
 interface Line {
 	label: string
@@ -78,7 +79,13 @@ export function CheckCard({
 			<div data-part className="motion-safe:animate-rise">
 				{isLast && <p className="mb-3 text-card very-small:mb-1">Nearly there</p>}
 				<h1 id="check" className="text-headline font-bold text-balance">
-					{isUnsure ? 'Not sure about this one.' : 'Is that right?'}
+					{isUnsure ? (
+						<>
+							Not sure<WithRoom> about this one</WithRoom>.
+						</>
+					) : (
+						'Is that right?'
+					)}
 				</h1>
 			</div>
 			<p role="status" className="font-bold wrap-anywhere empty:hidden">
@@ -116,10 +123,15 @@ export function CheckCard({
 			<div
 				data-part
 				style={{ '--place': 2 } as CSSProperties}
-				className="mt-auto grid gap-3 very-small:grid-cols-2 very-small:gap-x-2 very-small:gap-y-0 motion-safe:animate-rise wide:mt-4"
+				className="mt-auto grid gap-3 very-small:grid-cols-2 very-small:gap-x-2 very-small:gap-y-0 huge-text:contents motion-safe:animate-rise wide:mt-4"
 			>
-				<Button look="primary" className="btn-main" onClick={() => onYes(isMoreOpen)}>
-					{isUnsure ? 'Yes, that’s it' : 'Yes'}
+				<Button
+					look="primary"
+					className="btn-main stays-in-sight"
+					onClick={() => onYes(isMoreOpen)}
+				>
+					{/* One piece, or the button puts a gap between the parts. */}
+					<span>Yes{isUnsure && <WithRoom>, that’s it</WithRoom>}</span>
 				</Button>
 				<Button look="quiet" className="text-card" onClick={onFix}>
 					Not quite

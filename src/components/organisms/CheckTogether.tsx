@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Button } from '@/components/atoms/Button'
+import { WithRoom } from '@/components/atoms/WithRoom'
 import type { ThingToCheck } from './CheckCard'
 
 interface Props {
@@ -27,13 +28,17 @@ export function CheckTogether({ things, isTheRest, news, notice, onYes, onFix, o
 				<h1 id="check" className="text-headline font-bold text-balance">
 					{isTheRest ? 'And these. All right?' : 'Are these right?'}
 				</h1>
-				<p>Tap any that isn’t.</p>
+				{/* Just fits on one line of a small phone with huge text, so the first of them shows. */}
+				<p className="huge-text:tracking-tight">Tap any that isn’t.</p>
 			</div>
 			<p role="status" className="font-bold empty:hidden">
 				{news}
 			</p>
 			{notice}
-			<ul className="motion-safe:animate-rise" style={{ '--place': 1 } as CSSProperties}>
+			<ul
+				className="huge-text:-mt-3 motion-safe:animate-rise"
+				style={{ '--place': 1 } as CSSProperties}
+			>
 				{things.map(({ goalId, name, minutes, day }) => (
 					<li key={goalId} data-part className="border-b-2 border-edge last:border-0">
 						{/* Scrolls clear of the buttons at the foot when the keyboard gets here. */}
@@ -54,10 +59,12 @@ export function CheckTogether({ things, isTheRest, news, notice, onYes, onFix, o
 			</ul>
 			<div
 				data-part
-				className="mt-auto grid gap-1 bg-paper pt-3 tall-enough:sticky tall-enough:bottom-0 tall-enough:pb-3 wide:mt-4"
+				className="mt-auto grid gap-1 bg-paper pt-3 tall-enough:sticky tall-enough:bottom-0 tall-enough:pb-3 huge-text:contents wide:mt-4"
 			>
-				<Button look="primary" className="btn-main" onClick={onYes}>
-					Yes, all of them
+				<Button look="primary" className="btn-main stays-in-sight" onClick={onYes}>
+					<span>
+						Yes, all<WithRoom> of them</WithRoom>
+					</span>
 				</Button>
 				<Button look="link" className="text-card" onClick={onLater}>
 					Leave these for later

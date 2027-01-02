@@ -26,7 +26,8 @@ const isUnsure = (goal: Goal, part: Part) => goal.guesses?.[part] === 'unsure'
 function doubt(goal: Goal, now: Date): number {
 	if (isDayUnclear(goal, now)) return 4
 	if (isUnsure(goal, 'kind')) return 3
-	if (kindOf(goal) !== 'task') return 2
+	// It can be as clear as any: "Get fit" needs no screen of its own among many.
+	if (kindOf(goal) !== 'task') return isUnsure(goal, 'measurable') ? 2 : 0
 	return isUnsure(goal, 'minutes') ? 1 : 0
 }
 

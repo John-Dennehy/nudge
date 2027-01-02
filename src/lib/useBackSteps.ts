@@ -61,6 +61,18 @@ export function useBackSteps(onArrive: (at: Step) => void) {
 		history.push('/', { nudge: { step, depth: depth() + 1 } })
 	}
 	return {
+		/** How many steps back home is from the card: from a form, the card is the step before. */
+		cardDepth: () => depth() - (at()?.fixing && depth() > 0 ? 1 : 0),
+		/**
+		 * To a card they've been on before, which was this many steps from home. Another step for the
+		 * same card would need one more press of Back, and that press would seem to do nothing.
+		 */
+		returnTo: (card: CheckingAt, cardDepth: number) => {
+			if (depth() < cardDepth || depth() === 0) return push(card)
+			if (depth() === cardDepth) return replace(card)
+			history.flush()
+			history.go(cardDepth - depth())
+		},
 		/** Whether this is one of these steps at all. */
 		isOnOne: () => here() !== undefined,
 		at,
