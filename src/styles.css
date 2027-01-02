@@ -57,6 +57,23 @@
 		@apply bg-paper font-sans text-ink antialiased;
 		min-height: 100dvh;
 	}
+	/*
+	 * So the box that stays at the top never covers what the keyboard moves to. Not while the box
+	 * itself is in use: it sits inside this space, so each letter typed would scroll the page up.
+	 */
+	html:has([data-quick-add]:not(:focus-within)) {
+		scroll-padding-top: 7rem;
+	}
+	/* With very large text on a phone, Add sits under the box, so there's more to clear. */
+	@media (width < 18rem) {
+		html:has([data-quick-add]:not(:focus-within)) {
+			scroll-padding-top: 13rem;
+		}
+	}
+	/* With words in it, the box can grow to 40dvh. */
+	html:has([data-quick-add]:not(:focus-within) textarea:not(:placeholder-shown)) {
+		scroll-padding-top: calc(40dvh + 6rem);
+	}
 	h1,
 	h2,
 	h3 {

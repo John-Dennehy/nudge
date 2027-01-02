@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 /**
@@ -9,14 +10,14 @@ const SERVER_CALLS = '**/_serverFn/**'
 
 async function openToday(context: BrowserContext): Promise<Page> {
 	const page = await context.newPage()
-	await page.goto('/today')
+	await page.goto('/')
 	await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
 	return page
 }
 
 async function add(page: Page, text: string) {
-	await page.getByRole('textbox', { name: /on your mind/ }).fill(text)
-	await page.getByRole('button', { name: 'Untangle it' }).click()
+	await page.getByRole('textbox', { name: /on your mind/i }).fill(text)
+	await page.getByRole('button', { name: 'Add', exact: true }).click()
 }
 
 const goal = (page: Page, title: string) =>
@@ -42,7 +43,7 @@ async function expectOnServer(context: BrowserContext, titles: string[]) {
 	await other.goto(`${new URL(page.url()).origin}/progress`)
 	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 	await other.getByRole('button', { name: 'Link this device' }).click()
-	await expect(other).toHaveURL(/\/today/)
+	await expect(other).toHaveURL(/:\d+\/$/)
 	for (const title of titles) await expect(goal(other, title)).toHaveCount(1)
 	await expect(other.getByRole('heading', { name: `Everything (${titles.length})` })).toBeVisible()
 	await device.close()
@@ -75,10 +76,10 @@ test('both tabs adding goals at the same moment keeps them all', async ({ contex
 	const backOnline = await goOffline(context)
 	const titles: string[] = []
 	for (const n of ['one', 'two', 'three', 'four']) {
-		await one.getByRole('textbox', { name: /on your mind/ }).fill(`post letter ${n}`)
-		await two.getByRole('textbox', { name: /on your mind/ }).fill(`wash shirt ${n}`)
+		await one.getByRole('textbox', { name: /on your mind/i }).fill(`post letter ${n}`)
+		await two.getByRole('textbox', { name: /on your mind/i }).fill(`wash shirt ${n}`)
 		await Promise.all(
-			[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+			[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 		)
 		titles.push(`Post letter ${n}`, `Wash shirt ${n}`)
 		await expect(goal(one, `Post letter ${n}`)).toBeVisible()
@@ -97,10 +98,10 @@ test('both tabs saving online at the same moment keeps them all, once each', asy
 }) => {
 	const one = await openToday(context)
 	const two = await openToday(context)
-	await one.getByRole('textbox', { name: /on your mind/ }).fill('call the bank')
-	await two.getByRole('textbox', { name: /on your mind/ }).fill('water the plants')
+	await one.getByRole('textbox', { name: /on your mind/i }).fill('call the bank')
+	await two.getByRole('textbox', { name: /on your mind/i }).fill('water the plants')
 	await Promise.all(
-		[one, two].map((page) => page.getByRole('button', { name: 'Untangle it' }).click()),
+		[one, two].map((page) => page.getByRole('button', { name: 'Add', exact: true }).click()),
 	)
 	for (const page of [one, two]) {
 		await expect(goal(page, 'Call the bank')).toHaveCount(1)
@@ -177,14 +178,14 @@ test('delete everything stays deleted when another tab is open', async ({ contex
 	await add(older, 'water the plants')
 	await expect(older.getByText(/^Offline/)).toBeVisible()
 	await backOnline()
-	const box = older.getByRole('textbox', { name: /on your mind/ })
+	const box = older.getByRole('textbox', { name: /on your mind/i })
 	await box.fill('half typed')
 
 	const newer = await context.newPage()
 	await newer.goto('/progress')
 	await newer.getByRole('button', { name: 'Delete everything' }).click()
 	await newer.getByRole('button', { name: 'Yes, delete it all' }).click()
-	await expect(newer).toHaveURL(/\/$/)
+	await expect(newer).toHaveURL(/:\d+\/$/)
 
 	// The other tab lets go of them too, and what's added there afterwards is all there is.
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
@@ -214,13 +215,13 @@ test('linking to another list moves an open tab over to it', async ({ context, b
 	await other.getByRole('button', { name: 'Get a linking code' }).click()
 	const code = await other.locator('strong.font-mono').textContent()
 
-	const box = older.getByRole('textbox', { name: /on your mind/ })
+	const box = older.getByRole('textbox', { name: /on your mind/i })
 	await box.fill('half typed')
 	const newer = await context.newPage()
 	await newer.goto('/progress')
 	await newer.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 	await newer.getByRole('button', { name: 'Link this device' }).click()
-	await expect(newer).toHaveURL(/\/today/)
+	await expect(newer).toHaveURL(/:\d+\/$/)
 
 	await expect(goal(older, 'Water the plants')).toBeVisible()
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
@@ -257,8 +258,8 @@ for (const [first, second] of [
 			if (how === 'delete') {
 				await page.getByRole('button', { name: 'Delete everything' }).click()
 				await page.getByRole('button', { name: 'Yes, delete it all' }).click()
-				await expect(page).toHaveURL(/\/$/)
-				await page.goto('/today')
+				await expect(page).toHaveURL(/:\d+\/$/)
+				await page.goto('/')
 			} else {
 				const device = await browser.newContext()
 				const other = await openToday(device)
@@ -270,7 +271,7 @@ for (const [first, second] of [
 				await device.close()
 				await page.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
 				await page.getByRole('button', { name: 'Link this device' }).click()
-				await expect(page).toHaveURL(/\/today/)
+				await expect(page).toHaveURL(/:\d+\/$/)
 				await expect(goal(page, text)).toBeVisible()
 			}
 			await expect(saved(page)).toBeVisible()
@@ -370,11 +371,70 @@ test('delete everything waits for a save under way in another tab', async ({ con
 	await newer.waitForTimeout(1000)
 	letGo()
 
-	await expect(newer).toHaveURL(/\/$/)
+	await expect(newer).toHaveURL(/:\d+\/$/)
 	await expect(goal(older, 'Call the bank')).toHaveCount(0)
 	const again = await openToday(context)
 	await expect(goal(again, 'Call the bank')).toHaveCount(0)
 	await add(again, 'post the letter')
 	await expect(saved(again)).toBeVisible()
 	await expectOnServer(context, ['Post the letter'])
+})
+
+test('the download has a goal another tab could not save, online or not', async ({ context }) => {
+	const first = await openToday(context)
+	await add(first, 'water the plants')
+	await expect(saved(first)).toBeVisible()
+	const progress = await context.newPage()
+	await progress.goto('/progress')
+	const backOnline = await goOffline(context)
+	await add(first, 'call the bank')
+	await expect(goal(first, 'Call the bank')).toBeVisible()
+	await first.close()
+
+	const downloaded = async () => {
+		const [download] = await Promise.all([
+			progress.waitForEvent('download'),
+			progress.getByRole('button', { name: 'Download everything' }).click(),
+		])
+		const file = JSON.parse(readFileSync(await download.path(), 'utf8'))
+		return file.goals.map((g: { title: string }) => g.title).sort()
+	}
+	expect(await downloaded()).toEqual(['Call the bank', 'Water the plants'])
+	await expect(progress.getByText('Might not be all. Don’t delete yet.')).toBeVisible()
+	await backOnline()
+	expect(await downloaded()).toEqual(['Call the bank', 'Water the plants'])
+	await expect(progress.getByText(/Might not be all/)).toHaveCount(0)
+})
+
+test('a linking code asked for during the very first save is for the same list', async ({
+	context,
+	browser,
+}) => {
+	const first = await openToday(context)
+	const progress = await context.newPage()
+	await progress.goto('/progress')
+	let sent = () => {}
+	const sending = new Promise<void>((resolve) => {
+		sent = resolve
+	})
+	// The server has made the list, but this browser hasn't heard yet.
+	await first.route(SERVER_CALLS, async (route) => {
+		const response = await route.fetch()
+		sent()
+		await new Promise((resolve) => setTimeout(resolve, 1500))
+		await route.fulfill({ response })
+	})
+	await add(first, 'call the bank')
+	await sending
+	await progress.getByRole('button', { name: 'Get a linking code' }).click()
+	const code = await progress.locator('strong.font-mono').textContent()
+
+	const device = await browser.newContext()
+	const other = await device.newPage()
+	await other.goto('/progress')
+	await other.getByRole('textbox', { name: /code from another device/ }).fill(code ?? '')
+	await other.getByRole('button', { name: 'Link this device' }).click()
+	await expect(other).toHaveURL(/:\d+\/$/)
+	await expect(goal(other, 'Call the bank')).toBeVisible()
+	await device.close()
 })

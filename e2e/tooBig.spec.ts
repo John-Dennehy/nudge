@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 /**
@@ -7,7 +8,7 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 const SERVER_CALLS = '**/_serverFn/**'
 
-const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/ })
+const box = (page: Page) => page.getByRole('textbox', { name: /on your mind/i })
 const status = (page: Page, text: RegExp) => page.getByRole('status').filter({ hasText: text })
 const saved = (page: Page) => status(page, /^Saved$/)
 const leftOut = (page: Page) => status(page, /couldn’t be saved/)
@@ -252,6 +253,30 @@ for (const [what, goals] of [
 		expect(await titles(page)).toEqual(['Buy milk', 'Ring the bank'])
 	})
 }
+
+test('the download has a goal the server refused, online or not', async ({ page, context }) => {
+	await leaveWaiting(page, [
+		dumped('before', [newGoal('before-goal', 'Buy milk')]),
+		dumped('bad', [badGoal]),
+		dumped('after', [newGoal('after-goal', 'Ring the bank')]),
+	])
+	// Progress has no note about it, so this waits for what Nudge logs.
+	const turnedDown = page.waitForEvent('console', (m) => m.text().includes('could not save'))
+	await page.goto('/progress')
+	await turnedDown
+	const downloaded = async () => {
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.getByRole('button', { name: 'Download everything' }).click(),
+		])
+		const file = JSON.parse(readFileSync(await download.path(), 'utf8'))
+		return file.goals.map((g: { title: string }) => g.title).sort()
+	}
+	const all = ['Buy milk', 'Paint the fence', 'Ring the bank']
+	expect(await downloaded()).toEqual(all)
+	await stopSaving(context)
+	expect(await downloaded()).toEqual(all)
+})
 
 test('picking another goal sticks, even if the one before it could not be saved', async ({
 	page,
