@@ -28,6 +28,7 @@ src/
 │   ├── crossed.ts        Puts back, or shows, what two devices changed at the same time
 │   ├── distress.ts       Finds words that aren't for a list, before anything else sees them
 │   ├── distressWords.ts  The phrases it looks for, one on each line
+│   ├── outOfReach.ts     Tablets, knives and the like being kept from themselves, in any words
 │   ├── actions.ts        The one list of words that start something to do
 │   ├── ideas.ts          Hears each separate thing in a brain dump, with its day and reason
 │   ├── untangle.ts       The offline engine: brain dump → drafts, and what kind of thing each is

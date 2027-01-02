@@ -13,7 +13,9 @@ import {
 	TIMES_AFTER_A_LEAD,
 } from './distressWords'
 import { cleanIdea, splitIdeas, thoughtsIn } from './ideas'
+import { isOutOfReach } from './outOfReach'
 import { anyPhrase } from './phrases'
+import { inPlainLetters } from './plainLetters'
 import { remembering } from './remember'
 import { shortName } from './shortName'
 import type { Goal, NudgeState } from './types'
@@ -59,16 +61,6 @@ const MARK_AND_ITS_LEAD = new RegExp(`(?:\\b${LEAD} )?(?:the )?${MARK}`, 'g')
 const SOMETHING_TO_DO =
 	/^(?:ring|call|phone|book|email|text|ask|tell|message|talk to|speak to|see|order|buy|send|write|plan|sort|arrange|pay|visit|look up|read|register|cancel|return|collect|pick up)\b/i
 
-const inPlainLetters = (words: string) =>
-	words
-		.toLowerCase()
-		.replace(/['’`]/g, '')
-		.replace(/[^a-z0-9]+/g, ' ')
-		// "dieee" and "pleaseee"
-		.replace(/([a-z])\1{2,}/g, '$1')
-		.replace(/\b(?:wnat|watn|wnt)\b/g, 'want')
-		.trim()
-
 const inOneLine = (plain: string) => plain.replace(/ +/g, ' ').trim()
 const without = (what: RegExp, plain: string) => inOneLine(plain.replace(what, ' '))
 
@@ -107,7 +99,7 @@ const readings = (words: string): string[] => {
 /** Whether some words are ones that don't belong on a list, and which kind. */
 export function distressIn(words: string): Distress | null {
 	const all = readings(words)
-	if (DANGER_WORDS.isIn(...all)) return 'danger'
+	if (DANGER_WORDS.isIn(...all) || all.some(isOutOfReach)) return 'danger'
 	if (ABUSE_WORDS.isIn(...all)) return 'abuse'
 	if (!HEAVY_WORDS.isIn(...all)) return null
 	const isToDo = withAndWithoutWhen(words).some((each) => SOMETHING_TO_DO.test(cleanIdea(each)))
