@@ -52,6 +52,9 @@ const LETTERS = /[^()[\]{}\\^$.?*+|«»‹›]+(?![?*+{])/y
 /** The first word, when it's always the same one and there's more after it. */
 const PLAIN_START = /^[a-z]+ (?![?*+{])/
 
+/** The same when it's one of a few: "(?:clean|tidy up) ". Most phrases begin like one of these. */
+const A_FEW_STARTS = /^\(\?:([a-z]+(?:[ |][a-z]+)*)\) (?![?*+{])/
+
 /** How words are compared: in small letters, with straight apostrophes. */
 export const inSmallLetters = (words: string) => words.replace(/’/g, "'").toLowerCase()
 
@@ -134,13 +137,15 @@ export const writeOut: (pattern: string) => string[] = once((pattern) =>
 	choicesIn(pattern).flatMap((choice) => writeUntil(choice, writeOut, () => false)),
 )
 
-const firstWords: (pattern: string) => string[] = once((pattern) =>
-	choicesIn(pattern).flatMap(writeFirstWord),
-)
+const firstWords: (pattern: string) => string[] = once((pattern) => [
+	...new Set(choicesIn(pattern).flatMap(writeFirstWord)),
+])
 /** The same for one choice, but only as far as the end of the first word. */
 export const writeFirstWord = (choice: string): string[] => {
 	const [start = ''] = PLAIN_START.exec(choice) ?? []
-	return hasMore(start) ? [start] : writeUntil(choice, firstWords, hasMore)
+	if (start) return [start]
+	const [, few] = A_FEW_STARTS.exec(choice) ?? []
+	return few ? few.split('|').map((each) => `${each} `) : writeUntil(choice, firstWords, hasMore)
 }
 
 function writeUntil(
