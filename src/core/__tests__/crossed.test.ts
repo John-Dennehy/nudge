@@ -4,9 +4,10 @@ import {
 	addAgain,
 	hasMore,
 	type LeftOut,
+	makesASecond,
 	mendCrossing,
 	notOnList,
-	ontoTheirs,
+	restOfIt,
 	withWhatTheyGave,
 	wordsIn,
 } from '../crossed'
@@ -711,19 +712,54 @@ describe('something finished on another device while it’s being put right here
 		const [left] = leftOut as [LeftOut]
 		const { s, there } = byHand(list, { measurable: MORE })
 		expect(notOnList(left, s.state())).toEqual(['relevant'])
-		expect(hasMore(left, ['relevant'])).toBe(false)
-		// It goes onto the one they added, and there's still only that one.
-		const command = addAgain(ontoTheirs(left, s.state(), NOW), s.state(), NOW) as Command
-		expect(command).toEqual({ type: 'edit', goalId: there.id, patch: { relevant: WHY } })
-		s.run(command)
-		expect(open(s.state())).toMatchObject([{ smart: { relevant: WHY, measurable: MORE } }])
+		const asTheyPutIt = s.state().goals[there.id]
+		// All of it comes back, as a second one, and the one they added stays as it is.
+		expect(hasMore(left, ['relevant'])).toBe(true)
+		expect(makesASecond(left, s.state())).toBe(true)
+		s.run(addAgain(left, s.state(), NOW) as Command)
+		expect(open(s.state())).toHaveLength(2)
+		expect(s.state().goals[there.id]).toEqual(asTheyPutIt)
 		expect(notOnList(left, s.state())).toEqual([])
 	})
 
-	it('doesn’t go on about what they’ve since said another way', () => {
+	it('still lists what they’ve since said another way, as that may be about something else', () => {
 		const { list, leftOut } = finished()
 		const { s } = byHand(list, { measurable: MORE, relevant: 'Mum’s coming to stay' })
-		expect(notOnList(leftOut[0] as LeftOut, s.state())).toEqual([])
+		expect(notOnList(leftOut[0] as LeftOut, s.state())).toEqual(['relevant'])
+	})
+
+	it('goes by the one that has most of it when two have its name, and never by a step', () => {
+		const { list, leftOut } = finished()
+		const [left] = leftOut as [LeftOut]
+		const { s, there } = byHand(list, { measurable: MORE, relevant: WHY })
+		s.dump('call the plumber')
+		expect(notOnList(left, s.state())).toEqual([])
+		const asStep = { ...s.state(), goals: { ...s.state().goals } }
+		asStep.goals[there.id] = { ...(asStep.goals[there.id] as Goal), parentId: 'something' }
+		expect(notOnList(left, asStep)).toEqual(['measurable', 'relevant'])
+	})
+
+	it('a pace goes back with a long-term goal, whatever the name sounds like', () => {
+		const { list, state, leftOut } = finished()
+		const left: LeftOut = {
+			...(leftOut[0] as LeftOut),
+			change: { pace: 'a tap a week', patch: {} },
+		}
+		const command = addAgain(left, state, NOW) as Command
+		const added = away(list, 'again', NOW, [command])
+		const [goal] = open(replay([...list, ...added])).filter(({ parentId }) => !parentId)
+		expect(goal).toMatchObject({ kind: 'goal' })
+		expect(restOfIt(left, added, NOW)).toMatchObject([{ pace: 'a tap a week' }])
+	})
+
+	it('a pace stays as typed when something becomes a long-term goal along with it', () => {
+		const s = session(NOW)
+		s.dump('call the plumber')
+		const goalId = s.goal('Call the plumber').id
+		s.run({ type: 'edit', goalId, kind: 'goal', pace: 'a tap a week', patch: {} })
+		const [goal] = open(s.state()).filter(({ parentId }) => !parentId)
+		expect(goal).toMatchObject({ kind: 'goal', pace: 'a tap a week' })
+		expect(goal?.guesses).not.toHaveProperty('pace')
 	})
 
 	it('is added once when two tabs add it at the same moment', () => {

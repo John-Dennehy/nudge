@@ -6,7 +6,6 @@ import {
 	addAgain,
 	type LeftOut,
 	notOnList,
-	ontoTheirs,
 	restOfIt,
 	withWhatTheyGave,
 	wordsIn,
@@ -89,7 +88,7 @@ export function useChangingGoals({ journal, aside, announce }: Options) {
 		stillOut: leftOut.filter((left) => notOnList(left, state).length),
 		/** Returns the goal it's on now, or null if its words went back in the box. */
 		addLeftOut: (left: LeftOut) => {
-			const goalId = putBack(ontoTheirs(left, journal.stateNow(), new Date()))
+			const goalId = putBack(left)
 			if (!goalId) giveBack(wordsIn(left))
 			putAway(left)
 			return goalId

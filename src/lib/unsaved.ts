@@ -128,20 +128,33 @@ export function dropOldPicks(
 /**
  * Puts back what two devices changing the same thing would have lost, and lists what it can't.
  * `had` is what this browser knew before, with `known` unsaved, and `next` is the two together.
+ *
+ * The server only takes a save from someone who has all of the list so far. So whoever saved the last
+ * of this browser's changes, maybe another tab or this one without hearing of it, had everything
+ * before that too, and has put right whatever crossed. Only what came after is news. Unless it
+ * couldn't see them all (`isUnseen`): then it's everything this tab hadn't heard of.
  */
 export function mend(
 	had: Copy,
 	known: NudgeEvent[],
 	next: Copy,
+	isUnseen = false,
 ): { next: Copy; leftOut: LeftOut[] } {
 	const ids = new Set([...had.confirmed, ...known].map((e) => e.id))
-	const isNews = had.confirmed.length > 0 && next.confirmed.some((e) => !ids.has(e.id))
-	if (!isNews) return { next, leftOut: [] }
+	const isOurs = next.confirmed.map((e) => ids.has(e.id))
+	const settled = isOurs.lastIndexOf(true) + 1
+	// With no list here until now, all of it is only being shown for the first time.
+	if (!settled && !had.confirmed.length) return { next, leftOut: [] }
+	// None of it is there if this is another list, such as a new one after the cookies were cleared.
+	const isFromHad = !settled || (isUnseen && had.confirmed.length > 0)
+	const hasNews = isFromHad ? isOurs.includes(false) : settled < next.confirmed.length
+	if (!hasNews) return { next, leftOut: [] }
+	const both = isFromHad ? had.confirmed : next.confirmed.slice(0, settled)
 	const after = safeReplay([...next.confirmed, ...next.pending])
 	const { events, leftOut } = mendCrossing(
 		{
-			before: safeReplay(had.confirmed),
-			mine: safeReplay([...had.confirmed, ...unsavedOn(had.confirmed, known)]),
+			before: safeReplay(both),
+			mine: safeReplay([...both, ...unsavedOn(both, known)]),
 			theirs: safeReplay(next.confirmed),
 			after,
 		},

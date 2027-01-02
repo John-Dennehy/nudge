@@ -497,69 +497,92 @@ export function mendCrossing(
 	return { events, leftOut }
 }
 
+/** The thing itself, if it's still on the list, even as another kind of thing. Never by its name. */
+function stillThere({ goalId }: LeftOut, state: NudgeState): Goal | undefined {
+	const there = goalId ? sameThing(goalId, state, state) : undefined
+	return there && isOpen(there) ? there : undefined
+}
+
+const nameOf = ({ title, change }: LeftOut) => change.title ?? title
+
+const isSameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase()
+
+/** Whatever is on the list under its name: most likely they've added it again by hand. */
+const calledThat = (left: LeftOut, state: NudgeState) =>
+	listGoals(state, isOpen).filter((goal) => isSameName(goal.title, nameOf(left)))
+
 /**
  * What of it isn't on the list. The rest may have been added since, here or in another tab. While the
  * thing itself is gone, that's only what they'd just typed, as the rest goes back with it. If they've
- * added it by hand, it's whatever else they'd said that they haven't said again.
+ * added it by hand, it's whatever else they'd said, too.
  */
 export function notOnList(left: LeftOut, state: NudgeState): (Typed | 'note' | 'step')[] {
 	const { title, kind, pace, patch } = left.change
-	const typed = { title, kind, pace, ...patch }
-	const name = title ?? left.title
-	const there = left.goalId
-		? sameThing(left.goalId, state, state)
-		: listGoals(state, isOpen).find((goal) => goal.title === name)
+	const said = { title, kind, pace, ...patch }
 	const isNews = (part: Typed) => left.typed?.includes(part) ?? true
-	const isSaidAfresh = (part: Typed) =>
-		there && partOf(there, part) !== null && isTheirs(there, part)
-	const isOlderNews = (part: Typed) =>
-		there && part !== 'title' && part !== 'kind' && hasRoomFor(there, part) && !isSaidAfresh(part)
-	const isMissing = (part: Typed) =>
-		(isNews(part) || isOlderNews(part)) &&
-		typed[part] !== undefined &&
-		(!there || partOf(there, part) !== typed[part])
-	const isNoteKept = Object.values(state.goals).some(
+	const goals = Object.values(state.goals)
+	const isNoteKept = goals.some(
 		(goal) => goal.title === left.title && goal.reflection?.note?.includes(left.note ?? ''),
 	)
 	const step = left.step?.title
-	const isStepThere =
-		there && Object.values(state.goals).some((g) => g.parentId === there.id && g.title === step)
-	return [
-		...TYPED.filter(isMissing),
-		...(step && !isStepThere ? ['step' as const] : []),
-		...(left.note && !isNoteKept ? ['note' as const] : []),
-	]
+	const missingFrom = (there?: Goal) => {
+		const isMissing = (part: Typed) =>
+			said[part] !== undefined &&
+			(there
+				? partOf(there, part) !== said[part] &&
+					(isNews(part) || part !== 'kind') &&
+					(part !== 'title' || left.goalId !== null)
+				: isNews(part))
+		const isStepThere = there && goals.some((g) => g.parentId === there.id && g.title === step)
+		return [
+			...TYPED.filter(isMissing),
+			...(step && !isStepThere ? ['step' as const] : []),
+			...(left.note && !isNoteKept ? ['note' as const] : []),
+		]
+	}
+	if (left.goalId) return missingFrom(sameThing(left.goalId, state, state))
+	// With more than one of that name, the one that has most of it. A step belongs to something else.
+	const [least] = calledThat(left, state)
+		.filter(({ parentId }) => !parentId)
+		.map(missingFrom)
+		.sort((a, b) => a.length - b.length)
+	return least ?? missingFrom()
 }
 
 /** Whether there's more to go back with it than `missing`, which is what the person is shown. */
-export const hasMore = ({ typed, change }: LeftOut, missing: readonly string[]) =>
-	typed !== undefined &&
-	partsIn(change).some((part) => !['title', 'kind', ...typed, ...missing].includes(part))
+export const hasMore = ({ goalId, nowhere, change }: LeftOut, missing: readonly string[]) =>
+	!goalId &&
+	nowhere !== 'noRoom' &&
+	partsIn(change).some((part) => !['title', 'kind', ...missing].includes(part))
 
 /**
- * The same, but for something they've added again by hand: only what's still missing, to go onto that
- * one. Otherwise it would be on the list twice.
+ * What the thing itself says now in the same places, if it's still there. That's what using these
+ * words instead would take away. It can have changed since they lost their place.
  */
-export function ontoTheirs(left: LeftOut, state: NudgeState, now: Date): LeftOut {
-	const name = left.change.title ?? left.title
-	const there = listGoals(state, isOpen).find((goal) => goal.title === name)
-	const missing = notOnList(left, state)
-	// There's only a way to add a step or a note along with a new one.
-	if (left.goalId || !there || missing.includes('step') || missing.includes('note')) return left
-	const { title, kind, pace, patch } = left.change
-	const isMissing = ([part, value]: [string, unknown]) =>
-		missing.includes(part as Typed) &&
-		!(part === 'dueAt' && Date.parse(value as string) <= now.getTime())
-	const { patch: rest, ...main } = { title, kind, pace, patch }
-	return {
-		...left,
-		goalId: there.id,
-		change: {
-			...Object.fromEntries(Object.entries(main).filter(isMissing)),
-			patch: Object.fromEntries(Object.entries(rest).filter(isMissing)),
-		},
-	}
+export function saidInstead(left: LeftOut, state: NudgeState): Change | null {
+	const there = stillThere(left, state)
+	return there ? asChange(there, partsIn(left.change)) : null
 }
+
+/** What they've said about it that goes if it becomes this kind of thing, which has no place for it. */
+export function goesWithKind(left: LeftOut, state: NudgeState): Change {
+	const there = stillThere(left, state)
+	const { kind } = left.change
+	if (!there || !kind || kind === kindOf(there)) return NOTHING
+	const given = partsIn(left.change)
+	const goes = (part: Typed) =>
+		// The first thing to do always goes along, as the first step of something bigger.
+		part !== 'specific' &&
+		!given.includes(part) &&
+		isTheirs(there, part) &&
+		partOf(there, part) !== null &&
+		!hasRoomFor({ ...there, kind }, part)
+	return asChange(there, TYPED.filter(goes))
+}
+
+/** Whether adding it again makes a second thing with the same name. */
+export const makesASecond = (left: LeftOut, state: NudgeState) =>
+	left.nowhere !== 'noRoom' && !stillThere(left, state) && calledThat(left, state).length > 0
 
 /**
  * What adds it again: a change to the same thing, or a new one if that's gone. Null when it only
@@ -571,15 +594,17 @@ export function addAgain(
 	now: Date,
 	letGo: LetGoIds = new Set(),
 ): Command | null {
-	const { goalId, title, change, nowhere, step } = left
+	const { goalId, change, nowhere, step } = left
 	if (nowhere === 'noRoom') return null
-	// It may have become another kind of thing since, or gone.
-	const there = goalId ? sameThing(goalId, state, state) : undefined
-	if (there && isOpen(there)) return { type: 'edit', goalId: there.id, ...change }
+	// Something else with the same name is never touched. Two of them are easy to see and put right, and
+	// words written over are gone.
+	const there = stillThere(left, state)
+	if (there) return { type: 'edit', goalId: there.id, ...change }
 	const { dueAt, ...patch } = change.patch
 	const isAhead = dueAt && Date.parse(dueAt) > now.getTime()
-	const name = change.title ?? title
-	const kind = change.kind ?? guessKind(name).kind
+	const name = nameOf(left)
+	// Only a long-term goal has a pace, whatever the name sounds like.
+	const kind = change.kind ?? (change.pace ? 'goal' : guessKind(name).kind)
 	const { specific, minutes, ...shared } = patch
 	const draft: Draft = {
 		title: name,

@@ -11,10 +11,12 @@ import type { Draft } from '@/core/untangle'
 import { appendEvents, loadJournal } from './askServer'
 import {
 	type Copy,
+	dropLeftOutHere,
 	emptyCopy,
 	keepCopy,
 	keepForOld,
 	keepLeftOut,
+	keepSaved,
 	keepUnsaved,
 	letGoOf,
 	noticeOldTabs,
@@ -88,6 +90,9 @@ export function useJournal() {
 	// Let go of by this tab. It's in storage for the others too, but that can be full, and something
 	// the server refuses would then come back from the copy kept for older versions, again and again.
 	const letGoHere = useRef(new Set<string>())
+	// Changes made here that there was no room to store, so no other tab can have put right what crossed
+	// with them. Even if they've been stored since, one may have saved its own before that.
+	const unseen = useRef(new Set<string>())
 	const oneAtATime = useRef(false)
 	const sent = useRef<NudgeEvent[]>([])
 	// Where the stored copy had got to when this tab last wrote it. If that write failed, it's out
@@ -104,16 +109,26 @@ export function useJournal() {
 
 	const show = useCallback((next: Copy) => {
 		ref.current = next
+		// Another tab may have got something saved after all. Then it's here to stay, even if the server
+		// loses the list and this has to send it again.
+		if (letGoHere.current.size || refused.current.size || unseen.current.size)
+			for (const { id } of next.confirmed) {
+				letGoHere.current.delete(id)
+				refused.current.delete(id)
+				unseen.current.delete(id)
+			}
 		setCache(next)
 	}, [])
 
 	/** Has the person told what couldn't be put back, once, however many tabs find it. */
 	const tell = useCallback((more: LeftOut[]) => {
-		if (!more.length) return
 		const all = [...readLeftOut(), ...more].map((each) => JSON.stringify(each))
 		const once = [...new Set(all)].map((each) => JSON.parse(each) as LeftOut)
 		keepLeftOut(once)
-		setLeftOut(once)
+		// With any from a page here that has gone, which there may have been no room to store.
+		setLeftOut((before) =>
+			before.length === once.length && !without(once, before).length ? before : once,
+		)
 	}, [])
 
 	const putAway = useCallback((done: LeftOut) => {
@@ -138,6 +153,7 @@ export function useJournal() {
 			show({ ...emptyCopy(), pending: unsavedOn([], added) })
 			stale.current = null
 			isLoaded.current = false
+			dropLeftOutHere()
 			setLeftOut([])
 			setStatus('loading')
 			setRound((n) => n + 1)
@@ -147,6 +163,11 @@ export function useJournal() {
 		const stored = readCopy()
 		// A tab with nothing saved takes a list that has some, even from a copy that says it's at the
 		// start. Otherwise an empty server could wipe the only copy.
+		// This tab's own list may not have fitted when it was saved. Later changes need it to sit on.
+		if (stored.seq < mine.seq && stored.seq === stale.current) {
+			keepSaved(mark.current ?? null, mine)
+			stale.current = readCopy().seq
+		}
 		const ahead = stored.seq > mine.seq || (!mine.confirmed.length && stored.confirmed.length > 0)
 		const newer = ahead && stored.seq !== stale.current
 		const { seq, confirmed } = newer ? stored : mine
@@ -159,12 +180,16 @@ export function useJournal() {
 			confirmed,
 			pending: unsavedOn(confirmed, dropOldPicks(confirmed, known, refused.current)),
 		}
-		const { next, leftOut } = mend(mine, known, merged)
+		// The tab that wrote the stored copy put right whatever crossed, for every change it could see.
+		const isUnseen = known.some(({ id }) => unseen.current.has(id))
+		const { next, leftOut } = isUnseen
+			? mend(mine, known, merged, isUnseen)
+			: { next: merged, leftOut: [] }
 		tell(leftOut)
-		// Those from a tab on the first version need keys here, as it may write over them.
-		const here = new Set(stored.pending.map((e) => e.id))
+		// Those from a tab on the first version need keys here, as it may write over them. So do any of
+		// this tab's that there was no room for before.
 		const mended = next.pending.slice(merged.pending.length)
-		keepUnsaved([...next.pending.filter((e) => here.has(e.id)), ...mended])
+		keepUnsaved(next.pending)
 		if (!sameCopy(mine, next)) show(next)
 		// Another tab got it saved after all, or the list was deleted: there's no trouble left to tell of.
 		if (!next.pending.length) {
@@ -179,7 +204,8 @@ export function useJournal() {
 		(seq: number, confirmed: NudgeEvent[], pending: NudgeEvent[], known: NudgeEvent[]) => {
 			const kept = dropOldPicks(confirmed, pending, refused.current)
 			const merged = { seq, confirmed, pending: unsavedOn(confirmed, kept) }
-			const { next, leftOut } = mend(ref.current, pending, merged)
+			const isUnseen = pending.some(({ id }) => unseen.current.has(id))
+			const { next, leftOut } = mend(ref.current, pending, merged, isUnseen)
 			tell(leftOut)
 			const waiting = new Set(next.pending.map((e) => e.id))
 			keepCopy(
@@ -413,7 +439,7 @@ export function useJournal() {
 			})
 			if (decision.ok && decision.events.length) {
 				const next = { ...ref.current, pending: [...ref.current.pending, ...decision.events] }
-				keepUnsaved(next.pending)
+				for (const id of keepUnsaved(next.pending)) unseen.current.add(id)
 				keepForOld(next)
 				show(next)
 				void flush()

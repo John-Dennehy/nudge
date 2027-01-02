@@ -88,7 +88,10 @@ function readList<T>(key: typeof OWN_KEY | typeof OLD_KEY): T | null {
 }
 
 const write = (key: string, value: unknown) =>
-	attempt(() => localStorage.setItem(key, JSON.stringify(value)), undefined)
+	attempt(() => {
+		localStorage.setItem(key, JSON.stringify(value))
+		return true
+	}, false)
 
 const remove = (key: string) => attempt(() => localStorage.removeItem(key), undefined)
 
@@ -146,31 +149,51 @@ export function readLeft(): NudgeEvent[] {
 	return eventsIn(readList(OLD_KEY)).filter((event) => letGo.get(event.id) === 'left')
 }
 
-/** What someone typed that lost its place when two devices crossed, until they say what to do. */
-export const readLeftOut = () => read<LeftOut[]>(LEFT_OUT_KEY) ?? []
+const storedLeftOut = () => read<LeftOut[]>(LEFT_OUT_KEY) ?? []
+/** Those there was no room to store. They're only on this page until there is. */
+let onlyHere: LeftOut[] = []
+/** For when another tab has cleared the rest. */
+export function dropLeftOutHere() {
+	onlyHere = []
+}
 
-export const keepLeftOut = (leftOut: LeftOut[]) =>
-	leftOut.length ? write(LEFT_OUT_KEY, leftOut) : remove(LEFT_OUT_KEY)
+/** What someone typed that lost its place when two devices crossed, until they say what to do. */
+export const readLeftOut = () => {
+	const stored = storedLeftOut()
+	return [...stored, ...without(onlyHere, stored)]
+}
+
+export function keepLeftOut(leftOut: LeftOut[]) {
+	const stored = storedLeftOut()
+	const isSame = leftOut.length === stored.length && !without(leftOut, stored).length
+	if (!leftOut.length) remove(LEFT_OUT_KEY)
+	else if (!isSame) write(LEFT_OUT_KEY, leftOut)
+	onlyHere = without(leftOut, storedLeftOut())
+}
 
 /** Leaves the whole list where the first version looks for it, in case this release is undone. */
 export const keepForOld = ({ seq, confirmed, pending }: Copy) =>
 	write(OLD_KEY, { seq, confirmed, pending, by: 'own' })
 
-function writeSaved(mark: string | null, { seq, confirmed }: Copy) {
+/** Stores what's saved, without what isn't yet. */
+export function keepSaved(mark: string | null, { seq, confirmed }: Copy) {
 	const shared = attempt(() => localStorage.getItem(OLD_KEY) !== null, false)
 	write(OWN_KEY, { mark, shared, seq, confirmed } satisfies Own)
 }
 
-/** Gives any unsaved event without a key of its own one. Never removes any. */
-export function keepUnsaved(pending: NudgeEvent[]) {
+/**
+ * Gives any unsaved event without a key of its own one. Never removes any. Returns the ids of those
+ * there was no room for, which no other tab can see.
+ */
+export function keepUnsaved(pending: NudgeEvent[]): string[] {
 	const held = readUnsaved()
 	const ids = new Set(held.map((entry) => entry.event.id))
 	let n = held.at(-1)?.n ?? 0
-	for (const event of pending) {
-		if (ids.has(event.id)) continue
+	return pending.flatMap((event) => {
+		if (ids.has(event.id)) return []
 		n += 1
-		write(UNSAVED_PREFIX + event.id, { n, event } satisfies Unsaved)
-	}
+		return write(UNSAVED_PREFIX + event.id, { n, event } satisfies Unsaved) ? [] : [event.id]
+	})
 }
 
 /**
@@ -184,7 +207,7 @@ export function keepCopy(mark: string | null, copy: Copy, settled: ReadonlySet<s
 	if (back.length) write(LET_GO_KEY, [...letGo])
 	keepUnsaved(copy.pending)
 	keepForOld(copy)
-	writeSaved(mark, copy)
+	keepSaved(mark, copy)
 	for (const id of settled) remove(UNSAVED_PREFIX + id)
 }
 
@@ -205,7 +228,7 @@ export function noticeOldTabs() {
 	const own = readList<Own>(OWN_KEY)
 	const old = attempt(() => localStorage.getItem(OLD_KEY), undefined)
 	// First time on this version: keep a copy of the list before anything can write over it.
-	if (!own && mark === null && old) writeSaved(null, { ...readSaved(), pending: [] })
+	if (!own && mark === null && old) keepSaved(null, { ...readSaved(), pending: [] })
 	// Deleted or linked there. It can't be told which, so only what was saved is let go.
 	if (own?.shared && own.mark === mark && old === null) clearCopy(new Set(), 'left')
 }
@@ -320,6 +343,6 @@ function clearCopy(going: ReadonlySet<string>, how: LetGo) {
 	write(MARK_KEY, crypto.randomUUID())
 	remove(OWN_KEY)
 	remove(OLD_KEY)
-	remove(LEFT_OUT_KEY)
+	keepLeftOut([])
 	for (const id of going) remove(UNSAVED_PREFIX + id)
 }

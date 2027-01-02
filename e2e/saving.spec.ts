@@ -180,6 +180,48 @@ test('the box lists only what was typed here, and “Add it again” in two tabs
 	await expect(phone.getByLabel('Why it matters')).toHaveValue('The ceiling is dripping')
 })
 
+test('“Add it again” says it’s a second one, and leaves the one they’ve added themselves alone', async ({
+	page,
+	browser,
+}) => {
+	await page.goto('/')
+	await add(page, 'call the plumber')
+	const form = page.getByRole('form', { name: 'Change this goal' })
+	const sayDoneWhen = async (words: string) => {
+		await row(page, 'Call the plumber').click()
+		await form.getByLabel('Done when').fill(words)
+		await form.getByRole('button', { name: 'Save' }).click()
+	}
+	await expect(saved(page)).toBeAttached()
+	const phone = await linked(page, browser)
+	await list(phone)
+		.getByRole('button', { name: /^Remove/ })
+		.click()
+	await expect(list(phone)).toHaveCount(0)
+	await expect(saved(phone)).toBeAttached()
+
+	await sayDoneWhen('The tap is dry')
+	await expect(left(page)).toContainText('The tap is dry')
+	await expect(left(page)).not.toContainText('a second one')
+	await add(page, 'call the plumber')
+	await sayDoneWhen('They have a date to come')
+	await expect(left(page)).toContainText('The tap is dry')
+	await expect(left(page)).toContainText('already one called that on your list')
+	await expectAccessible(page)
+	await lookAt(page, 'second-copy')
+
+	await left(page).getByRole('button', { name: 'Add it again' }).click()
+	const both = row(page, 'Call the plumber')
+	await expect(both).toHaveCount(2)
+	const said: string[] = []
+	for (const at of [0, 1]) {
+		await both.nth(at).click()
+		said.push(await form.getByLabel('Done when').inputValue())
+		await form.getByRole('button', { name: 'Cancel' }).click()
+	}
+	expect(said.sort()).toEqual(['The tap is dry', 'They have a date to come'])
+})
+
 test('“Undo” after “Forget this one” is still there after a reload', async ({ page }) => {
 	await page.goto('/')
 	await tipOut(page, 'call mum\nbathroom')

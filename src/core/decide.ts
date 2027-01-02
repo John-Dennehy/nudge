@@ -564,7 +564,8 @@ export function decide(state: NudgeState, command: Command, ctx: DecideContext):
 				// A quick task has no steps, so what they said about the open one goes to the task.
 				const [step] = kind === 'task' ? openSteps(state.goals, goal.id) : []
 				if (step) draft.said = { ...whatIsTheirsInStep(step), ...draft.said }
-				const goals = draftsToGoals([draft], state, ctx)
+				const made = draftsToGoals([draft], state, ctx)
+				const goals = pace && kind === 'goal' ? withTheirPace(made, pace) : made
 				return check(state, [
 					event({ type: 'dumped', text: '', goals, replaces: goal.id }),
 					event({ type: 'removed', goalId: goal.id, ifOpen: true, replacedBy: goals[0]?.id }),
@@ -820,6 +821,13 @@ function asAnotherKind(goal: Goal, change: Change, kind: GoalKind, now: Date): D
 		distress: null,
 		...(change.isOrdinary || goal.isOrdinary ? { isOrdinary: true } : {}),
 	}
+}
+
+/** A new long-term goal comes with a guessed pace, as drafts have no place for one. */
+function withTheirPace([goal, ...steps]: NewGoal[], pace: string): NewGoal[] {
+	if (!goal) return []
+	const { pace: _, ...guesses } = goal.guesses ?? {}
+	return [{ ...goal, pace, guesses }, ...steps]
 }
 
 /** Makes sure the events would be accepted, so the UI never records something the server refuses. */

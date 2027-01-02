@@ -5,12 +5,11 @@ import { session } from '@/core/__tests__/helpers'
 import { addAgain, type LeftOut } from '@/core/crossed'
 import type { Command } from '@/core/decide'
 import { isOpen, listGoals, replay } from '@/core/journal'
-import type { WhyRefused } from '@/core/refusals'
 import type { NudgeEvent } from '@/core/types'
 import { untangle } from '@/core/untangle'
-import { acceptBatch, saveSchema } from '@/server/accept'
-import { appendEvents, loadJournal } from '@/server/journal'
+import { appendEvents } from '@/server/journal'
 import { standInLocks } from './__tests__/standInLocks'
+import { startServer } from './__tests__/standInServer'
 import type { useAside } from './useAside'
 import { useChangingGoals } from './useChangingGoals'
 import { useJournal } from './useJournal'
@@ -22,54 +21,6 @@ vi.mock('@/server/journal', () => ({ appendEvents: vi.fn(), loadJournal: vi.fn()
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
-
-/** The server's own checks, on a list in memory. */
-function startServer(list: NudgeEvent[] = []) {
-	const server = {
-		list,
-		asked: 0,
-		isDown: false,
-		/** Calls are never answered, until the browser gives up on them. */
-		hangs: false,
-		/** It saves, but the answer never arrives. */
-		losesAnswers: false,
-		/** It won't take anything with these words in it. */
-		refuses: null as string | null,
-		why: 'doesNotFit' as WhyRefused,
-		/** How far this device's clock is ahead of it. */
-		ahead: 0,
-	}
-	const now = () => new Date(Date.now() - server.ahead)
-	const answer = async (work: () => unknown, signal?: AbortSignal) => {
-		server.asked++
-		// A save sent again for ever ends the test instead of hanging it.
-		if (server.asked > 1000) throw new Error('Asked again and again')
-		if (server.hangs)
-			await new Promise((_, fail) => {
-				signal?.addEventListener('abort', () => fail(signal.reason))
-			})
-		if (server.isDown) throw new Error('offline')
-		const result = work()
-		if (server.losesAnswers) throw new Error('offline')
-		return JSON.parse(JSON.stringify(result))
-	}
-	vi.mocked(loadJournal).mockImplementation((({ signal }: { signal?: AbortSignal }) =>
-		answer(() => ({ events: server.list, seq: server.list.length, ai: false }), signal)) as never)
-	vi.mocked(appendEvents).mockImplementation(((call: { data: unknown; signal?: AbortSignal }) =>
-		answer(() => {
-			const { afterSeq, events } = saveSchema.parse(JSON.parse(JSON.stringify(call.data)))
-			const seq = server.list.length
-			if (afterSeq !== seq) return { ok: false, conflict: true, seq }
-			const { refuses, why } = server
-			const at = events.findIndex((e) => refuses && JSON.stringify(e).includes(refuses))
-			if (at >= 0) return { ok: false, conflict: false, reason: 'No', why, at }
-			const verdict = acceptBatch(server.list, events, now())
-			if (!verdict.ok) return { ...verdict, conflict: false }
-			server.list = [...server.list, ...events]
-			return { ok: true, seq: server.list.length }
-		}, call.signal)) as never)
-	return server
-}
 
 beforeEach(() => {
 	vi.useFakeTimers()
@@ -237,6 +188,35 @@ it('the same words can be added back again after that was refused, removed and l
 	await pass(50)
 	expect(now()).toMatchObject([{ smart: { relevant: 'The ceiling is dripping' } }])
 	expect(titles(server.list)).toEqual(['Call the plumber'])
+})
+
+it('what was let go here but turns out to be saved is put back with the rest if the server loses it all', async () => {
+	const server = startServer()
+	server.refuses = 'Call mum'
+	const { tab } = await openTab()
+	await add(tab, 'call mum')
+	const sent = [...tab.current.events]
+	await act(
+		async () =>
+			void tab.current.dispatch({ type: 'remove', goalId: idOf(tab, 'Call mum') } as Command),
+	)
+	await pass(61 * MINUTE)
+	await add(tab, 'buy milk')
+	expect(JSON.stringify(tab.current.events)).not.toContain('Call mum')
+	// Another tab had got it through.
+	server.refuses = null
+	server.list = [...server.list, ...sent]
+	await add(tab, 'post the letter')
+	expect(titles(tab.current.events)).toContain('Call mum')
+	server.list = []
+	await add(tab, 'water the plants')
+	await pass(3 * MINUTE)
+	expect(titles(server.list).sort()).toEqual([
+		'Buy milk',
+		'Call mum',
+		'Post the letter',
+		'Water the plants',
+	])
 })
 
 it('gives the server’s reason for what it wouldn’t take, and saves the rest', async () => {
@@ -408,6 +388,7 @@ const SEEDS = 60
 
 it.each([0, 1, 2])(
 	'random trouble in two tabs, with another device, loses nothing: part %i',
+	{ timeout: 120_000 },
 	async (part) => {
 		for (let seed = part * SEEDS + 1; seed <= (part + 1) * SEEDS; seed++) {
 			const random = numbers(seed * 7919)

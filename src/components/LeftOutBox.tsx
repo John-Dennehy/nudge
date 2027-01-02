@@ -1,8 +1,15 @@
 import { Button } from '@/components/atoms/Button'
-import { hasMore, type LeftOut, notOnList } from '@/core/crossed'
+import {
+	goesWithKind,
+	hasMore,
+	type LeftOut,
+	makesASecond,
+	notOnList,
+	saidInstead,
+} from '@/core/crossed'
 import { describeDue } from '@/core/dates'
 import type { Change } from '@/core/decide'
-import { FIRST_STEP, type Field, LABELS } from '@/core/goalForm'
+import { FIRST_STEP, type Field, LABELS, shortKind } from '@/core/goalForm'
 import { KIND_NAMES } from '@/core/kinds'
 import { shortName } from '@/core/shortName'
 import type { NudgeState } from '@/core/types'
@@ -53,16 +60,27 @@ const PARTS = Object.keys({ ...LABELS.task, ...LABELS.goal }) as Part[]
 export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) {
 	const [left] = leftOut
 	const missing = left ? notOnList(left, state) : []
+	const there = left ? saidInstead(left, state) : null
 	const parts = PARTS.concat('kind').flatMap((part) => {
 		const words = left && missing.includes(part) && inWords(left.change, part, now)
 		if (!left || !words) return []
 		const label = part === 'kind' ? 'What kind of thing' : LABELS.task[part]
-		const instead = inWords(left.instead, part, now)
+		const instead = there ? inWords(there, part, now) : undefined
 		const { dueAt } = left.change.patch
 		const hasBeen = part === 'dueAt' && left.nowhere && dueAt && Date.parse(dueAt) <= now.getTime()
 		const more = hasBeen ? '. That day has been, so Nudge will guess a new one' : ''
 		return [{ label: label ?? 'A pace that suits you', words: words + more, instead }]
 	})
+	const gone = left ? goesWithKind(left, state) : null
+	for (const part of ['pace', 'minutes'] as const) {
+		const words = gone && inWords(gone, part, now)
+		if (words && left?.change.kind)
+			parts.push({
+				label: LABELS.task[part] ?? 'A pace that suits you',
+				words: `${words} would go, as ${shortKind(left.change.kind).toLowerCase()} has no place for it`,
+				instead: undefined,
+			})
+	}
 	if (left?.step && missing.includes('step'))
 		parts.push({ label: FIRST_STEP, words: stepInWords(left.step, now), instead: undefined })
 	if (left?.note && missing.includes('note'))
@@ -92,9 +110,14 @@ export function LeftOutBox({ leftOut, state, now, onAddAgain, onLeave }: Props) 
 							Add it again, and everything else you’d said about it comes back too.
 						</p>
 					)}
+					{makesASecond(left, state) && (
+						<p className="max-w-3xl">
+							There’s already one called that on your list. Adding it again makes a second one.
+						</p>
+					)}
 					<div className="flex flex-wrap items-center gap-x-4">
 						<Button look="quiet" onClick={() => onAddAgain(left)}>
-							{left.nowhere ? 'Add it again' : 'Use this instead'}
+							{there ? 'Use this instead' : 'Add it again'}
 						</Button>
 						<Button look="link" onClick={() => onLeave(left)}>
 							Leave it out
